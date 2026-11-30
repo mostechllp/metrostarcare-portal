@@ -294,7 +294,7 @@ const VendorForm = () => {
   const setField = (key, value) =>
     setFormData((prev) => ({ ...prev, [key]: value }));
 
-   const handleSubmit = async (e) => {
+     const handleSubmit = async (e) => {
     e?.preventDefault();
     if (submitting) return;
 
@@ -303,18 +303,15 @@ const VendorForm = () => {
       return;
     }
 
-    // Helper to prepend dial code without duplicating if user typed it
     const formatPhone = (phone) => {
       if (!phone) return phone;
       const cleanPhone = phone.trim();
-      // If it already starts with the dial code or a '+', leave it as is
       if (cleanPhone.startsWith("+") || cleanPhone.startsWith(countryConfig.dialCode)) {
         return cleanPhone;
       }
       return `${countryConfig.dialCode}${cleanPhone}`;
     };
 
-    // Build payload with formatted phones
     const payload = {
       ...formData,
       workPhone: formatPhone(formData.workPhone),
@@ -331,16 +328,17 @@ const VendorForm = () => {
         showToast("Vendor created", "success");
       }
 
-      // Check if we need to redirect back to the item form
-      const searchParams = new URLSearchParams(location.search);
+      // PRODUCTION FIX: Read query params from window.location as a fallback
+      const searchString = window.location.search || location.search;
+      const searchParams = new URLSearchParams(searchString);
       const returnTo = searchParams.get("returnTo");
       const returnField = searchParams.get("returnField");
 
       if (returnTo && returnField) {
-        // Append the new vendor ID to the return URL
-        navigate(`${returnTo}?newVendorId=${result.id}`);
+        // If returnTo is relative, ensure it starts with a slash
+        const safeReturnTo = returnTo.startsWith("/") ? returnTo : `/${returnTo}`;
+        navigate(`${safeReturnTo}?newVendorId=${result.id}`);
       } else {
-        // Standard fallback
         navigate("/admin/accounts/purchases/vendors");
       }
 
