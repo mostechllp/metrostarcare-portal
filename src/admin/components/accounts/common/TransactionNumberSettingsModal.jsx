@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { X, Settings, Info, Plus, ArrowRight } from "lucide-react";
 
 const TransactionNumberSettingsModal = ({
@@ -9,6 +9,10 @@ const TransactionNumberSettingsModal = ({
   onSave,
 }) => {
   const [formData, setFormData] = useState(initialData);
+
+  useEffect(() => {
+  if (isOpen) setFormData(initialData);
+}, [isOpen, initialData]);
 
   if (!isOpen) return null;
 
@@ -76,9 +80,6 @@ const TransactionNumberSettingsModal = ({
                         onChange={(e) => handleChange("prefix", e.target.value)}
                         className="w-full px-3 py-2 text-sm border border-gray-300 dark:border-gray-600 rounded-md focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-500 dark:bg-gray-900 text-gray-800 dark:text-gray-100"
                       />
-                      <button className="absolute right-2 top-1/2 -translate-y-1/2 w-5 h-5 bg-blue-600 rounded-full flex items-center justify-center text-white hover:bg-blue-700">
-                        <Plus size={12} />
-                      </button>
                     </div>
                   </div>
                   <div className="space-y-1.5">
@@ -92,22 +93,6 @@ const TransactionNumberSettingsModal = ({
                   </div>
                 </div>
               )}
-
-              {/* Restart Fiscal Year Checkbox */}
-              <div className="pl-6">
-                <label className="flex items-center gap-2 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={formData.restartFiscalYear}
-                    onChange={(e) => handleChange("restartFiscalYear", e.target.checked)}
-                    disabled={!formData.autoGenerate}
-                    className="w-4 h-4 text-blue-600 border-gray-300 rounded focus:ring-blue-500 disabled:opacity-50"
-                  />
-                  <span className={`text-sm ${formData.autoGenerate ? 'text-gray-800 dark:text-gray-200' : 'text-gray-400 dark:text-gray-500'}`}>
-                    Restart numbering for transactions at the start of each fiscal year.
-                  </span>
-                </label>
-              </div>
 
               {/* Manual Option */}
               <label className="flex items-center gap-2 cursor-pointer pt-2">

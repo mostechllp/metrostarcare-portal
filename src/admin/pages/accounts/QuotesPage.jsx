@@ -2,17 +2,22 @@
 import React, { useState, useRef, useEffect, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import { useDispatch, useSelector } from "react-redux";
-import { updateQuoteStatus, deleteQuote } from "../../store/slices/accounts/quotesSlice";
+import {
+  fetchQuotes,
+  fetchQuoteById,
+  updateQuoteStatus,
+  deleteQuote,
+  clearSelectedQuote,
+} from "../../store/slices/accounts/quotesSlice";
 import {
   Plus, ArrowUpDown, Download, Upload,
-  Settings, Search, CheckCircle2,
+  Search, CheckCircle2,
   Eye, Edit2, Trash2, X, Mail, FileText, ArrowRight,
   FileEdit, Send, Sparkles, Receipt, ShoppingCart, FileCheck,
   Columns,
 } from "lucide-react";
 import ConfirmModal from "../../components/common/ConfirmModal";
 import CustomizeColumnsModal from "../../../components/common/CustomizeColumnsModal";
-
 
 /* ---------- primitives ---------- */
 
@@ -41,10 +46,14 @@ const SectionLabel = ({ children }) => (
 
 const IconAction = ({ icon: Icon, label, onClick, tone = "default" }) => {
   const tones = {
-    default: "text-gray-400 hover:text-gray-900 hover:bg-gray-100 dark:hover:text-gray-100 dark:hover:bg-gray-700",
-    danger: "text-red-500 hover:text-red-700 hover:bg-red-50 dark:text-red-400 dark:hover:text-red-300 dark:hover:bg-red-900/30",
-    primary: "text-blue-500 hover:text-blue-700 hover:bg-blue-50 dark:text-blue-400 dark:hover:text-blue-300 dark:hover:bg-blue-900/30",
-    warning: "text-orange-500 hover:text-orange-700 hover:bg-orange-50 dark:text-orange-400 dark:hover:text-orange-300 dark:hover:bg-orange-900/30",
+    default:
+      "text-gray-400 hover:text-gray-900 hover:bg-gray-100 dark:hover:text-gray-100 dark:hover:bg-gray-700",
+    danger:
+      "text-red-500 hover:text-red-700 hover:bg-red-50 dark:text-red-400 dark:hover:text-red-300 dark:hover:bg-red-900/30",
+    primary:
+      "text-blue-500 hover:text-blue-700 hover:bg-blue-50 dark:text-blue-400 dark:hover:text-blue-300 dark:hover:bg-blue-900/30",
+    warning:
+      "text-orange-500 hover:text-orange-700 hover:bg-orange-50 dark:text-orange-400 dark:hover:text-orange-300 dark:hover:bg-orange-900/30",
   };
   return (
     <button
@@ -60,15 +69,19 @@ const IconAction = ({ icon: Icon, label, onClick, tone = "default" }) => {
 
 const StatusPill = ({ status }) => {
   const styles = {
-    Draft:    "bg-gray-100 text-gray-600 dark:bg-gray-700 dark:text-gray-300",
-    Sent:     "bg-blue-100 text-blue-600 dark:bg-blue-900/30 dark:text-blue-400",
-    Accepted: "bg-green-100 text-green-600 dark:bg-green-900/30 dark:text-green-400",
+    Draft: "bg-gray-100 text-gray-600 dark:bg-gray-700 dark:text-gray-300",
+    Sent: "bg-blue-100 text-blue-600 dark:bg-blue-900/30 dark:text-blue-400",
+    Accepted:
+      "bg-green-100 text-green-600 dark:bg-green-900/30 dark:text-green-400",
     Declined: "bg-red-100 text-red-600 dark:bg-red-900/30 dark:text-red-400",
-    Expired:  "bg-amber-100 text-amber-600 dark:bg-amber-900/30 dark:text-amber-400",
+    Expired:
+      "bg-amber-100 text-amber-600 dark:bg-amber-900/30 dark:text-amber-400",
   };
   return (
     <span
-      className={`inline-block px-2 md:px-3 py-0.5 md:py-1 rounded-full text-[9px] md:text-xs font-semibold whitespace-nowrap capitalize ${styles[status] || styles.Draft}`}
+      className={`inline-block px-2 md:px-3 py-0.5 md:py-1 rounded-full text-[9px] md:text-xs font-semibold whitespace-nowrap capitalize ${
+        styles[status] || styles.Draft
+      }`}
     >
       {status}
     </span>
@@ -87,29 +100,38 @@ const SORT_OPTIONS = [
 const QuotesPage = () => {
   const navigate = useNavigate();
   const dispatch = useDispatch();
+
   const quotes = useSelector((s) => s.quotes.quotes) || [];
+  const loading = useSelector((s) => s.quotes.loading);
+  const selectedQuote = useSelector((s) => s.quotes.selectedQuote);
+  const detailLoading = useSelector(
+    (s) => s.quotes.loading && !!s.quotes.selectedQuote
+  );
 
   // UI State
   const [searchQuery, setSearchQuery] = useState("");
-  const [selectedQuote, setSelectedQuote] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [showConvertMenu, setShowConvertMenu] = useState(false);
-  
-  // Filter & Sort State
+
+  // Filter & Sort
   const [statusFilter, setStatusFilter] = useState("all");
   const [sortBy, setSortBy] = useState("date_desc");
 
-  // Column Customization State
+  // Column Customization
   const [isColumnModalOpen, setIsColumnModalOpen] = useState(false);
   const [visibleColumns, setVisibleColumns] = useState(
     ALL_COLUMNS.reduce((acc, col) => ({ ...acc, [col.id]: true }), {})
   );
 
-  const toggleColumn = (id) => {
+  const toggleColumn = (id) =>
     setVisibleColumns((prev) => ({ ...prev, [id]: !prev[id] }));
-  };
 
   const convertMenuRef = useRef(null);
+
+  // ✅ Load quotes on mount
+  useEffect(() => {
+    dispatch(fetchQuotes());
+  }, [dispatch]);
 
   useEffect(() => {
     const onDoc = (e) => {
@@ -120,21 +142,24 @@ const QuotesPage = () => {
     return () => document.removeEventListener("mousedown", onDoc);
   }, []);
 
-  // Filtering & Sorting Logic
+  // ✅ Open drawer — fetch full detail from API
+  const openQuote = (quote) => {
+    if (!quote?.id) return;
+    dispatch(fetchQuoteById(quote.id));
+  };
+
+  const closeQuote = () => dispatch(clearSelectedQuote());
+
   const processedQuotes = useMemo(() => {
     let result = quotes.filter((q) => {
-      // Search
       const matchesSearch =
         q.customerName?.toLowerCase().includes(searchQuery.toLowerCase()) ||
         q.quoteNumber?.toLowerCase().includes(searchQuery.toLowerCase());
-
-      // Status Filter
-      const matchesStatus = statusFilter === "all" || q.status === statusFilter;
-
+      const matchesStatus =
+        statusFilter === "all" || q.status === statusFilter;
       return matchesSearch && matchesStatus;
     });
 
-    // Sorting
     result.sort((a, b) => {
       if (sortBy === "date_desc") return new Date(b.date) - new Date(a.date);
       if (sortBy === "date_asc") return new Date(a.date) - new Date(b.date);
@@ -146,24 +171,24 @@ const QuotesPage = () => {
     return result;
   }, [quotes, searchQuery, statusFilter, sortBy]);
 
-  const handleDeleteConfirm = () => {
-    if (deleteTarget) {
-      dispatch(deleteQuote(deleteTarget.id));
-      if (selectedQuote?.id === deleteTarget.id) setSelectedQuote(null);
-      setDeleteTarget(null);
-    }
+  const handleDeleteConfirm = async () => {
+    if (!deleteTarget) return;
+    await dispatch(deleteQuote(deleteTarget.id));
+    if (selectedQuote?.id === deleteTarget.id) closeQuote();
+    setDeleteTarget(null);
   };
 
   const handleStatusChange = (status) => {
     if (selectedQuote) {
       dispatch(updateQuoteStatus({ id: selectedQuote.id, status }));
-      setSelectedQuote({ ...selectedQuote, status });
     }
   };
 
   const handleConvert = (type) => {
     setShowConvertMenu(false);
-    alert(`Success! Quote ${selectedQuote.quoteNumber} has been converted to a ${type}.`);
+    alert(
+      `Success! Quote ${selectedQuote.quoteNumber} has been converted to a ${type}.`
+    );
   };
 
   // stats
@@ -171,8 +196,6 @@ const QuotesPage = () => {
   const accepted = quotes.filter((q) => q.status === "Accepted").length;
   const pending = quotes.filter((q) => q.status === "Sent").length;
   const drafts = quotes.filter((q) => q.status === "Draft").length;
-
-  // Check if any filter is active
   const hasActiveFilters = statusFilter !== "all";
 
   return (
@@ -205,7 +228,6 @@ const QuotesPage = () => {
           <button className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 text-xs md:text-sm font-medium text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-full hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors">
             <Upload size={14} /> Export
           </button>
-          
           <button
             onClick={() => navigate("/admin/accounts/sales/quotes/new")}
             className="inline-flex items-center gap-1.5 px-4 py-1.5 text-xs md:text-sm font-semibold text-white bg-green-500 hover:bg-green-600 rounded-full shadow-md hover:shadow-lg transition-all"
@@ -216,15 +238,16 @@ const QuotesPage = () => {
       </div>
 
       {/* ---- Empty / Table ---- */}
-      {total === 0 ? (
-        <EmptyState onCreate={() => navigate("/admin/accounts/sales/quotes/new")} />
+      {loading && quotes.length === 0 ? (
+        <Card className="py-16 text-center text-gray-500">Loading quotes…</Card>
+      ) : total === 0 ? (
+        <EmptyState
+          onCreate={() => navigate("/admin/accounts/sales/quotes/new")}
+        />
       ) : (
         <Card className="overflow-hidden">
-          
-          {/* 🌟 UNIFIED TOOLBAR ROW 🌟 */}
+          {/* Toolbar */}
           <div className="flex flex-wrap items-center gap-3 px-4 sm:px-5 py-3 border-b border-gray-200 dark:border-gray-700">
-            
-            {/* Search */}
             <div className="relative w-full sm:w-56">
               <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
               <input
@@ -248,23 +271,21 @@ const QuotesPage = () => {
 
             <div className="h-5 w-px bg-gray-200 dark:bg-gray-700 hidden sm:block" />
 
-            {/* Inline Filters & Sort */}
             <div className="flex flex-wrap items-center gap-2 flex-1">
-              
-              {/* Sort By */}
-              <select 
-                value={sortBy} 
+              <select
+                value={sortBy}
                 onChange={(e) => setSortBy(e.target.value)}
                 className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-600 rounded-full px-3 py-1 text-xs text-gray-700 dark:text-gray-200 outline-none focus:border-green-400 cursor-pointer font-medium"
               >
-                {SORT_OPTIONS.map(opt => (
-                  <option key={opt.value} value={opt.value}>{opt.label}</option>
+                {SORT_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
                 ))}
               </select>
 
-              {/* Status Filter */}
-              <select 
-                value={statusFilter} 
+              <select
+                value={statusFilter}
                 onChange={(e) => setStatusFilter(e.target.value)}
                 className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-600 rounded-full px-3 py-1 text-xs text-gray-700 dark:text-gray-200 outline-none focus:border-green-400 cursor-pointer"
               >
@@ -277,7 +298,7 @@ const QuotesPage = () => {
               </select>
 
               {hasActiveFilters && (
-                <button 
+                <button
                   onClick={() => setStatusFilter("all")}
                   className="text-xs text-red-500 hover:text-red-600 hover:underline font-medium ml-1"
                 >
@@ -300,21 +321,33 @@ const QuotesPage = () => {
                       </th>
                     )}
                     {visibleColumns.customerName && (
-                      <th className="px-3 md:px-4 py-2 md:py-3 text-left text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400">Customer</th>
+                      <th className="px-3 md:px-4 py-2 md:py-3 text-left text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400">
+                        Customer
+                      </th>
                     )}
                     {visibleColumns.date && (
-                      <th className="px-3 md:px-4 py-2 md:py-3 text-left text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400">Date</th>
+                      <th className="px-3 md:px-4 py-2 md:py-3 text-left text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400">
+                        Date
+                      </th>
                     )}
                     {visibleColumns.expiryDate && (
-                      <th className="px-3 md:px-4 py-2 md:py-3 text-left text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400">Expiry</th>
+                      <th className="px-3 md:px-4 py-2 md:py-3 text-left text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400">
+                        Expiry
+                      </th>
                     )}
                     {visibleColumns.total && (
-                      <th className="px-3 md:px-4 py-2 md:py-3 text-right text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400">Amount</th>
+                      <th className="px-3 md:px-4 py-2 md:py-3 text-right text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400">
+                        Amount
+                      </th>
                     )}
                     {visibleColumns.status && (
-                      <th className="px-3 md:px-4 py-2 md:py-3 text-left text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400">Status</th>
+                      <th className="px-3 md:px-4 py-2 md:py-3 text-left text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400">
+                        Status
+                      </th>
                     )}
-                    <th className="px-3 md:px-4 py-2 md:py-3 text-right text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400">Action</th>
+                    <th className="px-3 md:px-4 py-2 md:py-3 text-right text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400">
+                      Action
+                    </th>
                   </tr>
                 </thead>
 
@@ -332,7 +365,7 @@ const QuotesPage = () => {
                     processedQuotes.map((quote) => (
                       <tr
                         key={quote.id}
-                        onClick={() => setSelectedQuote(quote)}
+                        onClick={() => openQuote(quote)}
                         className="border-b border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors cursor-pointer group"
                       >
                         {visibleColumns.quoteNumber && (
@@ -341,7 +374,7 @@ const QuotesPage = () => {
                               type="button"
                               onClick={(e) => {
                                 e.stopPropagation();
-                                setSelectedQuote(quote);
+                                openQuote(quote);
                               }}
                               className="text-left font-semibold text-gray-800 dark:text-gray-200 hover:text-green-600 dark:hover:text-green-400 hover:underline transition-colors"
                             >
@@ -370,7 +403,7 @@ const QuotesPage = () => {
 
                         {visibleColumns.total && (
                           <td className="px-3 md:px-4 py-2 md:py-3 text-right text-xs md:text-sm font-semibold text-gray-800 dark:text-gray-100 tabular-nums">
-                            {quote.currency} {quote.total.toFixed(2)}
+                            {quote.currency} {Number(quote.total || 0).toFixed(2)}
                           </td>
                         )}
 
@@ -389,14 +422,16 @@ const QuotesPage = () => {
                               icon={Eye}
                               label="View"
                               tone="primary"
-                              onClick={() => setSelectedQuote(quote)}
+                              onClick={() => openQuote(quote)}
                             />
                             <IconAction
                               icon={Edit2}
                               label="Edit"
                               tone="warning"
                               onClick={() =>
-                                navigate(`/admin/accounts/sales/quotes/edit/${quote.id}`)
+                                navigate(
+                                  `/admin/accounts/sales/quotes/edit/${quote.id}`
+                                )
                               }
                             />
                             <IconAction
@@ -417,7 +452,6 @@ const QuotesPage = () => {
         </Card>
       )}
 
-      {/* 🌟 REUSABLE CUSTOMIZE COLUMNS MODAL 🌟 */}
       <CustomizeColumnsModal
         isOpen={isColumnModalOpen}
         onClose={() => setIsColumnModalOpen(false)}
@@ -431,7 +465,7 @@ const QuotesPage = () => {
         <>
           <div
             className="fixed inset-0 bg-gray-900/30 backdrop-blur-[1px] z-40 transition-opacity"
-            onClick={() => setSelectedQuote(null)}
+            onClick={closeQuote}
           />
           <aside className="fixed top-0 right-0 h-full w-full md:w-[60%] lg:w-1/2 bg-gray-50 dark:bg-gray-900 shadow-2xl z-50 flex flex-col border-l border-gray-200 dark:border-gray-700 animate-slide-in">
             {/* Header */}
@@ -448,7 +482,7 @@ const QuotesPage = () => {
                 </div>
               </div>
               <button
-                onClick={() => setSelectedQuote(null)}
+                onClick={closeQuote}
                 className="p-1.5 text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-full transition-colors shrink-0"
                 aria-label="Close"
               >
@@ -462,7 +496,9 @@ const QuotesPage = () => {
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   onClick={() =>
-                    navigate(`/admin/accounts/sales/quotes/edit/${selectedQuote.id}`)
+                    navigate(
+                      `/admin/accounts/sales/quotes/edit/${selectedQuote.id}`
+                    )
                   }
                   className="inline-flex items-center gap-1.5 px-4 py-1.5 text-xs md:text-sm font-semibold text-white bg-green-500 hover:bg-green-600 rounded-full shadow-md hover:shadow-lg transition-all"
                 >
@@ -470,8 +506,7 @@ const QuotesPage = () => {
                 </button>
                 <GhostAction icon={Mail} label="Send" />
                 <GhostAction icon={FileText} label="PDF / Print" />
-                
-                {/* CONVERT BUTTON WITH DROPDOWN */}
+
                 <div className="relative" ref={convertMenuRef}>
                   <button
                     onClick={() => setShowConvertMenu((v) => !v)}
@@ -479,7 +514,7 @@ const QuotesPage = () => {
                   >
                     <Receipt size={13} /> Convert
                   </button>
-                  
+
                   {showConvertMenu && (
                     <div className="absolute left-0 top-full mt-2 w-48 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl shadow-lg z-50 py-1.5 overflow-hidden animate-fadeIn">
                       <button
@@ -514,8 +549,8 @@ const QuotesPage = () => {
                         What's next?
                       </p>
                       <p className="text-xs text-gray-600 dark:text-gray-300 mt-0.5">
-                        Email this quote to your customer, or mark it as sent when
-                        you've shared it manually.
+                        Email this quote to your customer, or mark it as sent
+                        when you've shared it manually.
                       </p>
                       <div className="flex flex-wrap items-center gap-2 mt-3">
                         <button
@@ -544,7 +579,8 @@ const QuotesPage = () => {
                       Total
                     </p>
                     <p className="text-xl font-bold text-gray-800 dark:text-gray-100 tabular-nums mt-0.5">
-                      {selectedQuote.currency} {selectedQuote.total.toFixed(2)}
+                      {selectedQuote.currency}{" "}
+                      {Number(selectedQuote.total || 0).toFixed(2)}
                     </p>
                   </div>
                 </div>
@@ -598,9 +634,9 @@ const QuotesPage = () => {
                       </tr>
                     </thead>
                     <tbody>
-                      {selectedQuote.items?.map((item, idx) => (
+                      {(selectedQuote.items || []).map((item, idx) => (
                         <tr
-                          key={item.id}
+                          key={item.id || idx}
                           className="border-b border-gray-200 dark:border-gray-700"
                         >
                           <td className="px-3 md:px-4 py-2.5 text-gray-400 tabular-nums">
@@ -620,10 +656,10 @@ const QuotesPage = () => {
                             {item.qty}
                           </td>
                           <td className="px-3 md:px-4 py-2.5 text-right text-gray-600 dark:text-gray-300 tabular-nums">
-                            {item.rate.toFixed(2)}
+                            {Number(item.rate || 0).toFixed(2)}
                           </td>
                           <td className="px-3 md:px-4 py-2.5 text-right font-medium text-gray-800 dark:text-gray-100 tabular-nums">
-                            {(item.qty * item.rate).toFixed(2)}
+                            {(Number(item.qty || 0) * Number(item.rate || 0)).toFixed(2)}
                           </td>
                         </tr>
                       ))}
@@ -637,7 +673,7 @@ const QuotesPage = () => {
                           Subtotal
                         </td>
                         <td className="px-3 md:px-4 py-1.5 text-right text-xs md:text-[12.5px] text-gray-700 dark:text-gray-300 tabular-nums">
-                          {selectedQuote.subtotal.toFixed(2)}
+                          {Number(selectedQuote.subtotal || 0).toFixed(2)}
                         </td>
                       </tr>
                       <tr>
@@ -648,7 +684,7 @@ const QuotesPage = () => {
                           Tax
                         </td>
                         <td className="px-3 md:px-4 py-1.5 text-right text-xs md:text-[12.5px] text-gray-700 dark:text-gray-300 tabular-nums">
-                          {selectedQuote.taxTotal.toFixed(2)}
+                          {Number(selectedQuote.taxTotal || 0).toFixed(2)}
                         </td>
                       </tr>
                       <tr>
@@ -659,7 +695,7 @@ const QuotesPage = () => {
                           Total
                         </td>
                         <td className="px-3 md:px-4 py-2.5 text-right text-sm font-semibold text-gray-800 dark:text-gray-100 tabular-nums">
-                          {selectedQuote.total.toFixed(2)}
+                          {Number(selectedQuote.total || 0).toFixed(2)}
                         </td>
                       </tr>
                     </tfoot>
@@ -711,21 +747,23 @@ const QuotesPage = () => {
 /* ---------- sub-components ---------- */
 
 const MiniStat = ({ label, value, icon, color }) => {
-  const bg = {
-    green: "bg-green-100 dark:bg-green-900/30",
-    blue: "bg-blue-100 dark:bg-blue-900/30",
-    amber: "bg-amber-100 dark:bg-amber-900/30",
-    red: "bg-red-100 dark:bg-red-900/30",
-    violet: "bg-violet-100 dark:bg-violet-900/30",
-  }[color] || "bg-gray-100 dark:bg-gray-700";
+  const bg =
+    {
+      green: "bg-green-100 dark:bg-green-900/30",
+      blue: "bg-blue-100 dark:bg-blue-900/30",
+      amber: "bg-amber-100 dark:bg-amber-900/30",
+      red: "bg-red-100 dark:bg-red-900/30",
+      violet: "bg-violet-100 dark:bg-violet-900/30",
+    }[color] || "bg-gray-100 dark:bg-gray-700";
 
-  const fg = {
-    green: "text-green-600 dark:text-green-400",
-    blue: "text-blue-600 dark:text-blue-400",
-    amber: "text-amber-600 dark:text-amber-400",
-    red: "text-red-600 dark:text-red-400",
-    violet: "text-violet-600 dark:text-violet-400",
-  }[color] || "text-gray-600 dark:text-gray-400";
+  const fg =
+    {
+      green: "text-green-600 dark:text-green-400",
+      blue: "text-blue-600 dark:text-blue-400",
+      amber: "text-amber-600 dark:text-amber-400",
+      red: "text-red-600 dark:text-red-400",
+      violet: "text-violet-600 dark:text-violet-400",
+    }[color] || "text-gray-600 dark:text-gray-400";
 
   return (
     <div className="bg-white dark:bg-gray-800 rounded-xl p-3 md:p-4 border border-gray-200 dark:border-gray-700 transition-all hover:-translate-y-0.5 hover:shadow-soft">

@@ -21,6 +21,7 @@ import { inputCls } from "../ui";
 import SearchableSelect from "../../../../components/common/SearchableSelect";
 import { showToast } from "../../../components/common/Toast";
 import { fetchVendorsForPicker } from "../../../store/slices/accounts/vendorsSlice";
+import VendorFormModal from "../vendors/VendorFormModal";
 
 /* ---------- primitives ---------- */
 
@@ -130,17 +131,19 @@ const ItemForm = () => {
   const vendorsFromApi = vendorsSlice.vendorOptions || [];
   const vendorsLoading = vendorsSlice.optionsLoading;
 
+  const [vendorModalOpen, setVendorModalOpen] = useState(false);
+
   const [formData, setFormData] = useState(() => toFormState(null));
   const [hydrated, setHydrated] = useState(false);
 
   /* ---- Handle returning from vendor creation ---- */
-    /* ---- Handle returning from vendor creation ---- */
+  /* ---- Handle returning from vendor creation ---- */
   useEffect(() => {
     // Use window.location.search to guarantee it works in production deployments
     const searchString = window.location.search || location.search;
     const searchParams = new URLSearchParams(searchString);
     const newVendorId = searchParams.get("newVendorId");
-    
+
     if (newVendorId) {
       setFormData((prev) => ({
         ...prev,
@@ -151,7 +154,6 @@ const ItemForm = () => {
     }
   }, [location.search]);
 
-  /* ---- reset local state when the route id changes ---- */
   useEffect(() => {
     setHydrated(false);
     setFormData(toFormState(null));
@@ -200,6 +202,12 @@ const ItemForm = () => {
       dispatch(clearError());
     };
   }, [dispatch]);
+
+  const handleVendorCreated = (vendor) => {
+    dispatch(fetchVendorsForPicker()); // refresh the dropdown
+    setField("preferred_vendor_id", Number(vendor.id));
+    setVendorModalOpen(false);
+  };
 
   const handleCreateVendor = () => {
     // Navigate to vendor form, passing the return URL
@@ -464,7 +472,7 @@ const ItemForm = () => {
                   searchPlaceholder="Search vendors..."
                   clearable
                   disabled={vendorsLoading && vendorOptions.length === 0}
-                  onAddNew={handleCreateVendor}
+                  onAddNew={() => setVendorModalOpen(true)}
                   addNewLabel="Add new vendor"
                 />
               </Field>
@@ -504,6 +512,12 @@ const ItemForm = () => {
             </div>
           </div>
         </form>
+      )}
+      {vendorModalOpen && (
+        <VendorFormModal
+          onClose={() => setVendorModalOpen(false)}
+          onCreated={handleVendorCreated}
+        />
       )}
     </div>
   );
