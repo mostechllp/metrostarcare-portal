@@ -1,6 +1,6 @@
 // src/admin/pages/accounts/VendorForm.jsx
-import React, { useState, useEffect } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import React, { useState, useEffect, useMemo } from "react";
+import { useNavigate, useParams, useLocation } from "react-router-dom";
 import { useDispatch, useSelector } from "react-redux";
 import {
   createVendor,
@@ -55,6 +55,76 @@ export const TDS_OPTIONS = [
   { value: "TDS 10%", label: "TDS 10%" },
 ];
 
+// Default country options if API doesn't provide them
+const DEFAULT_COUNTRIES = [
+  { value: "India", label: "India" },
+  { value: "United Arab Emirates", label: "United Arab Emirates" },
+  { value: "United States", label: "United States" },
+  { value: "Saudi Arabia", label: "Saudi Arabia" },
+  { value: "Qatar", label: "Qatar" },
+  { value: "Oman", label: "Oman" },
+  { value: "Kuwait", label: "Kuwait" },
+  { value: "Bahrain", label: "Bahrain" },
+  { value: "United Kingdom", label: "United Kingdom" },
+  { value: "Canada", label: "Canada" },
+  { value: "Australia", label: "Australia" },
+  { value: "Singapore", label: "Singapore" },
+];
+
+/* ---------- country name → ISO code ---------- */
+const COUNTRY_NAME_TO_CODE = {
+  India: "IN",
+  "United Arab Emirates": "AE",
+  "United States": "US",
+  "Saudi Arabia": "SA",
+  Qatar: "QA",
+  Oman: "OM",
+  Kuwait: "KW",
+  Bahrain: "BH",
+  "United Kingdom": "GB",
+  Canada: "CA",
+  Australia: "AU",
+  Singapore: "SG",
+};
+
+const getCountryConfig = (countryCode) => {
+  switch (countryCode) {
+    case "IN":
+      return { dialCode: "+91", taxLabel: "GSTIN / PAN" };
+    case "US":
+      return { dialCode: "+1", taxLabel: "EIN / SSN" };
+    case "AE":
+      return { dialCode: "+971", taxLabel: "TRN (VAT)" };
+    case "GB":
+      return { dialCode: "+44", taxLabel: "VAT Number" };
+    case "SA":
+      return { dialCode: "+966", taxLabel: "VAT Number" };
+    case "CA":
+      return { dialCode: "+1", taxLabel: "BN / SIN" };
+    case "AU":
+      return { dialCode: "+61", taxLabel: "ABN" };
+    case "QA":
+      return { dialCode: "+974", taxLabel: "Tax ID" };
+    case "OM":
+      return { dialCode: "+968", taxLabel: "Tax ID" };
+    case "KW":
+      return { dialCode: "+965", taxLabel: "Tax ID" };
+    case "BH":
+      return { dialCode: "+973", taxLabel: "Tax ID" };
+    case "SG":
+      return { dialCode: "+65", taxLabel: "UEN / GST" };
+    default:
+      return { dialCode: "+1", taxLabel: "Tax ID" };
+  }
+};
+
+const resolveCountryCode = (country) => {
+  if (!country) return "IN";
+  if (COUNTRY_NAME_TO_CODE[country]) return COUNTRY_NAME_TO_CODE[country];
+  if (country.length === 2) return country.toUpperCase();
+  return "IN";
+};
+
 /* ---------- primitives ---------- */
 
 const Field = ({ label, required, children, className = "" }) => (
@@ -85,10 +155,10 @@ const Card = ({ title, description, children, className = "" }) => (
   </section>
 );
 
-const PhoneInput = ({ value, onChange, placeholder }) => (
+const PhoneInput = ({ prefix = "+91", value, onChange, placeholder }) => (
   <div className="flex">
-    <span className="inline-flex items-center px-3 text-xs font-medium text-gray-500 bg-gray-50 dark:bg-gray-700/50 border border-r-0 border-gray-200 dark:border-gray-700 rounded-l-lg">
-      +91
+    <span className="inline-flex items-center px-3 text-xs font-medium text-gray-500 bg-gray-50 dark:bg-gray-700/50 border border-r-0 border-gray-200 dark:border-gray-700 rounded-l-lg w-16 justify-center">
+      {prefix}
     </span>
     <input
       type="text"
@@ -102,25 +172,54 @@ const PhoneInput = ({ value, onChange, placeholder }) => (
 
 /* ---------- helpers ---------- */
 
-const toFormState = (v) => ({
-  displayName: v?.displayName ?? v?.name ?? "",
-  companyName: v?.companyName ?? v?.company_name ?? "",
-  email: v?.email ?? "",
-  workPhone: v?.workPhone ?? v?.phone ?? "",
-  mobile: v?.mobile ?? "",
-  gstinPan: v?.gstinPan ?? v?.gstin_pan ?? v?.pan ?? "",
-  currency: (v?.currency ?? "INR").split("-")[0].trim(),
-  openingBalance: v?.openingBalance ?? v?.opening_balance ?? 0,
-  paymentTerms: v?.paymentTerms ?? v?.payment_terms ?? "Due on Receipt",
-  status: v?.status ?? "active",
-  remarks: v?.remarks ?? "",
-});
+// 1. Update the helper function to parse the combined name
+const toFormState = (v) => {
+  // If editing and we only have a combined "name", parse it
+  let salutation = v?.salutation ?? "";
+  let firstName = v?.firstName ?? v?.first_name ?? "";
+  let lastName = v?.lastName ?? v?.last_name ?? "";
+
+  if (!firstName && !lastName && v?.name) {
+    // Regex to match "Salutation First Last" or "First Last"
+    const match = v.name.match(/^(Mr\.|Mrs\.|Ms\.|Miss|Dr\.)\s+(.*)$/i);
+    if (match) {
+      salutation = match[1];
+      const nameParts = match[2].trim().split(" ");
+      firstName = nameParts[0] || "";
+      lastName = nameParts.slice(1).join(" ") || "";
+    } else {
+      const nameParts = v.name.trim().split(" ");
+      firstName = nameParts[0] || "";
+      lastName = nameParts.slice(1).join(" ") || "";
+    }
+  }
+
+  return {
+    salutation,
+    firstName,
+    lastName,
+    displayName: v?.displayName ?? v?.name ?? "",
+    companyName: v?.companyName ?? v?.company_name ?? "",
+    email: v?.email ?? "",
+    country: v?.country ?? "India",
+    workPhone: v?.workPhone ?? v?.phone ?? "",
+    mobile: v?.mobile ?? "",
+    language: v?.language ?? "English",
+    gstinPan: v?.gstinPan ?? v?.gstin_pan ?? v?.pan ?? "",
+    currency: (v?.currency ?? "INR").split("-")[0].trim(),
+    openingBalance: v?.openingBalance ?? v?.opening_balance ?? 0,
+    paymentTerms: v?.paymentTerms ?? v?.payment_terms ?? "Due on Receipt",
+    status: v?.status ?? "active",
+    remarks: v?.remarks ?? "",
+  };
+};
 
 /* ---------- page ---------- */
 
 const VendorForm = () => {
   const navigate = useNavigate();
   const dispatch = useDispatch();
+  const location = useLocation();
   const { id } = useParams();
   const isEdit = !!id;
 
@@ -130,8 +229,17 @@ const VendorForm = () => {
   const loading = vendorsSlice.loading;
   const error = vendorsSlice.error;
 
+  // Use form options if available, else fallback to defaults
+  const countryOptions = vendorsSlice.formOptions?.countries || DEFAULT_COUNTRIES;
+
   const [formData, setFormData] = useState(() => toFormState(null));
   const [hydrated, setHydrated] = useState(false);
+
+  // Derive country config (dial code, tax label) dynamically
+  const countryConfig = useMemo(
+    () => getCountryConfig(resolveCountryCode(formData.country)),
+    [formData.country]
+  );
 
   useEffect(() => {
     setHydrated(false);
@@ -141,13 +249,14 @@ const VendorForm = () => {
   }, [id, dispatch]);
 
   useEffect(() => {
-    if (isEdit && selectedVendor?.id !== id) {
+    // String comparison handles the URL vs API type mismatch safely
+    if (isEdit && String(selectedVendor?.id) !== String(id)) {
       dispatch(fetchVendorById(id));
     }
   }, [dispatch, id, isEdit, selectedVendor?.id]);
 
   useEffect(() => {
-    if (isEdit && selectedVendor && selectedVendor.id === id && !hydrated) {
+    if (isEdit && selectedVendor && String(selectedVendor.id) === String(id) && !hydrated) {
       setFormData(toFormState(selectedVendor));
       setHydrated(true);
     }
@@ -160,27 +269,81 @@ const VendorForm = () => {
     };
   }, [dispatch]);
 
+  // Auto-sync display name
+  // 2. Update the auto-sync useEffect to not override the initial load
+// Find this block inside VendorForm.jsx and replace it:
+
+  // Auto-sync display name
+  useEffect(() => {
+    // Only auto-generate if the user actually types in the name fields, 
+    // to avoid overriding the initial API display name on load.
+    const combinedName =
+      `${formData.salutation ? formData.salutation + " " : ""}${formData.firstName} ${formData.lastName}`.trim();
+    
+    setFormData((prev) => {
+      // If the form is empty, don't overwrite display name with empty string
+      if (!combinedName) return prev;
+      
+      if (prev.displayName !== combinedName) {
+        return { ...prev, displayName: combinedName };
+      }
+      return prev;
+    });
+  }, [formData.salutation, formData.firstName, formData.lastName]);
+
   const setField = (key, value) =>
     setFormData((prev) => ({ ...prev, [key]: value }));
 
-  const handleSubmit = async (e) => {
+   const handleSubmit = async (e) => {
     e?.preventDefault();
     if (submitting) return;
 
     if (!formData.displayName.trim()) {
-      showToast("Display name is required", "error");
+      showToast("Display name is required (please fill first or last name)", "error");
       return;
     }
 
+    // Helper to prepend dial code without duplicating if user typed it
+    const formatPhone = (phone) => {
+      if (!phone) return phone;
+      const cleanPhone = phone.trim();
+      // If it already starts with the dial code or a '+', leave it as is
+      if (cleanPhone.startsWith("+") || cleanPhone.startsWith(countryConfig.dialCode)) {
+        return cleanPhone;
+      }
+      return `${countryConfig.dialCode}${cleanPhone}`;
+    };
+
+    // Build payload with formatted phones
+    const payload = {
+      ...formData,
+      workPhone: formatPhone(formData.workPhone),
+      mobile: formatPhone(formData.mobile),
+    };
+
     try {
+      let result;
       if (isEdit) {
-        await dispatch(updateVendor({ id, ...formData })).unwrap();
+        result = await dispatch(updateVendor({ id, ...payload })).unwrap();
         showToast("Vendor updated", "success");
       } else {
-        await dispatch(createVendor(formData)).unwrap();
+        result = await dispatch(createVendor(payload)).unwrap();
         showToast("Vendor created", "success");
       }
-      navigate("/admin/accounts/purchases/vendors");
+
+      // Check if we need to redirect back to the item form
+      const searchParams = new URLSearchParams(location.search);
+      const returnTo = searchParams.get("returnTo");
+      const returnField = searchParams.get("returnField");
+
+      if (returnTo && returnField) {
+        // Append the new vendor ID to the return URL
+        navigate(`${returnTo}?newVendorId=${result.id}`);
+      } else {
+        // Standard fallback
+        navigate("/admin/accounts/purchases/vendors");
+      }
+
     } catch (err) {
       showToast(typeof err === "string" ? err : "Save failed", "error");
     }
@@ -276,11 +439,10 @@ const VendorForm = () => {
               <Field label="Display name" required className="lg:col-span-3">
                 <input
                   type="text"
-                  className={inputCls}
+                  className={`${inputCls} bg-gray-50 dark:bg-gray-800/50 cursor-not-allowed`}
                   value={formData.displayName}
-                  onChange={(e) => setField("displayName", e.target.value)}
-                  required
-                  autoFocus={!isEdit}
+                  readOnly
+                  placeholder="Auto-generated from name"
                 />
               </Field>
 
@@ -293,8 +455,19 @@ const VendorForm = () => {
                 />
               </Field>
 
+              <Field label="Country" required>
+                <SearchableSelect
+                  value={formData.country}
+                  onChange={(v) => setField("country", v)}
+                  options={countryOptions}
+                  placeholder="Select country"
+                  clearable={false}
+                />
+              </Field>
+              
               <Field label="Work phone">
                 <PhoneInput
+                  prefix={countryConfig.dialCode}
                   value={formData.workPhone}
                   onChange={(e) => setField("workPhone", e.target.value)}
                   placeholder="Work phone"
@@ -302,12 +475,14 @@ const VendorForm = () => {
               </Field>
               <Field label="Mobile">
                 <PhoneInput
+                  prefix={countryConfig.dialCode}
                   value={formData.mobile}
                   onChange={(e) => setField("mobile", e.target.value)}
                   placeholder="Mobile"
                 />
               </Field>
-              <Field label="Vendor language">
+              
+              <Field label="Vendor language" className="lg:col-span-3">
                 <select
                   className={inputCls}
                   value={formData.language || "English"}
@@ -323,7 +498,7 @@ const VendorForm = () => {
 
           <Card title="Other details" description="Financial defaults for purchase transactions">
             <div className="grid grid-cols-1 md:grid-cols-3 gap-x-5 gap-y-4">
-              <Field label="GSTIN / PAN">
+              <Field label={countryConfig.taxLabel}>
                 <input
                   type="text"
                   className={inputCls}
