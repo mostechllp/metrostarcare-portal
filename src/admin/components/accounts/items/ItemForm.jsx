@@ -134,14 +134,20 @@ const ItemForm = () => {
   const [hydrated, setHydrated] = useState(false);
 
   /* ---- Handle returning from vendor creation ---- */
+    /* ---- Handle returning from vendor creation ---- */
   useEffect(() => {
-    const searchParams = new URLSearchParams(location.search);
+    // Use window.location.search to guarantee it works in production deployments
+    const searchString = window.location.search || location.search;
+    const searchParams = new URLSearchParams(searchString);
     const newVendorId = searchParams.get("newVendorId");
+    
     if (newVendorId) {
       setFormData((prev) => ({
         ...prev,
         preferred_vendor_id: Number(newVendorId),
       }));
+      // Optional: Clean the URL so refreshing doesn't re-trigger this
+      window.history.replaceState({}, document.title, window.location.pathname);
     }
   }, [location.search]);
 
