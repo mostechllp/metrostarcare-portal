@@ -6,22 +6,25 @@ import { CheckCircle2, EyeOff, Eye, RotateCcw, Users } from "lucide-react";
 /* -----------------------------------------------------------
    Menu structure (unchanged)
 ----------------------------------------------------------- */
+
 const ACCOUNTS_MENU_STRUCTURE = [
   { slug: "accounts-dashboard", label: "Dashboard" },
+
   {
     slug: "sales",
     label: "Revenue",
     children: [
       { slug: "sales-customers", label: "Customers" },
       { slug: "sales-quotes", label: "Quotes" },
-      { slug: "sales-orders", label: "Order Forms" },
+      { slug: "sales-orders", label: "Sales Orders" },
       { slug: "sales-invoices", label: "Invoices" },
-      { slug: "sales-recurring", label: "Subscriptions" },
+      { slug: "sales-recurring", label: "Recurring Invoices" },
       { slug: "sales-challans", label: "Delivery Challans" },
-      { slug: "sales-payments", label: "Incoming Payments" },
-      { slug: "sales-credits", label: "Customer Credits" },
+      { slug: "sales-payments", label: "Payments Received" },
+      { slug: "sales-credits", label: "Credit Notes" },
     ],
   },
+
   {
     slug: "purchases",
     label: "Spend",
@@ -32,15 +35,30 @@ const ACCOUNTS_MENU_STRUCTURE = [
       { slug: "purchases-recurring-bills", label: "Recurring Bills" },
       { slug: "purchases-expenses", label: "Expenses" },
       { slug: "purchases-recurring", label: "Recurring Expenses" },
-      { slug: "purchases-payments", label: "Outgoing Payments" },
+      { slug: "purchases-payments", label: "Payments Made" },
       { slug: "purchases-credits", label: "Vendor Credits" },
     ],
   },
+
   {
     slug: "money",
     label: "Money",
-    children: [{ slug: "banking", label: "Bank Accounts" }],
+    children: [
+      { slug: "banking", label: "Bank Accounts" },
+    ],
   },
+
+  // New Items parent menu
+  {
+    slug: "items-parent",
+    label: "Items",
+    children: [
+      { slug: "items", label: "Items" },
+      { slug: "account-documents", label: "Documents" },
+    ],
+  },
+
+  // Operations now contains only Time & Billables
   {
     slug: "operations",
     label: "Operations",
@@ -53,10 +71,9 @@ const ACCOUNTS_MENU_STRUCTURE = [
           { slug: "time-timesheet", label: "Timesheets" },
         ],
       },
-      { slug: "items", label: "Catalogue" },
-      { slug: "account-documents", label: "Documents" },
     ],
   },
+
   {
     slug: "accountant",
     label: "Controls",
@@ -65,12 +82,14 @@ const ACCOUNTS_MENU_STRUCTURE = [
       { slug: "acc-journals", label: "Manual Journals" },
       { slug: "acc-currency", label: "Currency Adjustments" },
       { slug: "acc-budgets", label: "Budgets" },
-      { slug: "acc-locking", label: "Period Locking" },
-      { slug: "acc-bulk", label: "Bulk Reclassify" },
+      { slug: "acc-locking", label: "Transaction Locking" },
+      { slug: "acc-bulk", label: "Bulk Update" },
     ],
   },
+
   { slug: "accounts-reports", label: "Reports" },
 ];
+
 
 /* -----------------------------------------------------------
    Dummy roles + default hidden slugs per role
@@ -86,11 +105,21 @@ const ROLES = [
 
 const DEFAULT_ROLE = "admin";
 
+
 const ROLE_DEFAULTS = {
-  admin: { hidden: [] },
-  accountant: {
-    hidden: ["money", "operations", "time-tracking", "items"],
+  admin: {
+    hidden: [],
   },
+
+  accountant: {
+    hidden: [
+      "money",
+      "operations",
+      "items-parent",
+      "time-tracking",
+    ],
+  },
+
   "sales-manager": {
     hidden: [
       "purchases",
@@ -102,6 +131,7 @@ const ROLE_DEFAULTS = {
       "acc-bulk",
     ],
   },
+
   "sales-rep": {
     hidden: [
       "purchases",
@@ -109,10 +139,11 @@ const ROLE_DEFAULTS = {
       "accountant",
       "accounts-reports",
       "time-tracking",
-      "items",
+      "items-parent",
       "sales-credits",
     ],
   },
+
   viewer: {
     hidden: [
       "purchases",
@@ -121,6 +152,7 @@ const ROLE_DEFAULTS = {
       "purchases-credits",
       "money",
       "operations",
+      "items-parent",
       "accountant",
       "acc-bulk",
       "acc-journals",
@@ -129,17 +161,20 @@ const ROLE_DEFAULTS = {
       "acc-locking",
     ],
   },
+
   auditor: {
     hidden: [
       "purchases",
       "purchases-payments",
       "money",
       "operations",
+      "items-parent",
       "sales-payments",
       "acc-bulk",
     ],
   },
 };
+
 
 /* -----------------------------------------------------------
    Helpers: collect all slugs / leaf slugs
