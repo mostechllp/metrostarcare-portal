@@ -37,6 +37,7 @@ const buildItemPayload = (itemData) => {
 };
 
 // Map API snake_case item → internal camelCase shape the UI expects
+// Map API snake_case item → internal camelCase shape the UI expects
 const fromBackendItem = (it) => {
   if (!it) return it;
   return {
@@ -52,6 +53,10 @@ const fromBackendItem = (it) => {
     salesAccount: it.sales_account ?? it.salesAccount ?? "",
     purchaseAccount: it.purchase_account ?? it.purchaseAccount ?? "",
     preferredVendorId: it.preferred_vendor_id ?? it.preferredVendorId ?? null,
+    
+    // FIX: Add preferredVendorName mapping
+    preferredVendorName: it.preferred_vendor_name ?? it.preferredVendorName ?? it.preferred_vendor?.name ?? "",
+    
     preferredVendor: it.preferred_vendor?.name ?? it.preferredVendor ?? "",
     createdAt: it.created_at ?? it.createdAt ?? null,
     updatedAt: it.updated_at ?? it.updatedAt ?? null,

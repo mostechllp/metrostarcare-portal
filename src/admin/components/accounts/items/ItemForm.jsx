@@ -77,16 +77,16 @@ const CurrencyInput = ({ value, onChange, required, currency = "INR" }) => (
 const toFormState = (item) => ({
   name: item?.name ?? "",
   type: item?.type ?? "Goods",
-  usage_unit: item?.usageUnit ?? item?.usage_unit ?? "",
-  selling_price: item?.rate ?? item?.selling_price ?? "",
-  sales_account: item?.salesAccount ?? item?.sales_account ?? "",
-  sales_description: item?.description ?? item?.sales_description ?? "",
-  cost_price: item?.purchaseRate ?? item?.cost_price ?? "",
-  purchase_account: item?.purchaseAccount ?? item?.purchase_account ?? "",
+  usage_unit: item?.usage_unit ?? item?.usageUnit ?? "",
+  selling_price: item?.selling_price ?? item?.rate ?? "",
+  sales_account: item?.sales_account ?? item?.salesAccount ?? "",
+  sales_description: item?.sales_description ?? item?.description ?? "",
+  cost_price: item?.cost_price ?? item?.purchaseRate ?? "",
+  purchase_account: item?.purchase_account ?? item?.purchaseAccount ?? "",
   preferred_vendor_id:
-    item?.preferredVendorId ?? item?.preferred_vendor_id ?? "",
+    item?.preferred_vendor_id ?? item?.preferredVendorId ?? "",
   purchase_description:
-    item?.purchaseDescription ?? item?.purchase_description ?? "",
+    item?.purchase_description ?? item?.purchaseDescription ?? "",
   status: item?.status ?? "active",
 });
 
@@ -147,14 +147,16 @@ const ItemForm = () => {
 
   /* ---- load current item when editing ---- */
   useEffect(() => {
-    if (isEdit && selectedItem?.id !== id) {
+    // FIX: Convert both to String for safe comparison, or just fetch if id exists
+    if (isEdit && String(selectedItem?.id) !== String(id)) {
       dispatch(fetchItemById(id));
     }
   }, [dispatch, id, isEdit, selectedItem?.id]);
 
   /* ---- hydrate form once data is available ---- */
   useEffect(() => {
-    if (isEdit && selectedItem && selectedItem.id === id && !hydrated) {
+    // FIX: Convert both to String for safe comparison
+    if (isEdit && selectedItem && String(selectedItem.id) === String(id) && !hydrated) {
       setFormData(toFormState(selectedItem));
       setHydrated(true);
     }
@@ -162,7 +164,6 @@ const ItemForm = () => {
 
   /* ---- load vendor list for the preferred-vendor dropdown ---- */
   useEffect(() => {
-    // Only fetch once per app session unless the list is empty
     if (vendorsFromApi.length === 0) {
       dispatch(fetchVendorsForPicker());
     }
@@ -177,7 +178,6 @@ const ItemForm = () => {
   }, [dispatch]);
 
   /* ---- derived options ---- */
-  /* ---- derived options (already normalized in the slice) ---- */
   const unitOptions = useMemo(
     () => formOptions?.usage_units || [],
     [formOptions],
@@ -194,7 +194,6 @@ const ItemForm = () => {
   );
 
   const vendorOptions = useMemo(() => {
-    // Prefer the dedicated picker list; fall back to formOptions if provided.
     const list =
       vendorsFromApi.length > 0 ? vendorsFromApi : formOptions?.vendors || [];
     const seen = new Set();
@@ -227,7 +226,6 @@ const ItemForm = () => {
         await dispatch(createItem(payload)).unwrap();
         showToast("Item created", "success");
       }
-      // The slice already keeps `items` in sync; the list page refetches on mount.
       navigate("/admin/accounts/items");
     } catch (err) {
       showToast(typeof err === "string" ? err : "Save failed", "error");
