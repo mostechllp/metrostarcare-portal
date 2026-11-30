@@ -30,6 +30,7 @@ const ProfessionalVerificationForm = () => {
   const {
     professionalVerification = {},
     employeeDetails = {},
+    detailsId = null,
     verificationSaving = false,
     verificationExists = false,
     verificationId = null,
@@ -43,7 +44,8 @@ const ProfessionalVerificationForm = () => {
     }
   })();
 
- const resolvedUserId = routeId || employeeDetails?.userId || queryId || storedUserId || null;
+  const resolvedUserId =
+    detailsId || employeeDetails?.id || routeId || queryId || storedUserId || employeeDetails?.userId || null;
 
   const {
     register,

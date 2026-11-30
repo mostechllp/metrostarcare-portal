@@ -67,15 +67,22 @@ const OnboardingReview = () => {
 
   const resolvedCompleteId =
     detailsId ||
-    employeeDetails.userId ||
     employeeDetails.id ||
+    (() => {
+      try {
+        return new URLSearchParams(window.location.search).get("id");
+      } catch {
+        return null;
+      }
+    })() ||
     (() => {
       try {
         return localStorage.getItem("onboarding_user_id");
       } catch {
         return null;
       }
-    })();
+    })() ||
+    employeeDetails.userId;
 
   const handleSubmit = async () => {
     if (isSubmitting) return;

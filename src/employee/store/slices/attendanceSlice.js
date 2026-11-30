@@ -21,7 +21,15 @@ export const fetchDashboardData = createAsyncThunk(
   "attendance/fetchDashboardData",
   async (_, { rejectWithValue }) => {
     try {
-      const response = await apiClient.get("/employee/dashboard");
+      const storedTz = getStoredWorkTimezone();
+      const clientTz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+      const tz = storedTz || clientTz || "Asia/Dubai";
+      const response = await apiClient.get(
+        `/employee/dashboard?timezone=${encodeURIComponent(tz)}`,
+        {
+          headers: { "X-Timezone": tz },
+        },
+      );
       console.log("Dashboard data:", response.data);
 
       if (response.data && response.data.status === "success") {

@@ -448,14 +448,16 @@ ANNEXURES
   const [content, setContent] = useState("");
 
   const resolvedUserId =
-    employeeDetails.userId ||
+    onboarding?.detailsId ||
+    employeeDetails.id ||
     (() => {
       try {
         return localStorage.getItem("onboarding_user_id");
       } catch {
         return null;
       }
-    })();
+    })() ||
+    employeeDetails.userId;
 
   useEffect(() => {
     if (resolvedUserId) {

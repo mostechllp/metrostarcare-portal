@@ -63,6 +63,7 @@ const SalaryBankDetailsForm = () => {
   const onboardingState = useSelector((state) => state.onboarding) || {};
   const {
     employeeDetails = {},
+    detailsId = null,
     salaryExists = false,
     salarySaving = false,
     bankExists = false,
@@ -78,7 +79,7 @@ const SalaryBankDetailsForm = () => {
   })();
 
   const resolvedUserId =
-    routeId || employeeDetails?.userId || queryId || storedUserId || null;
+    detailsId || employeeDetails?.id || routeId || queryId || storedUserId || employeeDetails?.userId || null;
 
   const [isSavingDraft, setIsSavingDraft] = useState(false);
 
