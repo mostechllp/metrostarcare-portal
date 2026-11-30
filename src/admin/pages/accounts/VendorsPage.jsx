@@ -580,30 +580,6 @@ const VendorsPage = () => {
                   </div>
 
                   <div className="flex-1 min-w-0 space-y-4">
-                    <Card className="p-4 bg-green-50 dark:bg-green-900/20 !border-green-200/80 dark:!border-green-800/60">
-                      <div className="flex items-start gap-2">
-                        <CheckCircle2
-                          size={14}
-                          className="text-green-600 dark:text-green-400 mt-0.5 shrink-0"
-                        />
-                        <div className="min-w-0">
-                          <p className="text-xs md:text-[12.5px] font-semibold text-gray-800 dark:text-gray-100">
-                            What's next?
-                          </p>
-                          <p className="text-xs text-gray-600 dark:text-gray-300 mt-0.5">
-                            Create a purchase order or record a bill for this vendor.
-                          </p>
-                          <div className="flex flex-wrap items-center gap-2 mt-3">
-                            <button className="inline-flex items-center gap-1.5 px-3 py-1 text-[11.5px] font-semibold text-white bg-green-500 hover:bg-green-600 rounded-full transition-colors">
-                              New bill
-                            </button>
-                            <button className="inline-flex items-center gap-1.5 px-3 py-1 text-[11.5px] font-medium text-green-700 dark:text-green-400 bg-white dark:bg-gray-800 border border-green-200 dark:border-green-800 rounded-full hover:bg-green-50 dark:hover:bg-green-900/20 transition-colors">
-                              New purchase order
-                            </button>
-                          </div>
-                        </div>
-                      </div>
-                    </Card>
 
                     <Card>
                       <div className="px-4 pt-4 pb-2 flex items-center justify-between">

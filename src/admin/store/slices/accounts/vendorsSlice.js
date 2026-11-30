@@ -22,6 +22,7 @@ const buildVendorPayload = (v) => {
 };
 
 // snake_case (API) → camelCase (UI). Safe for both wrapped/unwrapped payloads.
+// Add to fromBackendVendor in vendorsSlice.js
 const fromBackendVendor = (v) => {
   if (!v) return v;
   return {
@@ -40,6 +41,8 @@ const fromBackendVendor = (v) => {
     paymentTerms: v.payment_terms ?? v.paymentTerms ?? "",
     status: v.status ?? "active",
     remarks: v.remarks ?? "",
+    country: v.country ?? "India", // <-- Add this
+    language: v.language ?? "English", // <-- Add this
     createdAt: v.created_at ?? v.createdAt ?? null,
     updatedAt: v.updated_at ?? v.updatedAt ?? null,
   };

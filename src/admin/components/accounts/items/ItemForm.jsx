@@ -1,6 +1,6 @@
 // src/admin/pages/accounts/ItemForm.jsx
 import React, { useState, useEffect, useMemo } from "react";
-import { useNavigate, useParams, Link } from "react-router-dom";
+import { useNavigate, useParams, Link, useLocation } from "react-router-dom";
 import { useDispatch, useSelector } from "react-redux";
 import {
   createItem,
@@ -114,6 +114,7 @@ const toApiPayload = (form) => ({
 const ItemForm = () => {
   const navigate = useNavigate();
   const dispatch = useDispatch();
+  const location = useLocation();
   const { id } = useParams();
   const isEdit = !!id;
 
@@ -131,6 +132,18 @@ const ItemForm = () => {
 
   const [formData, setFormData] = useState(() => toFormState(null));
   const [hydrated, setHydrated] = useState(false);
+
+  /* ---- Handle returning from vendor creation ---- */
+  useEffect(() => {
+    const searchParams = new URLSearchParams(location.search);
+    const newVendorId = searchParams.get("newVendorId");
+    if (newVendorId) {
+      setFormData((prev) => ({
+        ...prev,
+        preferred_vendor_id: Number(newVendorId),
+      }));
+    }
+  }, [location.search]);
 
   /* ---- reset local state when the route id changes ---- */
   useEffect(() => {
@@ -156,7 +169,12 @@ const ItemForm = () => {
   /* ---- hydrate form once data is available ---- */
   useEffect(() => {
     // FIX: Convert both to String for safe comparison
-    if (isEdit && selectedItem && String(selectedItem.id) === String(id) && !hydrated) {
+    if (
+      isEdit &&
+      selectedItem &&
+      String(selectedItem.id) === String(id) &&
+      !hydrated
+    ) {
       setFormData(toFormState(selectedItem));
       setHydrated(true);
     }
@@ -176,6 +194,17 @@ const ItemForm = () => {
       dispatch(clearError());
     };
   }, [dispatch]);
+
+  const handleCreateVendor = () => {
+    // Navigate to vendor form, passing the return URL
+    const returnUrl = encodeURIComponent(
+      isEdit ? `/admin/accounts/items/edit/${id}` : `/admin/accounts/items/new`,
+    );
+    // Also pass the "flow" state so the vendor form knows to redirect back here with the ID
+    navigate(
+      `/admin/accounts/purchases/vendors/new?returnTo=${returnUrl}&returnField=preferred_vendor_id`,
+    );
+  };
 
   /* ---- derived options ---- */
   const unitOptions = useMemo(
@@ -429,6 +458,8 @@ const ItemForm = () => {
                   searchPlaceholder="Search vendors..."
                   clearable
                   disabled={vendorsLoading && vendorOptions.length === 0}
+                  onAddNew={handleCreateVendor}
+                  addNewLabel="Add new vendor"
                 />
               </Field>
 
