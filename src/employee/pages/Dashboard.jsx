@@ -198,9 +198,11 @@ const Dashboard = () => {
   const isPunchedInFromStatus = punchStatus?.is_punched_in;
   const isPunchedOutFromStatus = punchStatus?.is_punched_out;
   const canPunchInFromStatus = punchStatus?.can_punch_in;
-  const isLateFromStatus = hasLeaveToday
-    ? false
-    : (punchStatus?.is_late === true || isPast10Clock);
+  const isExemptFromLate = punchStatus?.exempt_from_late === true;
+  const isLateFromStatus =
+    hasLeaveToday || isExemptFromLate
+      ? false
+      : (punchStatus?.is_late === true || isPast10Clock);
   const lateRequest = punchStatus?.late_request;
   const cutoffTimeFromStatus = punchStatus?.cutoff_time || "10:00 AM";
 
@@ -718,9 +720,9 @@ const Dashboard = () => {
         return;
       }
 
-      // If user is late and not yet approved by HR, open Late Punch-In Notice Modal (exempt if on leave today)
+      // If user is late and not yet approved by HR, open Late Punch-In Notice Modal (exempt if on leave today or morning-leave afternoon shift)
       const isLateArrival =
-        !hasLeaveToday && isLateFromStatus === true && !isLateApproved;
+        !hasLeaveToday && !isExemptFromLate && isLateFromStatus === true && !isLateApproved;
       if (isLateArrival) {
         setShowLatePunchNoticeModal(true);
         return;

@@ -29,11 +29,12 @@ const PreOnboardingChecklist = () => {
   const {
     preOnboardingChecklist: checklist = {},
     employeeDetails = {},
+    detailsId = null,
     checklistSaving = false,
     checklistLoading = false,
   } = onboardingState;
 
-  // ── Resolve user id (same chain as other steps) ──
+  // ── Resolve employee id consistently (same chain as other steps) ──
   const storedUserId = (() => {
     try {
       return localStorage.getItem("onboarding_user_id");
@@ -42,7 +43,8 @@ const PreOnboardingChecklist = () => {
     }
   })();
 
-  const resolvedUserId = routeId || employeeDetails?.userId || queryId || storedUserId || null;
+  const resolvedUserId =
+    detailsId || employeeDetails?.id || routeId || queryId || storedUserId || employeeDetails?.userId || null;
 
   // ── Fetch checklist on mount ──
   useEffect(() => {
