@@ -129,9 +129,9 @@ const OnboardingDashboard = () => {
       setProgressLoading(true);
       const progressPairs = await Promise.allSettled(
         onboardingList.map((emp) => {
-          const userId = emp.userId || emp.user_id || emp.id;
+          const targetId = emp.id || emp.userId || emp.user_id;
           return apiClient
-            .get(`${base}/employees/onboard/progress/${userId}`)
+            .get(`${base}/employees/onboard/progress/${targetId}`)
             .then((res) => res.data?.data ?? res.data)
             .then((data) => ({ empId: emp.id, progress: data }))
             .catch(() => ({ empId: emp.id, progress: null }));
@@ -298,8 +298,9 @@ const OnboardingDashboard = () => {
 
   // Resume wizard where candidate left off
   const handleContinue = (employee) => {
+    const targetId = employee.id || employee.userId;
     if (employee.percentage >= 100) {
-      navigate(`${onboardingBase}/review?id=${employee.userId}`);
+      navigate(`${onboardingBase}/review?id=${targetId}`);
       return;
     }
 
@@ -315,7 +316,7 @@ const OnboardingDashboard = () => {
     if (employee.completedSteps === 0 || !wizardStep) wizardStep = 2;
 
     const section = WIZARD_STEP_TO_SECTION[wizardStep] || "initiate";
-    navigate(`${onboardingBase}/${section}?id=${employee.userId}`);
+    navigate(`${onboardingBase}/${section}?id=${targetId}`);
   };
 
   const handleViewDetails = (employee) => {

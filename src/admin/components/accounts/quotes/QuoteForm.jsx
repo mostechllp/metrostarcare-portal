@@ -1,39 +1,45 @@
 // src/admin/pages/accounts/QuoteForm.jsx
-import React, { useState } from "react";
+import React, { useState, useEffect, useMemo } from "react";
 import { useNavigate, useParams, Link } from "react-router-dom";
 import { useDispatch, useSelector } from "react-redux";
-import { addQuote, updateQuote } from "../../../store/slices/accounts/quotesSlice";
+import {
+  createQuote,
+  updateQuote,
+  fetchQuoteById,
+  fetchQuoteFormOptions,
+  fetchCustomerDetails,
+  clearSelectedQuote,
+  fetchNumberPreferences,
+  saveNumberPreferences,
+} from "../../../store/slices/accounts/quotesSlice";
 import { X, ChevronRight, Plus, Trash2, Settings } from "lucide-react";
 import { inputCls } from "../ui";
 import SearchableSelect from "../../../../components/common/SearchableSelect";
 import TransactionNumberSettingsModal from "../common/TransactionNumberSettingsModal";
 import DateInput from "../../common/DateInput";
+import { showToast } from "../../../components/common/Toast";
 
-/* ---------- constants ---------- */
-
-const CURRENCIES = [
-  { value: "INR", label: "INR" },
-  { value: "USD", label: "USD" },
-  { value: "EUR", label: "EUR" },
-  { value: "GBP", label: "GBP" },
-  { value: "AED", label: "AED" },
-  { value: "SAR", label: "SAR" },
-  { value: "JPY", label: "JPY" },
-  { value: "RUB", label: "RUB" },
-  { value: "CNY", label: "CNY" },
-];
+/* ---------- helpers ---------- */
 
 const getTaxLabel = (currency) => {
   switch (currency) {
-    case "INR": return "GST %";
+    case "INR":
+      return "GST %";
     case "AED":
-    case "SAR": return "VAT %";
-    case "USD":
-    case "EUR":
-    case "GBP": return "Tax %";
-    default: return "Tax %";
+    case "SAR":
+      return "VAT %";
+    default:
+      return "Tax %";
   }
 };
+
+const todayISO = () => new Date().toISOString().split("T")[0];
+const plusDaysISO = (days) =>
+  new Date(Date.now() + days * 86400000).toISOString().split("T")[0];
+
+const numberInputCls =
+  "w-full px-2 py-1.5 !text-[12.5px] !text-right bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-md text-gray-800 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-green-500/30 focus:border-green-400 transition tabular-nums " +
+  "[appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none";
 
 /* ---------- primitives ---------- */
 
@@ -70,10 +76,12 @@ const Card = ({ title, description, action, children, className = "" }) => (
   </section>
 );
 
-const SummaryRow = ({ label, value }) => (
+const SummaryRow = ({ label, value, valueClass = "" }) => (
   <div className="flex items-center justify-between">
     <span className="text-gray-600 dark:text-gray-300">{label}</span>
-    <span className="font-medium text-gray-800 dark:text-gray-100 tabular-nums">
+    <span
+      className={`font-medium text-gray-800 dark:text-gray-100 tabular-nums ${valueClass}`}
+    >
       {value}
     </span>
   </div>
@@ -81,101 +89,298 @@ const SummaryRow = ({ label, value }) => (
 
 /* ---------- page ---------- */
 
+const emptyItem = (defaultCurrency = "INR") => ({
+  id: `item-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+  itemId: null,
+  name: "",
+  description: "",
+  qty: 1,
+  rate: 0,
+  currency: defaultCurrency,
+  tax: 0,
+});
+
 const QuoteForm = () => {
   const navigate = useNavigate();
   const dispatch = useDispatch();
   const { id } = useParams();
+  const isEdit = Boolean(id);
 
-  const existingQuote = useSelector((state) =>
-    state.quotes.quotes.find((q) => q.id === id)
-  );
-  const customers = useSelector((state) => state.customers.customers) || [];
+  const formOptions = useSelector((s) => s.quotes.formOptions);
+  const selectedQuote = useSelector((s) => s.quotes.selectedQuote);
+  const submitting = useSelector((s) => s.quotes.submitting);
+  const loading = useSelector((s) => s.quotes.loading);
+  const numberPreferences = useSelector((s) => s.quotes.numberPreferences);
 
   const [isNumberSettingsOpen, setIsNumberSettingsOpen] = useState(false);
+  const [initialized, setInitialized] = useState(false);
+
+  const [numberSettings, setNumberSettings] = useState({
+    autoGenerate: true,
+    prefix: "QT-",
+    nextNumber: "000002",
+    restartFiscalYear: false,
+  });
+
+  // Currencies come from API; fall back to INR only (never a hardcoded mock list)
+  const currencies = useMemo(() => {
+    const raw = formOptions.currencies;
+    if (!Array.isArray(raw) || raw.length === 0) {
+      return [{ value: "INR", label: "INR" }];
+    }
+    return raw.map((c) => (typeof c === "string" ? { value: c, label: c } : c));
+  }, [formOptions.currencies]);
+
+  const defaultCurrency = currencies[0]?.value || "INR";
 
   const [formData, setFormData] = useState({
-    quoteNumber:
-      existingQuote?.quoteNumber ||
-      `QT-${Math.floor(100000 + Math.random() * 900000)}`,
-    customerName: existingQuote?.customerName || "",
-    referenceNumber: existingQuote?.referenceNumber || "",
-    date: existingQuote?.date || new Date().toISOString().split("T")[0],
-    expiryDate:
-      existingQuote?.expiryDate ||
-      new Date(Date.now() + 30 * 86400000).toISOString().split("T")[0],
-    status: existingQuote?.status || "Draft",
-    currency: "INR",
-    notes: existingQuote?.notes || "Looking forward to your business.",
-    terms: existingQuote?.terms || "",
-    discount: existingQuote?.discount || 0,
-    discountType: existingQuote?.discountType || "percentage",
-    adjustment: existingQuote?.adjustment || 0,
-    items: existingQuote?.items || [
-      {
-        id: `item-${Date.now()}`,
-        name: "",
-        description: "",
-        qty: 1,
-        rate: 0,
-        currency: "INR",
-        tax: 0,
-      },
-    ],
+    quoteNumber: "",
+    customerId: null,
+    customerName: "",
+    referenceNumber: "",
+    date: todayISO(),
+    expiryDate: plusDaysISO(30),
+    status: "",
+    currency: defaultCurrency,
+    notes: "",
+    terms: "",
+    discount: 0,
+    discountType: "percentage",
+    adjustment: 0,
+    items: [emptyItem(defaultCurrency)],
   });
 
   const setField = (key, value) =>
     setFormData((prev) => ({ ...prev, [key]: value }));
 
+  // derive the next quote number from the settings + existing quoteNumber
+  const computedQuoteNumber = useMemo(() => {
+    if (!numberSettings.autoGenerate) return "";
+    const prefix = numberSettings.prefix || "";
+    const n = numberSettings.nextNumber || "";
+    return `${prefix}${n}`;
+  }, [numberSettings]);
+
+  // keep formData.quoteNumber in sync while auto-generate is ON
+  useEffect(() => {
+    if (isEdit) return; // never override a loaded quote number
+    if (numberSettings.autoGenerate) {
+      setField("quoteNumber", computedQuoteNumber);
+    }
+  }, [computedQuoteNumber, numberSettings.autoGenerate, isEdit]);
+
+  useEffect(() => {
+    dispatch(fetchNumberPreferences());
+  }, [dispatch]);
+
+  useEffect(() => {
+    if (numberPreferences && !isEdit) {
+      setNumberSettings({
+        autoGenerate: numberPreferences.autoGenerate,
+        prefix: numberPreferences.prefix,
+        nextNumber: numberPreferences.nextNumber,
+        restartFiscalYear: numberPreferences.restartFiscalYear,
+      });
+    }
+  }, [numberPreferences, isEdit]);
+
+  /* ---- fetch options + existing quote ---- */
+  /* ---- load form options once ---- */
+  useEffect(() => {
+    if (!formOptions.loaded) dispatch(fetchQuoteFormOptions());
+  }, [dispatch, formOptions.loaded]);
+
+  /* ---- load quote (edit) / reset (create) when the route changes ---- */
+  useEffect(() => {
+    setInitialized(false);
+    if (isEdit) dispatch(fetchQuoteById(id));
+    else dispatch(clearSelectedQuote());
+    return () => {
+      dispatch(clearSelectedQuote());
+    };
+  }, [dispatch, id, isEdit]);
+
+  /* ---- prefill status from options once available (new mode) ---- */
+  useEffect(() => {
+    if (
+      !isEdit &&
+      !formData.status &&
+      Array.isArray(formOptions.statuses) &&
+      formOptions.statuses.length > 0
+    ) {
+      setField("status", formOptions.statuses[0]);
+    }
+  }, [isEdit, formOptions.statuses, formData.status]);
+
+  /* ---- prefill from API on edit ---- */
+  useEffect(() => {
+    if (
+      isEdit &&
+      selectedQuote &&
+      String(selectedQuote.id) === String(id) &&
+      !initialized
+    ) {
+      setFormData({
+        quoteNumber: selectedQuote.quoteNumber || "",
+        customerId: selectedQuote.customerId || null,
+        customerName: selectedQuote.customerName || "",
+        referenceNumber: selectedQuote.referenceNumber || "",
+        date: selectedQuote.date || todayISO(),
+        expiryDate: selectedQuote.expiryDate || plusDaysISO(30),
+        status: selectedQuote.status || "",
+        currency: selectedQuote.currency || defaultCurrency,
+        notes: selectedQuote.notes || "",
+        terms: selectedQuote.terms || "",
+        discount: selectedQuote.discount || 0,
+        discountType: selectedQuote.discountType || "percentage",
+        adjustment: selectedQuote.adjustment || 0,
+        items: selectedQuote.items?.length
+          ? selectedQuote.items.map((it, i) => ({
+              ...it,
+              id: it.id || `item-${Date.now()}-${i}`,
+            }))
+          : [emptyItem(selectedQuote.currency || defaultCurrency)],
+      });
+      setNumberSettings((prev) => ({
+        ...prev,
+        // keep autoGenerate as-is; if the loaded number starts with the prefix, retain it
+        prefix: selectedQuote.quoteNumber?.startsWith(prev.prefix)
+          ? prev.prefix
+          : prev.prefix,
+      }));
+      setInitialized(true);
+    }
+  }, [isEdit, selectedQuote, id, initialized, defaultCurrency]);
+
   /* ---- calculations ---- */
-  const subtotal = formData.items.reduce((a, i) => a + i.qty * i.rate, 0);
+  const subtotal = formData.items.reduce(
+    (a, i) => a + (Number(i.qty) || 0) * (Number(i.rate) || 0),
+    0,
+  );
   const taxTotal = formData.items.reduce(
-    (a, i) => a + i.qty * i.rate * (i.tax / 100),
-    0
+    (a, i) =>
+      a +
+      (Number(i.qty) || 0) *
+        (Number(i.rate) || 0) *
+        ((Number(i.tax) || 0) / 100),
+    0,
   );
   const discountAmount =
     formData.discountType === "percentage"
-      ? subtotal * (formData.discount / 100)
+      ? subtotal * ((Number(formData.discount) || 0) / 100)
       : Number(formData.discount) || 0;
   const finalTotal =
-    subtotal + taxTotal - discountAmount + Number(formData.adjustment || 0);
+    subtotal + taxTotal - discountAmount + (Number(formData.adjustment) || 0);
 
-  const primaryCurrency = formData.items[0]?.currency || "INR";
+  const primaryCurrency =
+    formData.items[0]?.currency || formData.currency || defaultCurrency;
   const taxLabel = getTaxLabel(primaryCurrency);
 
   /* ---- item handlers ---- */
   const handleItemChange = (index, field, value) => {
     const next = [...formData.items];
-    next[index][field] = value;
+    next[index] = { ...next[index], [field]: value };
     setField("items", next);
   };
+
+  const handleItemSelect = (index, val) => {
+    const match = formOptions.items.find(
+      (it) => String(it.value) === String(val),
+    );
+    setFormData((prev) => {
+      const items = [...prev.items];
+      items[index] = match
+        ? {
+            ...items[index],
+            itemId: match.value,
+            name: match.label,
+            rate: Number(match.rate) || 0,
+            description: match.description || items[index].description || "",
+            currency: match.currency || prev.currency,
+            tax: Number(match.tax) || 0,
+          }
+        : { ...items[index], itemId: null, name: "" };
+      return { ...prev, items };
+    });
+  };
+
   const addItem = () =>
     setField("items", [
       ...formData.items,
-      {
-        id: `item-${Date.now()}`,
-        name: "",
-        description: "",
-        qty: 1,
-        rate: 0,
-        currency: "INR",
-        tax: 0,
-      },
+      emptyItem(formData.currency || defaultCurrency),
     ]);
+
   const removeItem = (index) =>
     setField(
       "items",
-      formData.items.filter((_, i) => i !== index)
+      formData.items.filter((_, i) => i !== index),
     );
 
-  const handleSubmit = (e) => {
-    e?.preventDefault();
-    const finalData = { ...formData, subtotal, taxTotal, total: finalTotal };
-    if (id) dispatch(updateQuote({ id, ...finalData }));
-    else dispatch(addQuote(finalData));
-    navigate("/admin/accounts/sales/quotes");
+  /* ---- customer handler ---- */
+  const handleCustomerChange = (val) => {
+    const found = formOptions.customers.find(
+      (c) => String(c.value) === String(val),
+    );
+    setFormData((prev) => ({
+      ...prev,
+      customerId: found ? found.value : null,
+      customerName: found ? found.label : "",
+    }));
+    if (found) dispatch(fetchCustomerDetails(found.value));
   };
 
-  const title = id ? "Edit quote" : "New quote";
+  /* ---- submit ---- */
+  const handleSubmit = async (e) => {
+    e?.preventDefault();
+    if (submitting) return;
+
+    if (!formData.customerId) {
+      showToast("Please select a customer", "error");
+      return;
+    }
+    const lines = formData.items.filter((it) => it.itemId || it.name?.trim());
+    if (lines.length === 0) {
+      showToast("Add at least one line item", "error");
+      return;
+    }
+
+    const payload = {
+      ...formData,
+      items: lines,
+      subtotal,
+      taxTotal,
+      total: finalTotal,
+    };
+
+    try {
+      if (isEdit) {
+        await dispatch(updateQuote({ id, ...payload })).unwrap();
+        showToast("Quote updated", "success");
+      } else {
+        await dispatch(createQuote(payload)).unwrap();
+        showToast("Quote created", "success");
+      }
+      navigate("/admin/accounts/sales/quotes");
+    } catch (err) {
+      showToast(typeof err === "string" ? err : "Save failed", "error");
+    }
+  };
+
+  const title = isEdit ? "Edit quote" : "New quote";
+
+  const quoteError = useSelector((s) => s.quotes.error);
+
+  if (isEdit && !initialized) {
+    return (
+      <div className="w-full px-4 py-16 text-center text-gray-500">
+        {quoteError
+          ? typeof quoteError === "string"
+            ? quoteError
+            : "Failed to load quote"
+          : "Loading quote…"}
+      </div>
+    );
+  }
 
   return (
     <div className="w-full overflow-x-hidden pb-24">
@@ -183,29 +388,36 @@ const QuoteForm = () => {
       <div className="flex flex-wrap justify-between items-start mb-4 md:mb-6 gap-3">
         <div className="min-w-0">
           <nav className="flex items-center gap-1.5 text-[11px] text-gray-500 mb-1.5 flex-wrap">
-            <Link to="/admin/dashboard" className="hover:text-gray-800 dark:hover:text-gray-200 transition-colors">
+            <Link
+              to="/admin/dashboard"
+              className="hover:text-gray-800 dark:hover:text-gray-200 transition-colors"
+            >
               Home
             </Link>
             <ChevronRight size={11} className="text-gray-400" />
-            <Link to="/admin/accounts/sales/quotes" className="hover:text-gray-800 dark:hover:text-gray-200 transition-colors">
+            <Link
+              to="/admin/accounts/sales/quotes"
+              className="hover:text-gray-800 dark:hover:text-gray-200 transition-colors"
+            >
               Quotes
             </Link>
             <ChevronRight size={11} className="text-gray-400" />
             <span className="text-gray-700 dark:text-gray-300 font-medium truncate">
-              {id ? existingQuote?.quoteNumber || "Edit" : "New"}
+              {isEdit ? formData.quoteNumber || "Edit" : "New"}
             </span>
           </nav>
           <h2 className="text-lg md:text-2xl font-bold gradient-heading bg-clip-text text-transparent">
             {title}
           </h2>
           <p className="text-xs md:text-[13px] text-gray-500 mt-0.5">
-            {id
+            {isEdit
               ? "Update line items, dates, and terms"
               : "Draft a quote to send to your customer"}
           </p>
         </div>
 
         <button
+          type="button"
           onClick={() => navigate("/admin/accounts/sales/quotes")}
           className="p-2 text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-full transition-colors shrink-0"
           aria-label="Close"
@@ -216,25 +428,27 @@ const QuoteForm = () => {
 
       <form onSubmit={handleSubmit} className="space-y-4">
         {/* ---- Customer & meta ---- */}
-        <Card title="Customer & details" description="Who the quote is for and its reference numbers">
+        <Card
+          title="Customer & details"
+          description="Who the quote is for and its reference numbers"
+        >
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-x-6 gap-y-5">
             <div className="lg:col-span-2 space-y-4">
               <Field label="Customer" required>
                 <div className="flex gap-2">
                   <div className="flex-1">
                     <SearchableSelect
-                      value={formData.customerName}
-                      onChange={(val) => setField("customerName", val)}
-                      options={customers.map((c) => ({
-                        value: c.displayName,
-                        label: c.displayName,
-                      }))}
+                      value={formData.customerId ?? ""}
+                      onChange={handleCustomerChange}
+                      options={formOptions.customers}
                       placeholder="Select or type customer…"
                     />
                   </div>
                   <button
                     type="button"
-                    onClick={() => navigate("/admin/accounts/sales/customers/new")}
+                    onClick={() =>
+                      navigate("/admin/accounts/sales/customers/new")
+                    }
                     className="px-4 py-2 text-xs md:text-sm font-medium text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-full hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors whitespace-nowrap"
                   >
                     + New
@@ -261,6 +475,7 @@ const QuoteForm = () => {
                     className={`${inputCls} pr-10`}
                     value={formData.quoteNumber}
                     onChange={(e) => setField("quoteNumber", e.target.value)}
+                    placeholder="QT-000001"
                   />
                   <button
                     type="button"
@@ -293,45 +508,65 @@ const QuoteForm = () => {
         </Card>
 
         {/* ---- Line items ---- */}
-        <Card title="Line items" description="Add the products or services you're quoting" className="!py-0">
+        <Card
+          title="Line items"
+          description="Add the products or services you're quoting"
+          className="!py-0"
+        >
           <div className="overflow-x-auto -mx-5 sm:-mx-6 px-5 sm:px-6">
             <table className="w-full min-w-[850px] border-collapse text-xs md:text-[12.5px]">
               <thead>
                 <tr className="bg-gray-50 dark:bg-gray-700/50 border-y border-gray-200 dark:border-gray-700">
-                  <th className="text-center text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400 py-2.5 w-10">#</th>
-                  <th className="text-left text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400 py-2.5 px-3">Item</th>
-                  <th className="text-right text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400 py-2.5 px-3 w-20">Qty</th>
-                  <th className="text-right text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400 py-2.5 px-3 w-24">Rate</th>
-                  {/* 🌟 NEW CURRENCY COLUMN 🌟 */}
-                  <th className="text-left text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400 py-2.5 px-3 w-24">Currency</th>
-                  {/* 🌟 DYNAMIC TAX HEADER 🌟 */}
+                  <th className="text-center text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400 py-2.5 w-10">
+                    #
+                  </th>
+                  <th className="text-left text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400 py-2.5 px-3">
+                    Item
+                  </th>
+                  <th className="text-right text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400 py-2.5 px-3 w-24">
+                    Qty
+                  </th>
+                  <th className="text-right text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400 py-2.5 px-3 w-32">
+                    Rate
+                  </th>
+                  <th className="text-left text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400 py-2.5 px-3 w-28">
+                    Currency
+                  </th>
                   <th className="text-right text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400 py-2.5 px-3 w-24">
                     {taxLabel}
                   </th>
-                  <th className="text-right text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400 py-2.5 px-3 w-28">Amount</th>
+                  <th className="text-right text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400 py-2.5 px-3 w-32">
+                    Amount
+                  </th>
                   <th className="w-10 py-2.5" />
                 </tr>
               </thead>
 
               <tbody>
                 {formData.items.map((item, index) => (
-                  <tr key={item.id} className="align-top group border-b border-gray-200 dark:border-gray-700">
-                    <td className="text-center py-3 text-gray-400 tabular-nums">{index + 1}</td>
+                  <tr
+                    key={item.id}
+                    className="align-top group border-b border-gray-200 dark:border-gray-700"
+                  >
+                    <td className="text-center py-3 text-gray-400 tabular-nums">
+                      {index + 1}
+                    </td>
 
                     <td className="py-3 px-3">
-                      <input
-                        type="text"
-                        placeholder="Item name"
-                        className="w-full px-2 py-1.5 text-xs md:text-[12.5px] bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-md text-gray-800 dark:text-gray-100 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-green-500/30 focus:border-green-400 transition font-medium"
-                        value={item.name}
-                        onChange={(e) => handleItemChange(index, "name", e.target.value)}
+                      <SearchableSelect
+                        value={item.itemId ?? ""}
+                        onChange={(val) => handleItemSelect(index, val)}
+                        options={formOptions.items}
+                        placeholder="Select item…"
                       />
                       <input
                         type="text"
                         placeholder="Description (optional)"
                         className="w-full mt-1 px-2 py-1 text-[11.5px] bg-transparent border border-transparent hover:border-gray-200 dark:hover:border-gray-600 focus:border-green-400 focus:bg-white dark:focus:bg-gray-900 rounded-md text-gray-600 dark:text-gray-300 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-green-500/20 transition"
                         value={item.description}
-                        onChange={(e) => handleItemChange(index, "description", e.target.value)}
+                        onChange={(e) =>
+                          handleItemChange(index, "description", e.target.value)
+                        }
                       />
                     </td>
 
@@ -339,9 +574,11 @@ const QuoteForm = () => {
                       <input
                         type="number"
                         min="0"
-                        className="w-full px-2 py-1.5 text-xs md:text-[12.5px] text-right bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-md text-gray-800 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-green-500/30 focus:border-green-400 transition tabular-nums"
+                        className={numberInputCls}
                         value={item.qty}
-                        onChange={(e) => handleItemChange(index, "qty", Number(e.target.value))}
+                        onChange={(e) =>
+                          handleItemChange(index, "qty", Number(e.target.value))
+                        }
                       />
                     </td>
 
@@ -349,42 +586,53 @@ const QuoteForm = () => {
                       <input
                         type="number"
                         min="0"
-                        className="w-full px-2 py-1.5 text-xs md:text-[12.5px] text-right bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-md text-gray-800 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-green-500/30 focus:border-green-400 transition tabular-nums"
+                        className={numberInputCls}
                         value={item.rate}
-                        onChange={(e) => handleItemChange(index, "rate", Number(e.target.value))}
+                        onChange={(e) =>
+                          handleItemChange(
+                            index,
+                            "rate",
+                            Number(e.target.value),
+                          )
+                        }
                       />
                     </td>
 
-                    {/* 🌟 CURRENCY SELECT 🌟 */}
                     <td className="py-3 px-3">
                       <SearchableSelect
                         value={item.currency}
-                        onChange={(val) => handleItemChange(index, "currency", val)}
-                        options={CURRENCIES}
+                        onChange={(val) =>
+                          handleItemChange(index, "currency", val)
+                        }
+                        options={currencies}
                         clearable={false}
                       />
                     </td>
 
-                    {/* TAX INPUT */}
                     <td className="py-3 px-3">
                       <input
                         type="number"
                         min="0"
-                        className="w-full px-2 py-1.5 text-xs md:text-[12.5px] text-right bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-md text-gray-800 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-green-500/30 focus:border-green-400 transition tabular-nums"
+                        className={numberInputCls}
                         value={item.tax}
-                        onChange={(e) => handleItemChange(index, "tax", Number(e.target.value))}
+                        onChange={(e) =>
+                          handleItemChange(index, "tax", Number(e.target.value))
+                        }
                       />
                     </td>
 
                     <td className="text-right py-3 px-3 font-medium text-gray-800 dark:text-gray-100 tabular-nums">
-                      {(item.qty * item.rate).toFixed(2)}
+                      {(
+                        (Number(item.qty) || 0) * (Number(item.rate) || 0)
+                      ).toFixed(2)}
                     </td>
 
                     <td className="py-3 text-center">
                       <button
                         type="button"
                         onClick={() => removeItem(index)}
-                        className="p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-lg transition-colors opacity-0 group-hover:opacity-100"
+                        disabled={formData.items.length === 1}
+                        className="p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-lg transition-colors opacity-0 group-hover:opacity-100 disabled:opacity-0"
                         title="Remove line"
                         aria-label="Remove line"
                       >
@@ -416,7 +664,7 @@ const QuoteForm = () => {
                 <textarea
                   rows={3}
                   className={inputCls}
-                  placeholder="Looking forward to your business."
+                  placeholder="Add a note for your customer…"
                   value={formData.notes}
                   onChange={(e) => setField("notes", e.target.value)}
                 />
@@ -437,15 +685,20 @@ const QuoteForm = () => {
             <div className="space-y-3 text-xs md:text-[12.5px]">
               <SummaryRow label="Subtotal" value={subtotal.toFixed(2)} />
 
-              {/* Discount with SearchableSelect for type */}
+              {/* Discount */}
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5 flex-1">
-                  <span className="text-gray-600 dark:text-gray-300 whitespace-nowrap">Discount</span>
+                  <span className="text-gray-600 dark:text-gray-300 whitespace-nowrap">
+                    Discount
+                  </span>
                   <input
                     type="number"
+                    min="0"
                     className="w-16 px-1.5 py-1 text-[11.5px] text-right bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-md text-gray-800 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-green-500/30 focus:border-green-400 tabular-nums"
                     value={formData.discount}
-                    onChange={(e) => setField("discount", Number(e.target.value))}
+                    onChange={(e) =>
+                      setField("discount", Number(e.target.value))
+                    }
                   />
                   <div className="w-24">
                     <SearchableSelect
@@ -453,7 +706,10 @@ const QuoteForm = () => {
                       onChange={(val) => setField("discountType", val)}
                       options={[
                         { value: "percentage", label: "%" },
-                        { value: "amount", label: "INR" },
+                        {
+                          value: "amount",
+                          label: primaryCurrency,
+                        },
                       ]}
                       clearable={false}
                     />
@@ -464,20 +720,28 @@ const QuoteForm = () => {
                 </span>
               </div>
 
-              <SummaryRow label={taxLabel.replace(" %", "")} value={taxTotal.toFixed(2)} />
+              <SummaryRow
+                label={taxLabel.replace(" %", "")}
+                value={taxTotal.toFixed(2)}
+              />
 
+              {/* Adjustment */}
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5">
-                  <span className="text-gray-600 dark:text-gray-300">Adjustment</span>
+                  <span className="text-gray-600 dark:text-gray-300">
+                    Adjustment
+                  </span>
                   <input
                     type="number"
                     className="w-20 px-1.5 py-1 text-[11.5px] text-right bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-md text-gray-800 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-green-500/30 focus:border-green-400 tabular-nums"
                     value={formData.adjustment}
-                    onChange={(e) => setField("adjustment", Number(e.target.value))}
+                    onChange={(e) =>
+                      setField("adjustment", Number(e.target.value))
+                    }
                   />
                 </div>
                 <span className="font-medium text-gray-700 dark:text-gray-300 tabular-nums">
-                  {Number(formData.adjustment || 0).toFixed(2)}
+                  {(Number(formData.adjustment) || 0).toFixed(2)}
                 </span>
               </div>
 
@@ -504,17 +768,15 @@ const QuoteForm = () => {
               Cancel
             </button>
             <button
-              type="button"
-              onClick={handleSubmit}
-              className="px-4 py-1.5 text-xs md:text-sm font-medium text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-full hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors"
-            >
-              Save &amp; send
-            </button>
-            <button
               type="submit"
-              className="px-4 py-1.5 text-xs md:text-sm font-semibold text-white bg-green-500 hover:bg-green-600 rounded-full shadow-md hover:shadow-lg transition-all"
+              disabled={submitting}
+              className="px-4 py-1.5 text-xs md:text-sm font-semibold text-white bg-green-500 hover:bg-green-600 rounded-full shadow-md hover:shadow-lg transition-all disabled:opacity-60"
             >
-              {id ? "Save changes" : "Save as draft"}
+              {submitting
+                ? "Saving…"
+                : isEdit
+                  ? "Save changes"
+                  : "Save as draft"}
             </button>
           </div>
         </div>
@@ -524,9 +786,16 @@ const QuoteForm = () => {
         isOpen={isNumberSettingsOpen}
         onClose={() => setIsNumberSettingsOpen(false)}
         title="Configure Quote Number Preferences"
-        initialData={{ autoGenerate: true, prefix: "QT-", nextNumber: "000002", restartFiscalYear: false }}
-        onSave={(data) => {
-          console.log("Quote Number Settings Saved:", data);
+        initialData={numberSettings}
+        onSave={async (data) => {
+          setNumberSettings(data);
+          await dispatch(saveNumberPreferences(data)); // persist to backend
+          if (data.autoGenerate) {
+            const generated = `${data.prefix || ""}${data.nextNumber || ""}`;
+            setField("quoteNumber", generated);
+          } else {
+            setField("quoteNumber", "");
+          }
         }}
       />
     </div>

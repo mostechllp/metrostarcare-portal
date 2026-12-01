@@ -2,19 +2,46 @@
 import React, { useState, useRef, useEffect, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import { useDispatch, useSelector } from "react-redux";
-import { updateQuoteStatus, deleteQuote } from "../../store/slices/accounts/quotesSlice";
 import {
-  Plus, ArrowUpDown, Download, Upload,
-  Settings, Search, CheckCircle2,
-  Eye, Edit2, Trash2, X, Mail, FileText, ArrowRight,
-  FileEdit, Send, Sparkles, Receipt, ShoppingCart, FileCheck,
+  fetchQuotes,
+  fetchQuoteById,
+  updateQuoteStatus,
+  deleteQuote,
+  clearSelectedQuote,
+  exportQuotes,
+  importQuotes,
+  downloadQuotePdf,
+} from "../../store/slices/accounts/quotesSlice";
+import {
+  Plus,
+  ArrowUpDown,
+  Download,
+  Upload,
+  Search,
+  CheckCircle2,
+  Eye,
+  Edit2,
+  Trash2,
+  X,
+  Mail,
+  FileText,
+  ArrowRight,
+  FileEdit,
+  Send,
+  Sparkles,
+  Receipt,
+  ShoppingCart,
+  FileCheck,
   Columns,
+  Loader2,
 } from "lucide-react";
 import ConfirmModal from "../../components/common/ConfirmModal";
 import CustomizeColumnsModal from "../../../components/common/CustomizeColumnsModal";
+import ExportModal from "../../../components/common/ExportModal";
+import ImportModal from "../../../components/common/ImportModal";
+import { showToast } from "../../components/common/Toast";
 
-
-/* ---------- primitives ---------- */
+/* ---------- constants ---------- */
 
 const ALL_COLUMNS = [
   { id: "quoteNumber", label: "Quote #", locked: true },
@@ -24,6 +51,48 @@ const ALL_COLUMNS = [
   { id: "total", label: "Amount" },
   { id: "status", label: "Status" },
 ];
+
+const QUOTE_IMPORT_COLUMNS = [
+  "Quote Number",
+  "Reference Number",
+  "Quote Date",
+  "Expiry Date",
+  "Customer Name",
+  "Customer Email",
+  "Status",
+  "Currency",
+  "Item Name",
+  "Item Description",
+  "Quantity",
+  "Rate",
+  "Item Currency",
+  "Tax %",
+  "Discount",
+  "Discount Type",
+  "Adjustment",
+  "Customer Notes",
+  "Terms & Conditions",
+];
+
+/* ---------- helpers ---------- */
+
+// tiny debounce hook
+const useDebounced = (value, delay = 400) => {
+  const [v, setV] = useState(value);
+  useEffect(() => {
+    const t = setTimeout(() => setV(value), delay);
+    return () => clearTimeout(t);
+  }, [value, delay]);
+  return v;
+};
+
+// map UI sort option → backend sort params
+const SORT_MAP = {
+  date_desc:   { sort_by: "date",    sort_dir: "desc" },
+  date_asc:    { sort_by: "date",    sort_dir: "asc"  },
+  amount_desc: { sort_by: "total",   sort_dir: "desc" },
+  amount_asc:  { sort_by: "total",   sort_dir: "asc"  },
+};
 
 const Card = ({ children, className = "" }) => (
   <div
@@ -41,10 +110,14 @@ const SectionLabel = ({ children }) => (
 
 const IconAction = ({ icon: Icon, label, onClick, tone = "default" }) => {
   const tones = {
-    default: "text-gray-400 hover:text-gray-900 hover:bg-gray-100 dark:hover:text-gray-100 dark:hover:bg-gray-700",
-    danger: "text-red-500 hover:text-red-700 hover:bg-red-50 dark:text-red-400 dark:hover:text-red-300 dark:hover:bg-red-900/30",
-    primary: "text-blue-500 hover:text-blue-700 hover:bg-blue-50 dark:text-blue-400 dark:hover:text-blue-300 dark:hover:bg-blue-900/30",
-    warning: "text-orange-500 hover:text-orange-700 hover:bg-orange-50 dark:text-orange-400 dark:hover:text-orange-300 dark:hover:bg-orange-900/30",
+    default:
+      "text-gray-400 hover:text-gray-900 hover:bg-gray-100 dark:hover:text-gray-100 dark:hover:bg-gray-700",
+    danger:
+      "text-red-500 hover:text-red-700 hover:bg-red-50 dark:text-red-400 dark:hover:text-red-300 dark:hover:bg-red-900/30",
+    primary:
+      "text-blue-500 hover:text-blue-700 hover:bg-blue-50 dark:text-blue-400 dark:hover:text-blue-300 dark:hover:bg-blue-900/30",
+    warning:
+      "text-orange-500 hover:text-orange-700 hover:bg-orange-50 dark:text-orange-400 dark:hover:text-orange-300 dark:hover:bg-orange-900/30",
   };
   return (
     <button
@@ -60,15 +133,19 @@ const IconAction = ({ icon: Icon, label, onClick, tone = "default" }) => {
 
 const StatusPill = ({ status }) => {
   const styles = {
-    Draft:    "bg-gray-100 text-gray-600 dark:bg-gray-700 dark:text-gray-300",
-    Sent:     "bg-blue-100 text-blue-600 dark:bg-blue-900/30 dark:text-blue-400",
-    Accepted: "bg-green-100 text-green-600 dark:bg-green-900/30 dark:text-green-400",
+    Draft: "bg-gray-100 text-gray-600 dark:bg-gray-700 dark:text-gray-300",
+    Sent: "bg-blue-100 text-blue-600 dark:bg-blue-900/30 dark:text-blue-400",
+    Accepted:
+      "bg-green-100 text-green-600 dark:bg-green-900/30 dark:text-green-400",
     Declined: "bg-red-100 text-red-600 dark:bg-red-900/30 dark:text-red-400",
-    Expired:  "bg-amber-100 text-amber-600 dark:bg-amber-900/30 dark:text-amber-400",
+    Expired:
+      "bg-amber-100 text-amber-600 dark:bg-amber-900/30 dark:text-amber-400",
   };
   return (
     <span
-      className={`inline-block px-2 md:px-3 py-0.5 md:py-1 rounded-full text-[9px] md:text-xs font-semibold whitespace-nowrap capitalize ${styles[status] || styles.Draft}`}
+      className={`inline-block px-2 md:px-3 py-0.5 md:py-1 rounded-full text-[9px] md:text-xs font-semibold whitespace-nowrap capitalize ${
+        styles[status] || styles.Draft
+      }`}
     >
       {status}
     </span>
@@ -87,29 +164,84 @@ const SORT_OPTIONS = [
 const QuotesPage = () => {
   const navigate = useNavigate();
   const dispatch = useDispatch();
+
   const quotes = useSelector((s) => s.quotes.quotes) || [];
+  const loading = useSelector((s) => s.quotes.loading);
+  const selectedQuote = useSelector((s) => s.quotes.selectedQuote);
+  const detailLoading = useSelector(
+    (s) => s.quotes.loading && !!s.quotes.selectedQuote,
+  );
 
   // UI State
   const [searchQuery, setSearchQuery] = useState("");
-  const [selectedQuote, setSelectedQuote] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [showConvertMenu, setShowConvertMenu] = useState(false);
-  
-  // Filter & Sort State
+  const [exporting, setExporting] = useState(false);
+  // ✅ PDF download state
+  const [pdfDownloading, setPdfDownloading] = useState(false);
+
+  // ✅ Import / Export modal state
+  const [isExportModalOpen, setIsExportModalOpen] = useState(false);
+  const [isImportModalOpen, setIsImportModalOpen] = useState(false);
+
+  // Filter & Sort
   const [statusFilter, setStatusFilter] = useState("all");
   const [sortBy, setSortBy] = useState("date_desc");
 
-  // Column Customization State
+  // Column Customization
   const [isColumnModalOpen, setIsColumnModalOpen] = useState(false);
   const [visibleColumns, setVisibleColumns] = useState(
-    ALL_COLUMNS.reduce((acc, col) => ({ ...acc, [col.id]: true }), {})
+    ALL_COLUMNS.reduce((acc, col) => ({ ...acc, [col.id]: true }), {}),
   );
 
-  const toggleColumn = (id) => {
-    setVisibleColumns((prev) => ({ ...prev, [id]: !prev[id] }));
+  // ✅ Pagination (server-side)
+const [page, setPage] = useState(1);
+const [perPage, setPerPage] = useState(25);
+
+// ✅ Debounced search
+const debouncedSearch = useDebounced(searchQuery, 400);
+
+  const visibleCount = useMemo(
+    () => Object.values(visibleColumns).filter(Boolean).length,
+    [visibleColumns],
+  );
+
+  const [columnOrder, setColumnOrder] = useState(ALL_COLUMNS);
+
+  const handleReorderColumns = (reordered) => {
+    setColumnOrder(reordered);
   };
 
+  const toggleColumn = (id) =>
+    setVisibleColumns((prev) => ({ ...prev, [id]: !prev[id] }));
+
   const convertMenuRef = useRef(null);
+
+  // ✅ Fetch from server whenever filters/sort/page change
+useEffect(() => {
+  const params = {
+    page,
+    per_page: perPage,
+  };
+
+  if (debouncedSearch.trim()) params.search = debouncedSearch.trim();
+  if (statusFilter !== "all") params.status = statusFilter.toLowerCase();
+
+  const sort = SORT_MAP[sortBy];
+  if (sort) {
+    params.sort_by = sort.sort_by;
+    params.sort_dir = sort.sort_dir;
+    // if your backend expects a single "sort=date_desc" string, use:
+    // params.sort = sortBy;
+  }
+
+  dispatch(fetchQuotes(params));
+}, [dispatch, debouncedSearch, statusFilter, sortBy, page, perPage]);
+
+// ✅ Reset to page 1 whenever a filter changes (avoids "empty page 3" bugs)
+useEffect(() => {
+  setPage(1);
+}, [debouncedSearch, statusFilter, sortBy, perPage]);
 
   useEffect(() => {
     const onDoc = (e) => {
@@ -120,69 +252,150 @@ const QuotesPage = () => {
     return () => document.removeEventListener("mousedown", onDoc);
   }, []);
 
-  // Filtering & Sorting Logic
-  const processedQuotes = useMemo(() => {
-    let result = quotes.filter((q) => {
-      // Search
-      const matchesSearch =
-        q.customerName?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        q.quoteNumber?.toLowerCase().includes(searchQuery.toLowerCase());
+  const openQuote = (quote) => {
+    if (!quote?.id) return;
+    dispatch(fetchQuoteById(quote.id));
+  };
 
-      // Status Filter
-      const matchesStatus = statusFilter === "all" || q.status === statusFilter;
+  const closeQuote = () => dispatch(clearSelectedQuote());
 
-      return matchesSearch && matchesStatus;
-    });
+ const processedQuotes = useMemo(() => {
+  const result = [...quotes];
+  result.sort((a, b) => {
+    if (sortBy === "date_desc") return new Date(b.date) - new Date(a.date);
+    if (sortBy === "date_asc") return new Date(a.date) - new Date(b.date);
+    if (sortBy === "amount_desc") return b.total - a.total;
+    if (sortBy === "amount_asc") return a.total - b.total;
+    return 0;
+  });
+  return result;
+}, [quotes, sortBy]);
 
-    // Sorting
-    result.sort((a, b) => {
-      if (sortBy === "date_desc") return new Date(b.date) - new Date(a.date);
-      if (sortBy === "date_asc") return new Date(a.date) - new Date(b.date);
-      if (sortBy === "amount_desc") return b.total - a.total;
-      if (sortBy === "amount_asc") return a.total - b.total;
-      return 0;
-    });
-
-    return result;
-  }, [quotes, searchQuery, statusFilter, sortBy]);
-
-  const handleDeleteConfirm = () => {
-    if (deleteTarget) {
-      dispatch(deleteQuote(deleteTarget.id));
-      if (selectedQuote?.id === deleteTarget.id) setSelectedQuote(null);
-      setDeleteTarget(null);
-    }
+  const handleDeleteConfirm = async () => {
+    if (!deleteTarget) return;
+    await dispatch(deleteQuote(deleteTarget.id));
+    if (selectedQuote?.id === deleteTarget.id) closeQuote();
+    setDeleteTarget(null);
   };
 
   const handleStatusChange = (status) => {
     if (selectedQuote) {
       dispatch(updateQuoteStatus({ id: selectedQuote.id, status }));
-      setSelectedQuote({ ...selectedQuote, status });
     }
   };
 
   const handleConvert = (type) => {
     setShowConvertMenu(false);
-    alert(`Success! Quote ${selectedQuote.quoteNumber} has been converted to a ${type}.`);
+    alert(
+      `Success! Quote ${selectedQuote.quoteNumber} has been converted to a ${type}.`,
+    );
   };
 
-  // stats
+  /* ---------- ✅ EXPORT HANDLER ---------- */
+  const handleExport = async (format) => {
+    const params = {};
+    if (searchQuery.trim()) params.search = searchQuery.trim();
+    if (statusFilter !== "all") params.status = statusFilter.toLowerCase();
+
+    // Map UI format → API format
+    params.format = format === "excel" ? "xlsx" : format;
+
+    // For PDF, send visible column labels so server can render them
+    if (params.format === "pdf") {
+      params.columns = columnOrder
+        .filter((col) => visibleColumns[col.id])
+        .map((col) => col.label);
+    }
+
+    setExporting(true);
+    const res = await dispatch(exportQuotes(params));
+    setExporting(false);
+
+    if (exportQuotes.fulfilled.match(res)) {
+      const blob = new Blob([res.payload], {
+        type: "application/octet-stream",
+      });
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `quotes_${
+        new Date().toISOString().split("T")[0]
+      }.${params.format}`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.URL.revokeObjectURL(url);
+
+      setIsExportModalOpen(false);
+      showToast("Export downloaded successfully", "success");
+    } else {
+      showToast(res.payload || "Export failed", "error");
+    }
+  };
+
+  /* ---------- ✅ PDF DOWNLOAD HANDLER ---------- */
+  const handleDownloadPdf = async (quote) => {
+    if (!quote?.id || pdfDownloading) return;
+    setPdfDownloading(true);
+    const res = await dispatch(downloadQuotePdf(quote.id));
+    setPdfDownloading(false);
+
+    if (downloadQuotePdf.fulfilled.match(res)) {
+      const blob = new Blob([res.payload], { type: "application/pdf" });
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `${quote.quoteNumber || "quote"}.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.URL.revokeObjectURL(url);
+      showToast("Quote PDF downloaded", "success");
+    } else {
+      showToast(res.payload || "Failed to download PDF", "error");
+    }
+  };
+
+  /* ---------- ✅ IMPORT HANDLER ---------- */
+  const handleImportSubmit = async (formData) => {
+    await dispatch(importQuotes(formData)).unwrap();
+    showToast("Quotes imported successfully", "success");
+  };
+
   const total = quotes.length;
   const accepted = quotes.filter((q) => q.status === "Accepted").length;
   const pending = quotes.filter((q) => q.status === "Sent").length;
   const drafts = quotes.filter((q) => q.status === "Draft").length;
-
-  // Check if any filter is active
   const hasActiveFilters = statusFilter !== "all";
 
   return (
     <div className="w-full overflow-x-hidden px-2 md:px-4">
       {/* ---- Stats Cards ---- */}
       <div className="stats-grid grid grid-cols-2 md:grid-cols-4 gap-3 md:gap-4 mb-6">
-        <MiniStat label="Total Quotes" value={total} icon="fas fa-file-invoice" color="green" />
-        <MiniStat label="Sent" value={pending} icon="fas fa-paper-plane" color="blue" />
-        <MiniStat label="Accepted" value={accepted} icon="fas fa-check-circle" color="green" />
-        <MiniStat label="Drafts" value={drafts} icon="fas fa-pen-to-square" color="amber" />
+        <MiniStat
+          label="Total Quotes"
+          value={total}
+          icon="fas fa-file-invoice"
+          color="green"
+        />
+        <MiniStat
+          label="Sent"
+          value={pending}
+          icon="fas fa-paper-plane"
+          color="blue"
+        />
+        <MiniStat
+          label="Accepted"
+          value={accepted}
+          icon="fas fa-check-circle"
+          color="green"
+        />
+        <MiniStat
+          label="Drafts"
+          value={drafts}
+          icon="fas fa-pen-to-square"
+          color="amber"
+        />
       </div>
 
       {/* ---- Header ---- */}
@@ -199,13 +412,28 @@ const QuotesPage = () => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <button className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 text-xs md:text-sm font-medium text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-full hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors">
+          {/* ✅ Import triggers modal */}
+          <button
+            onClick={() => setIsImportModalOpen(true)}
+            className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 text-xs md:text-sm font-medium text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-full hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors"
+          >
             <Download size={14} /> Import
           </button>
-          <button className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 text-xs md:text-sm font-medium text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-full hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors">
-            <Upload size={14} /> Export
+
+          {/* ✅ Export triggers modal */}
+          <button
+            onClick={() => setIsExportModalOpen(true)}
+            disabled={exporting}
+            className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 text-xs md:text-sm font-medium text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-full hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors disabled:opacity-60"
+          >
+            {exporting ? (
+              <Loader2 size={14} className="animate-spin" />
+            ) : (
+              <Upload size={14} />
+            )}
+            Export
           </button>
-          
+
           <button
             onClick={() => navigate("/admin/accounts/sales/quotes/new")}
             className="inline-flex items-center gap-1.5 px-4 py-1.5 text-xs md:text-sm font-semibold text-white bg-green-500 hover:bg-green-600 rounded-full shadow-md hover:shadow-lg transition-all"
@@ -216,17 +444,21 @@ const QuotesPage = () => {
       </div>
 
       {/* ---- Empty / Table ---- */}
-      {total === 0 ? (
-        <EmptyState onCreate={() => navigate("/admin/accounts/sales/quotes/new")} />
+      {loading && quotes.length === 0 ? (
+        <Card className="py-16 text-center text-gray-500">Loading quotes…</Card>
+      ) : total === 0 ? (
+        <EmptyState
+          onCreate={() => navigate("/admin/accounts/sales/quotes/new")}
+        />
       ) : (
         <Card className="overflow-hidden">
-          
-          {/* 🌟 UNIFIED TOOLBAR ROW 🌟 */}
+          {/* Toolbar */}
           <div className="flex flex-wrap items-center gap-3 px-4 sm:px-5 py-3 border-b border-gray-200 dark:border-gray-700">
-            
-            {/* Search */}
             <div className="relative w-full sm:w-56">
-              <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
+              <Search
+                size={14}
+                className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"
+              />
               <input
                 type="text"
                 placeholder="Search quotes…"
@@ -248,23 +480,21 @@ const QuotesPage = () => {
 
             <div className="h-5 w-px bg-gray-200 dark:bg-gray-700 hidden sm:block" />
 
-            {/* Inline Filters & Sort */}
             <div className="flex flex-wrap items-center gap-2 flex-1">
-              
-              {/* Sort By */}
-              <select 
-                value={sortBy} 
+              <select
+                value={sortBy}
                 onChange={(e) => setSortBy(e.target.value)}
                 className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-600 rounded-full px-3 py-1 text-xs text-gray-700 dark:text-gray-200 outline-none focus:border-green-400 cursor-pointer font-medium"
               >
-                {SORT_OPTIONS.map(opt => (
-                  <option key={opt.value} value={opt.value}>{opt.label}</option>
+                {SORT_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
                 ))}
               </select>
 
-              {/* Status Filter */}
-              <select 
-                value={statusFilter} 
+              <select
+                value={statusFilter}
                 onChange={(e) => setStatusFilter(e.target.value)}
                 className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-600 rounded-full px-3 py-1 text-xs text-gray-700 dark:text-gray-200 outline-none focus:border-green-400 cursor-pointer"
               >
@@ -277,7 +507,7 @@ const QuotesPage = () => {
               </select>
 
               {hasActiveFilters && (
-                <button 
+                <button
                   onClick={() => setStatusFilter("all")}
                   className="text-xs text-red-500 hover:text-red-600 hover:underline font-medium ml-1"
                 >
@@ -292,29 +522,36 @@ const QuotesPage = () => {
               <table className="w-full border-collapse">
                 <thead>
                   <tr className="bg-gray-50 dark:bg-gray-700/50 border-b border-gray-200 dark:border-gray-700">
-                    {visibleColumns.quoteNumber && (
-                      <th className="px-4 md:px-5 py-2 md:py-3 text-left text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400">
-                        <span className="inline-flex items-center gap-1 cursor-pointer hover:text-gray-800 dark:hover:text-gray-200 transition-colors">
-                          Quote # <ArrowUpDown size={11} />
-                        </span>
-                      </th>
-                    )}
-                    {visibleColumns.customerName && (
-                      <th className="px-3 md:px-4 py-2 md:py-3 text-left text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400">Customer</th>
-                    )}
-                    {visibleColumns.date && (
-                      <th className="px-3 md:px-4 py-2 md:py-3 text-left text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400">Date</th>
-                    )}
-                    {visibleColumns.expiryDate && (
-                      <th className="px-3 md:px-4 py-2 md:py-3 text-left text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400">Expiry</th>
-                    )}
-                    {visibleColumns.total && (
-                      <th className="px-3 md:px-4 py-2 md:py-3 text-right text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400">Amount</th>
-                    )}
-                    {visibleColumns.status && (
-                      <th className="px-3 md:px-4 py-2 md:py-3 text-left text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400">Status</th>
-                    )}
-                    <th className="px-3 md:px-4 py-2 md:py-3 text-right text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400">Action</th>
+                    {columnOrder.map((col) => {
+                      if (!visibleColumns[col.id]) return null;
+
+                      // Per-column alignment + width
+                      const isRight = col.id === "total";
+                      const cellCls =
+                        col.id === "quoteNumber"
+                          ? "px-4 md:px-5 py-2 md:py-3"
+                          : "px-3 md:px-4 py-2 md:py-3";
+
+                      return (
+                        <th
+                          key={col.id}
+                          className={`${cellCls} ${
+                            isRight ? "text-right" : "text-left"
+                          } text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400`}
+                        >
+                          {col.id === "quoteNumber" ? (
+                            <span className="inline-flex items-center gap-1 cursor-pointer hover:text-gray-800 dark:hover:text-gray-200 transition-colors">
+                              {col.label} <ArrowUpDown size={11} />
+                            </span>
+                          ) : (
+                            col.label
+                          )}
+                        </th>
+                      );
+                    })}
+                    <th className="px-3 md:px-4 py-2 md:py-3 text-right text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400">
+                      Action
+                    </th>
                   </tr>
                 </thead>
 
@@ -322,7 +559,7 @@ const QuotesPage = () => {
                   {processedQuotes.length === 0 ? (
                     <tr>
                       <td
-                        colSpan={7}
+                        colSpan={visibleCount + 1}
                         className="px-4 py-8 text-center text-gray-500 dark:text-gray-400"
                       >
                         No quotes match your filters or search.
@@ -332,53 +569,87 @@ const QuotesPage = () => {
                     processedQuotes.map((quote) => (
                       <tr
                         key={quote.id}
-                        onClick={() => setSelectedQuote(quote)}
+                        onClick={() => openQuote(quote)}
                         className="border-b border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors cursor-pointer group"
                       >
-                        {visibleColumns.quoteNumber && (
-                          <td className="px-4 md:px-5 py-2 md:py-3 text-xs md:text-sm font-semibold text-gray-800 dark:text-gray-200 whitespace-nowrap">
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setSelectedQuote(quote);
-                              }}
-                              className="text-left font-semibold text-gray-800 dark:text-gray-200 hover:text-green-600 dark:hover:text-green-400 hover:underline transition-colors"
-                            >
-                              {quote.quoteNumber}
-                            </button>
-                          </td>
-                        )}
+                        {columnOrder.map((col) => {
+                          if (!visibleColumns[col.id]) return null;
 
-                        {visibleColumns.customerName && (
-                          <td className="px-3 md:px-4 py-2 md:py-3 text-xs md:text-sm text-gray-700 dark:text-gray-200 whitespace-nowrap">
-                            {quote.customerName}
-                          </td>
-                        )}
+                          switch (col.id) {
+                            case "quoteNumber":
+                              return (
+                                <td
+                                  key={col.id}
+                                  className="px-4 md:px-5 py-2 md:py-3 text-xs md:text-sm font-semibold text-gray-800 dark:text-gray-200 whitespace-nowrap"
+                                >
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      openQuote(quote);
+                                    }}
+                                    className="text-left font-semibold text-gray-800 dark:text-gray-200 hover:text-green-600 dark:hover:text-green-400 hover:underline transition-colors"
+                                  >
+                                    {quote.quoteNumber}
+                                  </button>
+                                </td>
+                              );
 
-                        {visibleColumns.date && (
-                          <td className="px-3 md:px-4 py-2 md:py-3 text-xs md:text-sm text-gray-600 dark:text-gray-400 whitespace-nowrap">
-                            {quote.date}
-                          </td>
-                        )}
+                            case "customerName":
+                              return (
+                                <td
+                                  key={col.id}
+                                  className="px-3 md:px-4 py-2 md:py-3 text-xs md:text-sm text-gray-700 dark:text-gray-200 whitespace-nowrap"
+                                >
+                                  {quote.customerName}
+                                </td>
+                              );
 
-                        {visibleColumns.expiryDate && (
-                          <td className="px-3 md:px-4 py-2 md:py-3 text-xs md:text-sm text-gray-600 dark:text-gray-400 whitespace-nowrap">
-                            {quote.expiryDate}
-                          </td>
-                        )}
+                            case "date":
+                              return (
+                                <td
+                                  key={col.id}
+                                  className="px-3 md:px-4 py-2 md:py-3 text-xs md:text-sm text-gray-600 dark:text-gray-400 whitespace-nowrap"
+                                >
+                                  {quote.date}
+                                </td>
+                              );
 
-                        {visibleColumns.total && (
-                          <td className="px-3 md:px-4 py-2 md:py-3 text-right text-xs md:text-sm font-semibold text-gray-800 dark:text-gray-100 tabular-nums">
-                            {quote.currency} {quote.total.toFixed(2)}
-                          </td>
-                        )}
+                            case "expiryDate":
+                              return (
+                                <td
+                                  key={col.id}
+                                  className="px-3 md:px-4 py-2 md:py-3 text-xs md:text-sm text-gray-600 dark:text-gray-400 whitespace-nowrap"
+                                >
+                                  {quote.expiryDate}
+                                </td>
+                              );
 
-                        {visibleColumns.status && (
-                          <td className="px-3 md:px-4 py-2 md:py-3">
-                            <StatusPill status={quote.status} />
-                          </td>
-                        )}
+                            case "total":
+                              return (
+                                <td
+                                  key={col.id}
+                                  className="px-3 md:px-4 py-2 md:py-3 text-right text-xs md:text-sm font-semibold text-gray-800 dark:text-gray-100 tabular-nums"
+                                >
+                                  {quote.currency}{" "}
+                                  {Number(quote.total || 0).toFixed(2)}
+                                </td>
+                              );
+
+                            case "status":
+                              return (
+                                <td
+                                  key={col.id}
+                                  className="px-3 md:px-4 py-2 md:py-3"
+                                >
+                                  <StatusPill status={quote.status} />
+                                </td>
+                              );
+
+                            default:
+                              return null;
+                          }
+                        })}
 
                         <td
                           className="px-3 md:px-4 py-2 md:py-3 text-right"
@@ -389,15 +660,23 @@ const QuotesPage = () => {
                               icon={Eye}
                               label="View"
                               tone="primary"
-                              onClick={() => setSelectedQuote(quote)}
+                              onClick={() => openQuote(quote)}
                             />
                             <IconAction
                               icon={Edit2}
                               label="Edit"
                               tone="warning"
                               onClick={() =>
-                                navigate(`/admin/accounts/sales/quotes/edit/${quote.id}`)
+                                navigate(
+                                  `/admin/accounts/sales/quotes/edit/${quote.id}`,
+                                )
                               }
+                            />
+                            <IconAction
+                              icon={FileText}
+                              label="Download PDF"
+                              tone="default"
+                              onClick={() => handleDownloadPdf(quote)}
                             />
                             <IconAction
                               icon={Trash2}
@@ -417,21 +696,20 @@ const QuotesPage = () => {
         </Card>
       )}
 
-      {/* 🌟 REUSABLE CUSTOMIZE COLUMNS MODAL 🌟 */}
       <CustomizeColumnsModal
         isOpen={isColumnModalOpen}
         onClose={() => setIsColumnModalOpen(false)}
-        columns={ALL_COLUMNS}
+        columns={columnOrder} // ✅ use ordered list
         visibleColumns={visibleColumns}
         onToggleColumn={toggleColumn}
+        onReorderColumns={handleReorderColumns}
       />
-
       {/* ---- Drawer ---- */}
       {selectedQuote && (
         <>
           <div
             className="fixed inset-0 bg-gray-900/30 backdrop-blur-[1px] z-40 transition-opacity"
-            onClick={() => setSelectedQuote(null)}
+            onClick={closeQuote}
           />
           <aside className="fixed top-0 right-0 h-full w-full md:w-[60%] lg:w-1/2 bg-gray-50 dark:bg-gray-900 shadow-2xl z-50 flex flex-col border-l border-gray-200 dark:border-gray-700 animate-slide-in">
             {/* Header */}
@@ -448,7 +726,7 @@ const QuotesPage = () => {
                 </div>
               </div>
               <button
-                onClick={() => setSelectedQuote(null)}
+                onClick={closeQuote}
                 className="p-1.5 text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-full transition-colors shrink-0"
                 aria-label="Close"
               >
@@ -462,16 +740,22 @@ const QuotesPage = () => {
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   onClick={() =>
-                    navigate(`/admin/accounts/sales/quotes/edit/${selectedQuote.id}`)
+                    navigate(
+                      `/admin/accounts/sales/quotes/edit/${selectedQuote.id}`,
+                    )
                   }
                   className="inline-flex items-center gap-1.5 px-4 py-1.5 text-xs md:text-sm font-semibold text-white bg-green-500 hover:bg-green-600 rounded-full shadow-md hover:shadow-lg transition-all"
                 >
                   <Edit2 size={13} /> Edit
                 </button>
                 <GhostAction icon={Mail} label="Send" />
-                <GhostAction icon={FileText} label="PDF / Print" />
-                
-                {/* CONVERT BUTTON WITH DROPDOWN */}
+                <GhostAction
+                  icon={pdfDownloading ? Loader2 : FileText}
+                  label={pdfDownloading ? "Preparing…" : "PDF / Print"}
+                  onClick={() => handleDownloadPdf(selectedQuote)}
+                  disabled={pdfDownloading}
+                />
+
                 <div className="relative" ref={convertMenuRef}>
                   <button
                     onClick={() => setShowConvertMenu((v) => !v)}
@@ -479,7 +763,7 @@ const QuotesPage = () => {
                   >
                     <Receipt size={13} /> Convert
                   </button>
-                  
+
                   {showConvertMenu && (
                     <div className="absolute left-0 top-full mt-2 w-48 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl shadow-lg z-50 py-1.5 overflow-hidden animate-fadeIn">
                       <button
@@ -514,8 +798,8 @@ const QuotesPage = () => {
                         What's next?
                       </p>
                       <p className="text-xs text-gray-600 dark:text-gray-300 mt-0.5">
-                        Email this quote to your customer, or mark it as sent when
-                        you've shared it manually.
+                        Email this quote to your customer, or mark it as sent
+                        when you've shared it manually.
                       </p>
                       <div className="flex flex-wrap items-center gap-2 mt-3">
                         <button
@@ -544,7 +828,8 @@ const QuotesPage = () => {
                       Total
                     </p>
                     <p className="text-xl font-bold text-gray-800 dark:text-gray-100 tabular-nums mt-0.5">
-                      {selectedQuote.currency} {selectedQuote.total.toFixed(2)}
+                      {selectedQuote.currency}{" "}
+                      {Number(selectedQuote.total || 0).toFixed(2)}
                     </p>
                   </div>
                 </div>
@@ -566,7 +851,9 @@ const QuotesPage = () => {
                 {selectedQuote.customerEmail && (
                   <div className="flex items-center gap-2 text-xs md:text-[12.5px] text-gray-600 dark:text-gray-300">
                     <Mail size={13} className="text-gray-400 shrink-0" />
-                    <span className="truncate">{selectedQuote.customerEmail}</span>
+                    <span className="truncate">
+                      {selectedQuote.customerEmail}
+                    </span>
                   </div>
                 )}
               </Card>
@@ -598,9 +885,9 @@ const QuotesPage = () => {
                       </tr>
                     </thead>
                     <tbody>
-                      {selectedQuote.items?.map((item, idx) => (
+                      {(selectedQuote.items || []).map((item, idx) => (
                         <tr
-                          key={item.id}
+                          key={item.id || idx}
                           className="border-b border-gray-200 dark:border-gray-700"
                         >
                           <td className="px-3 md:px-4 py-2.5 text-gray-400 tabular-nums">
@@ -620,10 +907,12 @@ const QuotesPage = () => {
                             {item.qty}
                           </td>
                           <td className="px-3 md:px-4 py-2.5 text-right text-gray-600 dark:text-gray-300 tabular-nums">
-                            {item.rate.toFixed(2)}
+                            {Number(item.rate || 0).toFixed(2)}
                           </td>
                           <td className="px-3 md:px-4 py-2.5 text-right font-medium text-gray-800 dark:text-gray-100 tabular-nums">
-                            {(item.qty * item.rate).toFixed(2)}
+                            {(
+                              Number(item.qty || 0) * Number(item.rate || 0)
+                            ).toFixed(2)}
                           </td>
                         </tr>
                       ))}
@@ -637,7 +926,7 @@ const QuotesPage = () => {
                           Subtotal
                         </td>
                         <td className="px-3 md:px-4 py-1.5 text-right text-xs md:text-[12.5px] text-gray-700 dark:text-gray-300 tabular-nums">
-                          {selectedQuote.subtotal.toFixed(2)}
+                          {Number(selectedQuote.subtotal || 0).toFixed(2)}
                         </td>
                       </tr>
                       <tr>
@@ -648,7 +937,7 @@ const QuotesPage = () => {
                           Tax
                         </td>
                         <td className="px-3 md:px-4 py-1.5 text-right text-xs md:text-[12.5px] text-gray-700 dark:text-gray-300 tabular-nums">
-                          {selectedQuote.taxTotal.toFixed(2)}
+                          {Number(selectedQuote.taxTotal || 0).toFixed(2)}
                         </td>
                       </tr>
                       <tr>
@@ -659,7 +948,7 @@ const QuotesPage = () => {
                           Total
                         </td>
                         <td className="px-3 md:px-4 py-2.5 text-right text-sm font-semibold text-gray-800 dark:text-gray-100 tabular-nums">
-                          {selectedQuote.total.toFixed(2)}
+                          {Number(selectedQuote.total || 0).toFixed(2)}
                         </td>
                       </tr>
                     </tfoot>
@@ -704,6 +993,32 @@ const QuotesPage = () => {
         confirmText="Delete"
         variant="danger"
       />
+
+      {/* ✅ IMPORT MODAL */}
+      <ImportModal
+        isOpen={isImportModalOpen}
+        onClose={() => setIsImportModalOpen(false)}
+        onImport={handleImportSubmit}
+        title="Import Quotes"
+        subtitle="Upload a spreadsheet to bulk-import quotes."
+        expectedColumns={QUOTE_IMPORT_COLUMNS}
+        onSuccess={() => {
+          // Refresh list after successful import
+          dispatch(fetchQuotes());
+        }}
+      />
+
+      {/* ✅ EXPORT MODAL */}
+      <ExportModal
+        isOpen={isExportModalOpen}
+        onClose={() => setIsExportModalOpen(false)}
+        onExport={handleExport}
+        title="Export Quotes"
+        subtitle="Download your quote list"
+        totalRecords={total}
+        formats={["csv", "xlsx", "pdf"]}
+        defaultFormat="csv"
+      />
     </div>
   );
 };
@@ -711,21 +1026,23 @@ const QuotesPage = () => {
 /* ---------- sub-components ---------- */
 
 const MiniStat = ({ label, value, icon, color }) => {
-  const bg = {
-    green: "bg-green-100 dark:bg-green-900/30",
-    blue: "bg-blue-100 dark:bg-blue-900/30",
-    amber: "bg-amber-100 dark:bg-amber-900/30",
-    red: "bg-red-100 dark:bg-red-900/30",
-    violet: "bg-violet-100 dark:bg-violet-900/30",
-  }[color] || "bg-gray-100 dark:bg-gray-700";
+  const bg =
+    {
+      green: "bg-green-100 dark:bg-green-900/30",
+      blue: "bg-blue-100 dark:bg-blue-900/30",
+      amber: "bg-amber-100 dark:bg-amber-900/30",
+      red: "bg-red-100 dark:bg-red-900/30",
+      violet: "bg-violet-100 dark:bg-violet-900/30",
+    }[color] || "bg-gray-100 dark:bg-gray-700";
 
-  const fg = {
-    green: "text-green-600 dark:text-green-400",
-    blue: "text-blue-600 dark:text-blue-400",
-    amber: "text-amber-600 dark:text-amber-400",
-    red: "text-red-600 dark:text-red-400",
-    violet: "text-violet-600 dark:text-violet-400",
-  }[color] || "text-gray-600 dark:text-gray-400";
+  const fg =
+    {
+      green: "text-green-600 dark:text-green-400",
+      blue: "text-blue-600 dark:text-blue-400",
+      amber: "text-amber-600 dark:text-amber-400",
+      red: "text-red-600 dark:text-red-400",
+      violet: "text-violet-600 dark:text-violet-400",
+    }[color] || "text-gray-600 dark:text-gray-400";
 
   return (
     <div className="bg-white dark:bg-gray-800 rounded-xl p-3 md:p-4 border border-gray-200 dark:border-gray-700 transition-all hover:-translate-y-0.5 hover:shadow-soft">
@@ -805,7 +1122,10 @@ const EmptyState = ({ onCreate }) => {
               key={b}
               className="flex items-start gap-2 text-sm text-gray-600 dark:text-gray-300"
             >
-              <CheckCircle2 size={14} className="text-green-500 mt-0.5 shrink-0" />
+              <CheckCircle2
+                size={14}
+                className="text-green-500 mt-0.5 shrink-0"
+              />
               <span>{b}</span>
             </div>
           ))}
@@ -834,12 +1154,14 @@ const LifeStep = ({ icon: Icon, label, tone }) => {
   );
 };
 
-const GhostAction = ({ icon: Icon, label, onClick }) => (
+const GhostAction = ({ icon: Icon, label, onClick, disabled = false }) => (
   <button
     onClick={onClick}
-    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs md:text-sm font-medium text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-full hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors"
+    disabled={disabled}
+    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs md:text-sm font-medium text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-full hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
   >
-    <Icon size={13} /> {label}
+    <Icon size={13} className={Icon === Loader2 ? "animate-spin" : undefined} />
+    {label}
   </button>
 );
 

@@ -2,7 +2,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { useForm, Controller } from "react-hook-form";
 import { useDispatch, useSelector } from "react-redux";
-import { useParams } from "react-router-dom";
+import { useParams, useSearchParams } from "react-router-dom";
 import {
   FiEdit3,
   FiInfo,
@@ -32,6 +32,9 @@ import { NATIONALITIES } from "../../utils/nationalities";
 const EmployeeDetailsForm = () => {
   const dispatch = useDispatch();
   const { id: routeId } = useParams();
+  const [searchParams] = useSearchParams();
+  const queryId = searchParams.get("id");
+  const effectiveRouteId = routeId || queryId || null;
 
   const onboardingState = useSelector((state) => state.onboarding) || {};
   const {
@@ -66,10 +69,10 @@ const EmployeeDetailsForm = () => {
   // Fetch from server when the route has an id
   // ────────────────────────────────────────────────────────────
   useEffect(() => {
-    if (routeId) {
-      dispatch(fetchEmployeeDetails(routeId));
+    if (effectiveRouteId) {
+      dispatch(fetchEmployeeDetails(effectiveRouteId));
     }
-  }, [dispatch, routeId]);
+  }, [dispatch, effectiveRouteId]);
 
   // Re-initialize form whenever Redux data changes
   useEffect(() => {
@@ -79,20 +82,17 @@ const EmployeeDetailsForm = () => {
   }, [employeeDetails, reset]);
 
   useEffect(() => {
-    if (routeId) {
-      dispatch(fetchEmployeeDetails(routeId));
-    }
     // Load dropdown sources once
     if (!departments.length) dispatch(fetchDepartments());
     if (!designations.length) dispatch(fetchDesignations());
-  }, [dispatch, routeId, departments.length, designations.length]);
+  }, [dispatch, departments.length, designations.length]);
 
   // ────────────────────────────────────────────────────────────
   // Submit — PUT if we already have an id, POST otherwise
   // ────────────────────────────────────────────────────────────
   const onSubmit = async (data) => {
     try {
-      const existingId = detailsId || routeId || null;
+      const existingId = detailsId || employeeDetails?.id || effectiveRouteId || null;
       let resolvedId = existingId;
 
       if (existingId) {
@@ -132,7 +132,7 @@ const EmployeeDetailsForm = () => {
   // ────────────────────────────────────────────────────────────
   const handleSaveDraft = async () => {
     const currentData = getValues();
-    const existingId = detailsId || routeId || null;
+    const existingId = detailsId || employeeDetails?.id || effectiveRouteId || null;
 
     try {
       let resolvedId = existingId;

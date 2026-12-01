@@ -1,15 +1,33 @@
 // src/admin/pages/accounts/ProjectsPage.jsx
 import React, { useState, useRef, useEffect } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useLocation } from "react-router-dom";
 import { useDispatch, useSelector } from "react-redux";
-import { deleteProject } from "../../store/slices/accounts/projectsSlice";
+import {
+  fetchProjects,
+  fetchProjectById,
+  deleteProject,
+  exportProjects,
+  fetchProjectPreferences,
+  updateProjectPreferences,
+  fetchActiveTimer,
+  startProjectTimer,
+  stopProjectTimer,
+  discardProjectTimer,
+  storeProjectTimeLog,
+  deleteProjectTimeLog,
+  clearSelectedProject,
+} from "../../store/slices/accounts/projectsSlice";
 import {
   Plus, MoreHorizontal, ChevronDown, Box, FileText,
   Clock, CheckCircle2, X, Search, Filter,
-  User, Trash2, Edit2, Link, FolderKanban,
-  IndianRupee
+  User, Trash2, Edit2, FolderKanban,
+  IndianRupee, Square, Settings, Loader2
 } from "lucide-react";
 import ConfirmModal from "../../components/common/ConfirmModal";
+import ExportModal from "../../../components/common/ExportModal";
+import ProjectPreferencesModal from "../../components/accounts/time-tracking/ProjectPreferencesModal";
+import LogTimeModal from "../../components/accounts/time-tracking/LogTimeModal";
+import { showToast } from "../../../components/common/Toast";
 
 /* ---------- primitives ---------- */
 
@@ -22,8 +40,12 @@ const GhostBtn = ({ children, className = "", ...props }) => (
   </button>
 );
 
-const MenuItem = ({ icon: Icon, label }) => (
-  <button className="w-full flex items-center gap-2.5 px-3 py-1.5 text-xs md:text-[12.5px] text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700/50 transition-colors">
+const MenuItem = ({ icon: Icon, label, onClick }) => (
+  <button
+    type="button"
+    onClick={onClick}
+    className="w-full flex items-center gap-2.5 px-3 py-1.5 text-xs md:text-[12.5px] text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700/50 transition-colors"
+  >
     <Icon size={14} className="text-gray-400" />
     <span className="flex-1 text-left">{label}</span>
   </button>
@@ -83,19 +105,83 @@ const Metric = ({ label, value, sub }) => (
 
 /* ---------- page ---------- */
 
+const formatElapsed = (startedAt, baseSeconds = 0) => {
+  const startMs = startedAt ? new Date(startedAt).getTime() : Date.now();
+  const diffSec = Math.max(0, Math.floor((Date.now() - startMs) / 1000) + Number(baseSeconds || 0));
+  const hrs = String(Math.floor(diffSec / 3600)).padStart(2, "0");
+  const mins = String(Math.floor((diffSec % 3600) / 60)).padStart(2, "0");
+  const secs = String(diffSec % 60).padStart(2, "0");
+  return `${hrs} : ${mins} : ${secs}`;
+};
+
 const ProjectsPage = () => {
   const navigate = useNavigate();
+  const location = useLocation();
   const dispatch = useDispatch();
-  const projects = useSelector((s) => s.accountProjects.projects) || [];
+  const routeBase = location.pathname.startsWith("/employee") ? "/employee" : "/admin";
+  const projectsBasePath = `${routeBase}/accounts/time-tracking/projects`;
+
+  const {
+    projects = [],
+    selectedProject: reduxSelectedProject,
+    loading,
+    submitting,
+    activeTimer,
+    timerLoading,
+    preferences,
+    preferencesLoading,
+  } = useSelector((s) => s.accountProjects);
 
   const [selectedProject, setSelectedProject] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [isDeleting, setIsDeleting] = useState(false);
   const [activeTab, setActiveTab] = useState("Overview");
+
+  const [searchQuery, setSearchQuery] = useState("");
+  const [showFilterBar, setShowFilterBar] = useState(false);
+
   const [isTimerModalOpen, setIsTimerModalOpen] = useState(false);
+  const [timerProjectId, setTimerProjectId] = useState("");
+  const [timerTaskId, setTimerTaskId] = useState("");
+  const [timerBillable, setTimerBillable] = useState(true);
   const [timerNote, setTimerNote] = useState("");
+  const [elapsedLabel, setElapsedLabel] = useState("00 : 00 : 00");
+
+  const [isLogTimeModalOpen, setIsLogTimeModalOpen] = useState(false);
+  const [isExportModalOpen, setIsExportModalOpen] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const [isPrefsModalOpen, setIsPrefsModalOpen] = useState(false);
+
   const [showMoreMenu, setShowMoreMenu] = useState(false);
   const menuRef = useRef(null);
+
+  const activeProject =
+    reduxSelectedProject && selectedProject && String(reduxSelectedProject.id) === String(selectedProject.id)
+      ? reduxSelectedProject
+      : selectedProject;
+
+  useEffect(() => {
+    const params = {};
+    if (searchQuery) params.search = searchQuery;
+    dispatch(fetchProjects(params));
+  }, [dispatch, searchQuery]);
+
+  useEffect(() => {
+    dispatch(fetchActiveTimer());
+  }, [dispatch]);
+
+  useEffect(() => {
+    if (!activeTimer) {
+      setElapsedLabel("00 : 00 : 00");
+      return undefined;
+    }
+    const updateTick = () => {
+      setElapsedLabel(formatElapsed(activeTimer.started_at || activeTimer.startedAt, activeTimer.elapsed_seconds));
+    };
+    updateTick();
+    const id = setInterval(updateTick, 1000);
+    return () => clearInterval(id);
+  }, [activeTimer]);
 
   useEffect(() => {
     const onDoc = (e) => {
@@ -105,31 +191,158 @@ const ProjectsPage = () => {
     return () => document.removeEventListener("mousedown", onDoc);
   }, []);
 
+  const handleSelectProject = (project) => {
+    setSelectedProject(project);
+    setActiveTab("Overview");
+    if (project?.id) {
+      dispatch(fetchProjectById(project.id));
+    }
+  };
+
+  const handleCloseDrawer = () => {
+    setSelectedProject(null);
+    dispatch(clearSelectedProject());
+  };
+
   const handleDeleteConfirm = async () => {
     if (!deleteTarget) return;
     setIsDeleting(true);
     try {
       await dispatch(deleteProject(deleteTarget.id)).unwrap();
+      showToast("Project deleted", "success");
       setIsDeleting(false);
       setDeleteTarget(null);
-      if (selectedProject?.id === deleteTarget.id) setSelectedProject(null);
+      if (selectedProject?.id === deleteTarget.id) handleCloseDrawer();
     } catch (err) {
       setIsDeleting(false);
+      showToast(err || "Failed to delete project", "error");
     }
   };
 
-  const openTimerModal = (e) => {
+  const openTimerModal = (e, defaultProjectId = "") => {
     if (e) e.stopPropagation();
+    setTimerProjectId(defaultProjectId || activeProject?.id || projects[0]?.id || "");
+    setTimerTaskId("");
+    setTimerBillable(true);
+    setTimerNote("");
     setIsTimerModalOpen(true);
+  };
+
+  const handleStartTimer = async () => {
+    if (!timerProjectId) {
+      showToast("Please select a project for the timer", "error");
+      return;
+    }
+    const payload = {
+      project_id: timerProjectId,
+      billable: timerBillable,
+      notes: timerNote.trim() || undefined,
+    };
+    if (timerTaskId) payload.task_id = timerTaskId;
+
+    const res = await dispatch(startProjectTimer(payload));
+    if (startProjectTimer.fulfilled.match(res)) {
+      setIsTimerModalOpen(false);
+      showToast("Timer started", "success");
+    } else {
+      showToast(res.payload || "Failed to start timer", "error");
+    }
+  };
+
+  const handleStopTimer = async () => {
+    const res = await dispatch(stopProjectTimer({}));
+    if (stopProjectTimer.fulfilled.match(res)) {
+      showToast("Timer stopped and time logged", "success");
+      dispatch(fetchProjects(searchQuery ? { search: searchQuery } : {}));
+      if (activeProject?.id) dispatch(fetchProjectById(activeProject.id));
+    } else {
+      showToast(res.payload || "Failed to stop timer", "error");
+    }
+  };
+
+  const handleDiscardTimer = async () => {
+    const res = await dispatch(discardProjectTimer());
+    if (discardProjectTimer.fulfilled.match(res)) {
+      showToast("Timer discarded", "info");
+    } else {
+      showToast(res.payload || "Failed to discard timer", "error");
+    }
+  };
+
+  const handleLogTimeSubmit = async (payload) => {
+    const res = await dispatch(storeProjectTimeLog(payload));
+    if (storeProjectTimeLog.fulfilled.match(res)) {
+      setIsLogTimeModalOpen(false);
+      showToast("Time logged successfully", "success");
+      dispatch(fetchProjectById(payload.projectId));
+      dispatch(fetchProjects(searchQuery ? { search: searchQuery } : {}));
+    } else {
+      showToast(res.payload || "Failed to log time", "error");
+    }
+  };
+
+  const handleDeleteTimeLog = async (timeLogId) => {
+    if (!activeProject?.id) return;
+    const res = await dispatch(deleteProjectTimeLog({ timeLogId, projectId: activeProject.id }));
+    if (deleteProjectTimeLog.fulfilled.match(res)) {
+      showToast("Time log deleted", "success");
+      dispatch(fetchProjectById(activeProject.id));
+      dispatch(fetchProjects(searchQuery ? { search: searchQuery } : {}));
+    } else {
+      showToast(res.payload || "Failed to delete time log", "error");
+    }
+  };
+
+  const handleExport = async (format) => {
+    const fmt = format === "excel" ? "xlsx" : format;
+    const params = { format: fmt };
+    if (searchQuery) params.search = searchQuery;
+
+    setExporting(true);
+    const res = await dispatch(exportProjects(params));
+    setExporting(false);
+
+    if (exportProjects.fulfilled.match(res)) {
+      const blob = new Blob([res.payload], { type: "application/octet-stream" });
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `projects_${new Date().toISOString().split("T")[0]}.${fmt}`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.URL.revokeObjectURL(url);
+      setIsExportModalOpen(false);
+      showToast("Export downloaded successfully", "success");
+    } else {
+      showToast(res.payload || "Export failed", "error");
+    }
+  };
+
+  const handleOpenPreferences = () => {
+    setShowMoreMenu(false);
+    dispatch(fetchProjectPreferences());
+    setIsPrefsModalOpen(true);
+  };
+
+  const handleSavePreferences = async (prefsPayload) => {
+    const res = await dispatch(updateProjectPreferences(prefsPayload));
+    if (updateProjectPreferences.fulfilled.match(res)) {
+      setIsPrefsModalOpen(false);
+      showToast("Preferences updated", "success");
+    } else {
+      showToast(res.payload || "Failed to update preferences", "error");
+    }
   };
 
   const totalProjects = projects.length;
   const hourlyProjects = projects.filter((p) => p.billingMethod?.toLowerCase().includes("hourly")).length;
   const fixedProjects = projects.filter((p) => p.billingMethod?.toLowerCase().includes("fixed")).length;
   const totalUnbilled = projects.reduce(
-    (s, p) => s + (p.stats?.unbilledHours === "00:00" ? 0 : 500),
+    (s, p) => s + Number(p.stats?.unbilledAmount ?? 0),
     0
   );
+  const timerProjectObj = projects.find((p) => String(p.id) === String(timerProjectId));
 
   return (
     <div className="w-full overflow-x-hidden">
@@ -147,6 +360,44 @@ const ProjectsPage = () => {
         />
       </div>
 
+      {/* ---- Active Timer Banner ---- */}
+      {activeTimer && (
+        <div className="mb-4 px-4 py-2.5 rounded-xl bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800/60 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <span className="w-2.5 h-2.5 rounded-full bg-green-500 animate-pulse" />
+            <div>
+              <p className="text-xs font-semibold text-gray-800 dark:text-gray-100">
+                Timer running{activeTimer.project?.project_name || activeTimer.project_name ? ` — ${activeTimer.project?.project_name || activeTimer.project_name}` : ""}
+              </p>
+              {activeTimer.notes && (
+                <p className="text-[11px] text-gray-500 dark:text-gray-400">{activeTimer.notes}</p>
+              )}
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="text-sm font-bold text-green-700 dark:text-green-300 tabular-nums mr-2">
+              {elapsedLabel}
+            </span>
+            <button
+              type="button"
+              disabled={timerLoading}
+              onClick={handleStopTimer}
+              className="inline-flex items-center gap-1 px-3 py-1 text-xs font-semibold text-white bg-green-600 hover:bg-green-700 rounded-full transition-colors disabled:opacity-60"
+            >
+              <Square size={11} /> Stop &amp; Log
+            </button>
+            <button
+              type="button"
+              disabled={timerLoading}
+              onClick={handleDiscardTimer}
+              className="inline-flex items-center gap-1 px-3 py-1 text-xs font-medium text-red-600 dark:text-red-400 bg-white dark:bg-gray-800 border border-red-200 dark:border-red-800 rounded-full hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors disabled:opacity-60"
+            >
+              <Trash2 size={11} /> Discard
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* ---- Header ---- */}
       <div className="flex flex-wrap justify-between items-center mb-4 md:mb-6 gap-3">
         <div>
@@ -161,19 +412,27 @@ const ProjectsPage = () => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <GhostBtn title="Filter" className="border border-gray-200 dark:border-gray-700 !px-2">
+          <GhostBtn
+            title="Filter"
+            onClick={() => setShowFilterBar((v) => !v)}
+            className="border border-gray-200 dark:border-gray-700 !px-2"
+          >
             <Filter size={15} />
           </GhostBtn>
 
-          <button
-            onClick={() => openTimerModal()}
-            className="inline-flex items-center gap-1.5 px-4 py-1.5 text-xs md:text-sm font-medium text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-full hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors"
-          >
-            <Clock size={13} /> Start timer
-          </button>
+          {!activeTimer && (
+            <button
+              type="button"
+              onClick={(e) => openTimerModal(e)}
+              className="inline-flex items-center gap-1.5 px-4 py-1.5 text-xs md:text-sm font-medium text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-full hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors"
+            >
+              <Clock size={13} /> Start timer
+            </button>
+          )}
 
           <button
-            onClick={() => navigate("/admin/accounts/time-tracking/projects/new")}
+            type="button"
+            onClick={() => navigate(`${projectsBasePath}/new`)}
             className="inline-flex items-center gap-1.5 px-4 py-1.5 text-xs md:text-sm font-semibold text-white bg-green-500 hover:bg-green-600 rounded-full shadow-md hover:shadow-lg transition-all"
           >
             <Plus size={14} /> New Project
@@ -181,6 +440,7 @@ const ProjectsPage = () => {
 
           <div className="relative" ref={menuRef}>
             <button
+              type="button"
               onClick={() => setShowMoreMenu((v) => !v)}
               className="inline-flex items-center justify-center px-2.5 py-1.5 text-gray-600 dark:text-gray-300 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-full hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors"
               aria-label="More options"
@@ -190,19 +450,57 @@ const ProjectsPage = () => {
 
             {showMoreMenu && (
               <div className="absolute right-0 mt-1 w-52 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl shadow-lg z-30 py-1.5 overflow-hidden">
-                <MenuItem icon={Filter}   label="Filter" />
-                <MenuItem icon={FileText} label="Export" />
+                <MenuItem
+                  icon={Filter}
+                  label="Search / Filter"
+                  onClick={() => {
+                    setShowFilterBar((v) => !v);
+                    setShowMoreMenu(false);
+                  }}
+                />
+                <MenuItem
+                  icon={FileText}
+                  label="Export"
+                  onClick={() => {
+                    setIsExportModalOpen(true);
+                    setShowMoreMenu(false);
+                  }}
+                />
                 <div className="h-px bg-gray-100 dark:bg-gray-700 my-1.5" />
-                <MenuItem icon={Clock}    label="Preferences" />
+                <MenuItem
+                  icon={Settings}
+                  label="Preferences"
+                  onClick={handleOpenPreferences}
+                />
               </div>
             )}
           </div>
         </div>
       </div>
 
+      {showFilterBar && (
+        <div className="mb-4 flex items-center gap-3">
+          <div className="relative w-full sm:w-72">
+            <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
+            <input
+              type="text"
+              placeholder="Search projects…"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="w-full pl-9 pr-3 py-1.5 text-xs md:text-sm bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-full text-gray-700 dark:text-gray-200 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-green-500/30 focus:border-green-400"
+            />
+          </div>
+        </div>
+      )}
+
       {/* ---- Empty state ---- */}
-      {totalProjects === 0 ? (
-        <EmptyState onCreate={() => navigate("/admin/accounts/time-tracking/projects/new")} />
+      {loading && totalProjects === 0 ? (
+        <Card className="py-16 text-center text-sm text-gray-500">
+          <Loader2 size={20} className="animate-spin mx-auto mb-2 text-green-500" />
+          Loading projects...
+        </Card>
+      ) : totalProjects === 0 ? (
+        <EmptyState onCreate={() => navigate(`${projectsBasePath}/new`)} />
       ) : (
         /* ---- Table surface ---- */
         <Card className="overflow-hidden">
@@ -227,7 +525,7 @@ const ProjectsPage = () => {
                   {projects.map((project) => (
                     <tr
                       key={project.id}
-                      onClick={() => setSelectedProject(project)}
+                      onClick={() => handleSelectProject(project)}
                       className="border-b border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors cursor-pointer group"
                     >
                       <td className="px-3 md:px-4 py-2 md:py-3" onClick={(e) => e.stopPropagation()}>
@@ -243,7 +541,7 @@ const ProjectsPage = () => {
                           type="button"
                           onClick={(e) => {
                             e.stopPropagation();
-                            setSelectedProject(project);
+                            handleSelectProject(project);
                           }}
                           className="text-left font-semibold text-gray-800 dark:text-gray-200 hover:text-green-600 dark:hover:text-green-400 hover:underline transition-colors"
                         >
@@ -261,17 +559,17 @@ const ProjectsPage = () => {
                         {project.stats?.loggedHours || "00:00"}
                       </td>
                       <td className="px-3 md:px-4 py-2 md:py-3 text-right text-xs md:text-sm font-semibold text-gray-800 dark:text-gray-100 tabular-nums">
-                        ₹{Number(project.stats?.unbilledHours === "00:00" ? 0 : 500).toFixed(2)}
+                        ₹{Number(project.stats?.unbilledAmount ?? 0).toFixed(2)}
                       </td>
 
                       <td className="px-3 md:px-4 py-2 md:py-3 text-right" onClick={(e) => e.stopPropagation()}>
                         <div className="flex items-center justify-end gap-1">
-                          <IconAction icon={Search} label="View" tone="primary" onClick={() => setSelectedProject(project)} />
+                          <IconAction icon={Search} label="View" tone="primary" onClick={() => handleSelectProject(project)} />
                           <IconAction
                             icon={Edit2}
                             label="Edit"
                             tone="warning"
-                            onClick={() => navigate(`/admin/accounts/time-tracking/projects/edit/${project.id}`)}
+                            onClick={() => navigate(`${projectsBasePath}/edit/${project.id}`)}
                           />
                           <IconAction icon={Trash2} label="Delete" tone="danger" onClick={() => setDeleteTarget(project)} />
                         </div>
@@ -286,11 +584,11 @@ const ProjectsPage = () => {
       )}
 
       {/* ---- Drawer ---- */}
-      {selectedProject && (
+      {activeProject && (
         <>
           <div
             className="fixed inset-0 bg-gray-900/30 backdrop-blur-[1px] z-40 transition-opacity"
-            onClick={() => setSelectedProject(null)}
+            onClick={handleCloseDrawer}
           />
           <aside className="fixed top-0 right-0 h-full w-full md:w-[70%] lg:w-[65%] bg-gray-50 dark:bg-gray-900 shadow-2xl z-50 flex flex-col border-l border-gray-200 dark:border-gray-700 animate-slide-in">
 
@@ -299,24 +597,27 @@ const ProjectsPage = () => {
               <div className="min-w-0">
                 <p className="text-[11px] font-medium text-gray-500 uppercase tracking-wider">Project</p>
                 <h2 className="text-base font-semibold text-gray-800 dark:text-gray-100 tracking-tight truncate mt-0.5">
-                  {selectedProject.projectName}
+                  {activeProject.projectName}
                 </h2>
               </div>
               <div className="flex items-center gap-2 shrink-0">
                 <button
-                  onClick={() => navigate(`/admin/accounts/time-tracking/projects/edit/${selectedProject.id}`)}
+                  type="button"
+                  onClick={() => navigate(`${projectsBasePath}/edit/${activeProject.id}`)}
                   className="inline-flex items-center gap-1.5 px-4 py-1.5 text-xs md:text-sm font-medium text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-full hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors"
                 >
                   <Edit2 size={13} /> Edit
                 </button>
                 <button
-                  onClick={() => openTimerModal()}
+                  type="button"
+                  onClick={() => setIsLogTimeModalOpen(true)}
                   className="inline-flex items-center gap-1.5 px-4 py-1.5 text-xs md:text-sm font-semibold text-white bg-green-500 hover:bg-green-600 rounded-full shadow-md hover:shadow-lg transition-all"
                 >
                   <Clock size={13} /> Log time
                 </button>
                 <button
-                  onClick={() => setSelectedProject(null)}
+                  type="button"
+                  onClick={handleCloseDrawer}
                   className="p-1.5 text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-lg transition-colors"
                   aria-label="Close"
                 >
@@ -357,14 +658,14 @@ const ProjectsPage = () => {
                           <Box size={16} />
                         </div>
                         <div className="min-w-0">
-                          <p className="text-xs md:text-[13px] font-semibold text-gray-800 dark:text-gray-100 truncate">{selectedProject.projectName}</p>
-                          <p className="text-[11.5px] text-gray-500">{selectedProject.billingMethod}</p>
+                          <p className="text-xs md:text-[13px] font-semibold text-gray-800 dark:text-gray-100 truncate">{activeProject.projectName}</p>
+                          <p className="text-[11.5px] text-gray-500">{activeProject.billingMethod}</p>
                         </div>
                       </div>
                       <div className="space-y-3 pt-3 border-t border-gray-200 dark:border-gray-700">
-                        <DetailItem label="Customer"      value={selectedProject.customerName} />
-                        <DetailItem label="Rate per hour" value={`₹${Number(selectedProject.ratePerHour || 22).toFixed(2)}`} />
-                        <DetailItem label="Watchlist"     value="Enabled" />
+                        <DetailItem label="Customer"      value={activeProject.customerName} />
+                        <DetailItem label="Rate per hour" value={`₹${Number(activeProject.ratePerHour || 0).toFixed(2)}`} />
+                        <DetailItem label="Watchlist"     value={activeProject.watchlist ? "Enabled" : "Disabled"} />
                       </div>
                     </Card>
                   </div>
@@ -398,10 +699,10 @@ const ProjectsPage = () => {
                       </div>
 
                       <div className="grid grid-cols-4 divide-x divide-gray-200 dark:divide-gray-700 border-t border-gray-200 dark:border-gray-700 pt-3 mt-3">
-                        <Metric label="Logged"   value="00:00" sub="₹0.00" />
-                        <Metric label="Billable" value="00:00" sub="₹0.00" />
-                        <Metric label="Billed"   value="00:00" sub="₹0.00" />
-                        <Metric label="Unbilled" value="00:00" sub="₹0.00" />
+                        <Metric label="Logged"   value={activeProject.stats?.loggedHours || "00:00"}   sub={`₹${Number(activeProject.stats?.loggedAmount ?? 0).toFixed(2)}`} />
+                        <Metric label="Billable" value={activeProject.stats?.billableHours || "00:00"} sub={`₹${Number(activeProject.stats?.billableAmount ?? 0).toFixed(2)}`} />
+                        <Metric label="Billed"   value={activeProject.stats?.billedHours || "00:00"}   sub={`₹${Number(activeProject.stats?.billedAmount ?? 0).toFixed(2)}`} />
+                        <Metric label="Unbilled" value={activeProject.stats?.unbilledHours || "00:00"} sub={`₹${Number(activeProject.stats?.unbilledAmount ?? 0).toFixed(2)}`} />
                       </div>
                     </Card>
 
@@ -409,8 +710,12 @@ const ProjectsPage = () => {
                     <Card>
                       <div className="px-4 pt-4 pb-2 flex items-center justify-between">
                         <SectionLabel>Users</SectionLabel>
-                        <button className="text-[11.5px] font-medium text-gray-600 dark:text-gray-300 hover:text-green-600 dark:hover:text-green-400 transition-colors">
-                          + Add user
+                        <button
+                          type="button"
+                          onClick={() => navigate(`${projectsBasePath}/edit/${activeProject.id}`)}
+                          className="text-[11.5px] font-medium text-gray-600 dark:text-gray-300 hover:text-green-600 dark:hover:text-green-400 transition-colors"
+                        >
+                          Manage users
                         </button>
                       </div>
                       <div className="overflow-x-auto">
@@ -425,15 +730,15 @@ const ProjectsPage = () => {
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-gray-100 dark:divide-gray-700">
-                            {selectedProject.users?.length ? selectedProject.users.map((user) => (
+                            {activeProject.users?.length ? activeProject.users.map((user) => (
                               <tr key={user.id}>
                                 <td className="px-4 py-2.5">
                                   <p className="font-medium text-gray-800 dark:text-gray-200">{user.name}</p>
                                   <p className="text-[11px] text-gray-500">{user.email}</p>
                                 </td>
-                                <td className="px-4 py-2.5 text-right tabular-nums">00:00</td>
-                                <td className="px-4 py-2.5 text-right tabular-nums">00:00</td>
-                                <td className="px-4 py-2.5 text-right tabular-nums">00:00</td>
+                                <td className="px-4 py-2.5 text-right tabular-nums">{user.loggedHours || "00:00"}</td>
+                                <td className="px-4 py-2.5 text-right tabular-nums">{user.billedHours || "00:00"}</td>
+                                <td className="px-4 py-2.5 text-right tabular-nums">{user.unbilledHours || "00:00"}</td>
                                 <td className="px-4 py-2.5 text-right text-gray-500">{user.role || "—"}</td>
                               </tr>
                             )) : (
@@ -450,11 +755,31 @@ const ProjectsPage = () => {
                     <Card className="p-4">
                       <div className="flex items-center justify-between mb-3">
                         <SectionLabel>Project tasks</SectionLabel>
-                        <button className="text-[11.5px] font-medium text-gray-600 dark:text-gray-300 hover:text-green-600 dark:hover:text-green-400 transition-colors">
-                          + Add task
+                        <button
+                          type="button"
+                          onClick={() => navigate(`${projectsBasePath}/edit/${activeProject.id}`)}
+                          className="text-[11.5px] font-medium text-gray-600 dark:text-gray-300 hover:text-green-600 dark:hover:text-green-400 transition-colors"
+                        >
+                          Manage tasks
                         </button>
                       </div>
-                      <p className="text-xs md:text-[12.5px] text-gray-500">No project tasks have been added.</p>
+                      {activeProject.tasks?.length ? (
+                        <div className="divide-y divide-gray-100 dark:divide-gray-700">
+                          {activeProject.tasks.map((t) => (
+                            <div key={t.id} className="py-2 flex items-center justify-between text-xs">
+                              <div>
+                                <p className="font-medium text-gray-800 dark:text-gray-200">{t.name}</p>
+                                {t.description && <p className="text-[11px] text-gray-500">{t.description}</p>}
+                              </div>
+                              <span className={`px-2 py-0.5 rounded-full text-[10px] font-medium ${t.billable ? "bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-300" : "bg-gray-100 text-gray-600 dark:bg-gray-700 dark:text-gray-300"}`}>
+                                {t.billable ? "Billable" : "Non-billable"}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <p className="text-xs md:text-[12.5px] text-gray-500">No project tasks have been added.</p>
+                      )}
                     </Card>
                   </div>
                 </div>
@@ -503,7 +828,65 @@ const ProjectsPage = () => {
                 </Card>
               )}
 
-              {!["Overview", "Purchases", "Sales", "Budget configuration"].includes(activeTab) && (
+              {activeTab === "Timesheet" && (
+                <Card className="overflow-hidden">
+                  <div className="px-4 py-3 border-b border-gray-200 dark:border-gray-700 flex items-center justify-between">
+                    <SectionLabel>Time Logs</SectionLabel>
+                    <button
+                      type="button"
+                      onClick={() => setIsLogTimeModalOpen(true)}
+                      className="inline-flex items-center gap-1 px-3 py-1 text-xs font-semibold text-white bg-green-500 hover:bg-green-600 rounded-full transition-colors"
+                    >
+                      <Plus size={12} /> Log Time
+                    </button>
+                  </div>
+                  {activeProject.timeLogs?.length ? (
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-xs">
+                        <thead>
+                          <tr className="bg-gray-50 dark:bg-gray-700/50 border-b border-gray-200 dark:border-gray-700 text-[11px] text-gray-500 uppercase tracking-wider">
+                            <th className="text-left font-medium px-4 py-2">Date</th>
+                            <th className="text-left font-medium px-4 py-2">Task</th>
+                            <th className="text-left font-medium px-4 py-2">User</th>
+                            <th className="text-left font-medium px-4 py-2">Notes</th>
+                            <th className="text-right font-medium px-4 py-2">Hours</th>
+                            <th className="text-center font-medium px-4 py-2">Billable</th>
+                            <th className="text-right font-medium px-4 py-2">Action</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-gray-100 dark:divide-gray-700">
+                          {activeProject.timeLogs.map((log) => (
+                            <tr key={log.id} className="hover:bg-gray-50 dark:hover:bg-gray-700/30">
+                              <td className="px-4 py-2.5 whitespace-nowrap text-gray-700 dark:text-gray-200">{log.date || "—"}</td>
+                              <td className="px-4 py-2.5 text-gray-700 dark:text-gray-200">{log.taskName || "—"}</td>
+                              <td className="px-4 py-2.5 text-gray-500">{log.userName || "—"}</td>
+                              <td className="px-4 py-2.5 text-gray-500 max-w-[200px] truncate">{log.notes || "—"}</td>
+                              <td className="px-4 py-2.5 text-right font-semibold tabular-nums text-gray-800 dark:text-gray-100">{log.hours}</td>
+                              <td className="px-4 py-2.5 text-center">
+                                <span className={`px-2 py-0.5 rounded-full text-[10px] font-medium ${log.billable ? "bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-300" : "bg-gray-100 text-gray-600 dark:bg-gray-700 dark:text-gray-300"}`}>
+                                  {log.billable ? "Yes" : "No"}
+                                </span>
+                              </td>
+                              <td className="px-4 py-2.5 text-right">
+                                <IconAction
+                                  icon={Trash2}
+                                  label="Delete time log"
+                                  tone="danger"
+                                  onClick={() => handleDeleteTimeLog(log.id)}
+                                />
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  ) : (
+                    <p className="text-center py-10 text-xs text-gray-500">No time logs recorded for this project yet.</p>
+                  )}
+                </Card>
+              )}
+
+              {!["Overview", "Timesheet", "Purchases", "Sales", "Budget configuration"].includes(activeTab) && (
                 <Card className="py-20 text-center">
                   <div className="w-10 h-10 mx-auto mb-3 rounded-full bg-gray-100 dark:bg-gray-700 flex items-center justify-center">
                     <FileText size={16} className="text-gray-400" />
@@ -526,6 +909,7 @@ const ProjectsPage = () => {
                 <Clock size={14} /> Start timer
               </div>
               <button
+                type="button"
                 onClick={() => setIsTimerModalOpen(false)}
                 className="p-1.5 text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-lg transition-colors"
                 aria-label="Close"
@@ -534,16 +918,64 @@ const ProjectsPage = () => {
               </button>
             </div>
 
-            <div className="text-center py-6">
+            <div className="text-center py-5">
               <div className="text-3xl font-semibold text-gray-800 dark:text-gray-100 tracking-wider tabular-nums">
                 00 : 00 : 00
               </div>
             </div>
 
             <div className="px-5 pb-5 space-y-3">
-              <button className="text-xs md:text-[12px] font-medium text-gray-600 dark:text-gray-300 hover:text-green-600 dark:hover:text-green-400 inline-flex items-center gap-1 transition-colors">
-                <Link size={12} /> Associate project
-              </button>
+              <div className="space-y-1">
+                <label className="text-xs font-medium text-gray-600 dark:text-gray-300">
+                  Project <span className="text-red-500">*</span>
+                </label>
+                <select
+                  value={timerProjectId}
+                  onChange={(e) => {
+                    setTimerProjectId(e.target.value);
+                    setTimerTaskId("");
+                  }}
+                  className="w-full px-3 py-2 text-xs md:text-[12.5px] bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-gray-800 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-green-500/20 focus:border-green-400"
+                >
+                  <option value="">Select project…</option>
+                  {projects.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.projectName}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {timerProjectObj?.tasks?.length > 0 && (
+                <div className="space-y-1">
+                  <label className="text-xs font-medium text-gray-600 dark:text-gray-300">
+                    Task (optional)
+                  </label>
+                  <select
+                    value={timerTaskId}
+                    onChange={(e) => setTimerTaskId(e.target.value)}
+                    className="w-full px-3 py-2 text-xs md:text-[12.5px] bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-gray-800 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-green-500/20 focus:border-green-400"
+                  >
+                    <option value="">Select task…</option>
+                    {timerProjectObj.tasks.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              <label className="flex items-center gap-2 text-xs text-gray-700 dark:text-gray-300 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={timerBillable}
+                  onChange={(e) => setTimerBillable(e.target.checked)}
+                  className="rounded border-gray-300 text-green-500 focus:ring-green-400"
+                />
+                Billable
+              </label>
+
               <div className="space-y-1.5">
                 <label className="text-xs md:text-[12px] font-medium text-gray-600 dark:text-gray-300">Notes</label>
                 <textarea
@@ -558,21 +990,54 @@ const ProjectsPage = () => {
 
             <div className="px-5 py-3 bg-gray-50 dark:bg-gray-900/50 border-t border-gray-200 dark:border-gray-700 flex items-center justify-end gap-2">
               <button
+                type="button"
                 onClick={() => setIsTimerModalOpen(false)}
+                disabled={timerLoading}
                 className="px-4 py-1.5 text-xs md:text-sm font-medium text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-full hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors"
               >
                 Cancel
               </button>
               <button
-                onClick={() => setIsTimerModalOpen(false)}
-                className="px-4 py-1.5 text-xs md:text-sm font-semibold text-white bg-green-500 hover:bg-green-600 rounded-full shadow-md hover:shadow-lg transition-all"
+                type="button"
+                disabled={timerLoading || !timerProjectId}
+                onClick={handleStartTimer}
+                className="inline-flex items-center gap-1.5 px-4 py-1.5 text-xs md:text-sm font-semibold text-white bg-green-500 hover:bg-green-600 rounded-full shadow-md hover:shadow-lg transition-all disabled:opacity-60"
               >
+                {timerLoading && <Loader2 size={13} className="animate-spin" />}
                 Start timer
               </button>
             </div>
           </div>
         </div>
       )}
+
+      <LogTimeModal
+        isOpen={isLogTimeModalOpen}
+        onClose={() => setIsLogTimeModalOpen(false)}
+        project={activeProject}
+        onSubmit={handleLogTimeSubmit}
+        submitting={submitting}
+      />
+
+      <ProjectPreferencesModal
+        isOpen={isPrefsModalOpen}
+        onClose={() => setIsPrefsModalOpen(false)}
+        preferences={preferences}
+        loading={preferencesLoading}
+        onSave={handleSavePreferences}
+      />
+
+      <ExportModal
+        isOpen={isExportModalOpen}
+        onClose={() => setIsExportModalOpen(false)}
+        onExport={handleExport}
+        title="Export Projects"
+        subtitle="Download your projects list"
+        totalRecords={projects.length}
+        formats={["csv", "xlsx", "pdf"]}
+        defaultFormat="csv"
+        loading={exporting}
+      />
 
       <ConfirmModal
         isOpen={!!deleteTarget}
