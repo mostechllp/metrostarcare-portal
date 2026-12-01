@@ -11,9 +11,14 @@ const fromBackendProfile = (p) => {
   return {
     id: p.id,
     profileName: p.profile_name ?? p.profileName ?? "",
-    customerId: p.customer_id ?? p.customerId ?? null,
-    customerName: p.customer_name ?? p.customerName ?? "",
-    customerEmail: p.customer_email ?? p.customerEmail ?? "",
+    customerId: p.customer_id ?? p.customer?.id ?? p.customerId ?? null,
+customerName:
+  p.customer?.display_name ??
+  p.customer?.company_name ??
+  p.customer_name ??
+  p.customerName ??
+  "",
+customerEmail: p.customer?.email ?? p.customer_email ?? p.customerEmail ?? "",
     orderNumber: p.order_number ?? p.orderNumber ?? "",
     repeatEvery: p.repeat_every ?? p.repeatEvery ?? "Month",
     startDate: p.start_date ?? p.startDate ?? "",
@@ -98,19 +103,35 @@ export const fetchRecurringFormOptions = createAsyncThunk(
       const { data } = await apiClient.get(`${BASE}/form-options`);
       const p = data.data ?? data;
       return {
-        customers: (p.customers || []).map((c) => ({ value: c.id, label: c.name })),
+        customers: (p.customers || []).map((c) => ({
+          value: c.id,
+          label: c.display_name ?? c.name ?? c.label ?? "",
+          email: c.email ?? "",
+          baseCurrency: c.base_currency ?? c.baseCurrency ?? "INR",
+          paymentTerms: c.payment_terms ?? c.paymentTerms ?? "",
+        })),
         items: (p.items || []).map((it) => ({
           value: it.id,
-          label: it.name,
-          rate: Number(it.selling_price || 0),
-          description: it.description || "",
-          currency: it.selling_currency || "INR",
-          tax: Number(it.tax || 0),
+          label: it.name ?? it.label ?? "",
+          rate: Number(it.selling_price ?? it.rate ?? 0),
+          description: it.sales_description ?? it.description ?? "",
+          currency: it.selling_currency ?? it.currency ?? "INR",
+          tax: Number(it.tax ?? 0),
         })),
-        salespersons: (p.salespersons || []).map((s) => ({ value: s.id, label: s.name })),
-        currencies: (p.currencies || ["INR"]).map((c) => ({ value: c, label: c })),
-        paymentTerms: (p.payment_terms || []).map((t) => ({ value: t, label: t })),
-        repeatEveryOptions: (p.repeat_every || ["Week", "Month", "Year"]).map((r) => ({ value: r, label: r })),
+        salespersons: (p.salespersons || []).map((s) => ({
+          value: s.name ?? s.label ?? "",
+          label: s.name ?? s.label ?? "",
+          email: s.email ?? "",
+        })),
+        currencies: (p.currencies || ["INR"]).map((c) =>
+          typeof c === "string" ? { value: c, label: c } : c
+        ),
+        paymentTerms: (p.payment_terms || []).map((t) =>
+          typeof t === "string" ? { value: t, label: t } : t
+        ),
+        repeatEveryOptions: (p.repeat_every || ["Week", "Month", "Year"]).map(
+          (r) => (typeof r === "string" ? { value: r, label: r } : r)
+        ),
         statuses: p.statuses || ["Active", "Stopped", "Expired", "Draft"],
       };
     } catch (err) {
@@ -211,6 +232,43 @@ export const generateChildInvoice = createAsyncThunk(
       return data.data ?? data;
     } catch (err) {
       return rejectWithValue(err.response?.data?.message || err.message);
+    }
+  }
+);
+
+export const exportRecurringProfiles = createAsyncThunk(
+  "recurring/exportProfiles",
+  async ({ format = "csv", ...params }, { rejectWithValue }) => {
+    try {
+      // Map to the specific endpoints from your API screenshot
+      const endpoint =
+        format === "pdf"
+          ? `${BASE}/export/pdf`
+          : `${BASE}/export/excel`;
+
+      const query = { ...params, ...(format !== "pdf" ? { format } : {}) };
+
+      const { data } = await apiClient.get(endpoint, {
+        params: query,
+        responseType: "blob",
+      });
+      return data; // Blob
+    } catch (err) {
+      return rejectWithValue(err.response?.data?.message || err.message || "Export failed");
+    }
+  }
+);
+
+export const importRecurringProfiles = createAsyncThunk(
+  "recurring/importProfiles",
+  async (formData, { rejectWithValue }) => {
+    try {
+      const { data } = await apiClient.post(`${BASE}/import`, formData, {
+        headers: { "Content-Type": "multipart/form-data" },
+      });
+      return data.data ?? data;
+    } catch (err) {
+      return rejectWithValue(err.response?.data?.message || err.message || "Import failed");
     }
   }
 );

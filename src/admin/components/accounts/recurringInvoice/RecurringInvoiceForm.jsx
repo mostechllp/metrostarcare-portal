@@ -1,5 +1,5 @@
 // src/admin/pages/accounts/RecurringInvoiceForm.jsx
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useRef } from "react";
 import { useNavigate, useParams, Link } from "react-router-dom";
 import { useDispatch, useSelector } from "react-redux";
 import {
@@ -116,7 +116,7 @@ const RecurringInvoiceForm = () => {
   const loading = slice.loading;
   const error = slice.error;
 
-  const [initialized, setInitialized] = useState(false);
+  const initializedRef = useRef(false);
 
   /* ---- derived option lists (safe against empty / unloaded state) ---- */
   const customerOptions = useMemo(
@@ -195,7 +195,6 @@ const RecurringInvoiceForm = () => {
 
   /* ---- load profile (edit) / reset (create) when the route changes ---- */
   useEffect(() => {
-    setInitialized(false);
     dispatch(clearError());
     if (isEdit) dispatch(fetchRecurringProfileById(id));
     else dispatch(clearSelectedProfile());
@@ -229,40 +228,63 @@ const RecurringInvoiceForm = () => {
   }, [isEdit, formOptions.loaded]);
 
   /* ---- edit mode: hydrate form from the fetched profile ---- */
+  /* ---- load profile (edit) / reset (create) when the route changes ---- */
   useEffect(() => {
-    if (
-      isEdit &&
-      selectedProfile &&
-      String(selectedProfile.id) === String(id) &&
-      !initialized
-    ) {
-      setFormData({
-        profileName: selectedProfile.profileName || "",
-        customerId: selectedProfile.customerId ?? null,
-        customerName: selectedProfile.customerName || "",
-        customerEmail: selectedProfile.customerEmail || "",
-        orderNumber: selectedProfile.orderNumber || "",
-        repeatEvery: selectedProfile.repeatEvery || "Month",
-        startDate: selectedProfile.startDate || todayISO(),
-        endDate: selectedProfile.endDate || "",
-        neverExpires: selectedProfile.neverExpires ?? true,
-        paymentTerms: selectedProfile.paymentTerms || "Due on Receipt",
-        salesperson: selectedProfile.salesperson || "",
-        subject: selectedProfile.subject || "",
-        status: selectedProfile.status || "Active",
-        currency: selectedProfile.currency || defaultCurrency,
-        notes: selectedProfile.notes || "",
-        terms: selectedProfile.terms || "",
-        discount: selectedProfile.discount || 0,
-        discountType: selectedProfile.discountType || "percentage",
-        adjustment: selectedProfile.adjustment || 0,
-        items: selectedProfile.items?.length
-          ? selectedProfile.items.map((it) => ({ ...it }))
+    initializedRef.current = false;
+    dispatch(clearError());
+    if (isEdit) dispatch(fetchRecurringProfileById(id));
+    else dispatch(clearSelectedProfile());
+
+    return () => {
+      dispatch(clearSelectedProfile());
+      dispatch(clearError());
+    };
+  }, [dispatch, id, isEdit]);
+
+  /* ---- edit mode: hydrate form from the fetched profile ---- */
+  useEffect(() => {
+    if (!isEdit) return;
+    if (!selectedProfile) return;
+    if (String(selectedProfile.id) !== String(id)) return;
+    if (initializedRef.current) return;
+
+    setFormData({
+      profileName: selectedProfile.profileName || "",
+      customerId: selectedProfile.customerId ?? null,
+      customerName: selectedProfile.customerName || "",
+      customerEmail: selectedProfile.customerEmail || "",
+      orderNumber: selectedProfile.orderNumber || "",
+      repeatEvery: selectedProfile.repeatEvery || "Month",
+      startDate: selectedProfile.startDate || todayISO(),
+      endDate: selectedProfile.endDate || "",
+      neverExpires: selectedProfile.neverExpires ?? true,
+      paymentTerms: selectedProfile.paymentTerms || "Due on Receipt",
+      salesperson: selectedProfile.salesperson || "",
+      subject: selectedProfile.subject || "",
+      status: selectedProfile.status || "Active",
+      currency: selectedProfile.currency || defaultCurrency,
+      notes: selectedProfile.notes || "",
+      terms: selectedProfile.terms || "",
+      discount: selectedProfile.discount || 0,
+      discountType: selectedProfile.discountType || "percentage",
+      adjustment: selectedProfile.adjustment || 0,
+      items:
+        selectedProfile.items?.length > 0
+          ? selectedProfile.items.map((it, idx) => ({
+              id: it.id || `item-${idx}-${Date.now()}`,
+              itemId: it.itemId ?? null,
+              name: it.name || "",
+              description: it.description || "",
+              qty: Number(it.qty) || 1,
+              rate: Number(it.rate) || 0,
+              currency:
+                it.currency || selectedProfile.currency || defaultCurrency,
+              tax: Number(it.tax) || 0,
+            }))
           : [emptyItem(defaultCurrency)],
-      });
-      setInitialized(true);
-    }
-  }, [isEdit, selectedProfile, id, initialized, defaultCurrency]);
+    });
+    initializedRef.current = true;
+  }, [isEdit, selectedProfile, id, defaultCurrency]);
 
   /* ---- calculations ---- */
   const subtotal = formData.items.reduce(
@@ -277,7 +299,8 @@ const RecurringInvoiceForm = () => {
     formData.discountType === "percentage"
       ? subtotal * (num(formData.discount) / 100)
       : num(formData.discount);
-  const finalTotal = subtotal + taxTotal - discountAmount + num(formData.adjustment);
+  const finalTotal =
+    subtotal + taxTotal - discountAmount + num(formData.adjustment);
 
   const primaryCurrency =
     formData.items[0]?.currency || formData.currency || defaultCurrency;
@@ -285,36 +308,35 @@ const RecurringInvoiceForm = () => {
 
   /* ---- handlers ---- */
   const handleItemChange = (index, field, value) => {
-    setFormData((prev) => {
-      const items = [...prev.items];
-      items[index] = { ...items[index], [field]: value };
-      return { ...prev, items };
-    });
-  };
+  setFormData((prev) => {
+    const items = [...prev.items];
+    items[index] = { ...items[index], [field]: value };
+    return { ...prev, items };
+  });
+};
 
   // Picking (or typing) an item name: auto-fill from the catalogue when matched
   const handleItemSelect = (index, val) => {
-    const match = itemOptions.find(
-      (it) => String(it.value) === String(val) || it.label === val,
-    );
-
-    setFormData((prev) => {
-      const items = [...prev.items];
-      const current = items[index];
-      items[index] = match
-        ? {
-            ...current,
-            itemId: match.value,
-            name: match.label,
-            rate: match.rate ?? 0,
-            description: match.description || current.description || "",
-            currency: match.currency || prev.currency,
-            tax: match.tax ?? 0,
-          }
-        : { ...current, itemId: null, name: val ?? "" };
-      return { ...prev, items };
-    });
-  };
+  const match = (itemOptions || []).find(
+    (it) => String(it.value) === String(val)
+  );
+  setFormData((prev) => {
+    const items = [...prev.items];
+    const current = items[index];
+    items[index] = match
+      ? {
+          ...current,
+          itemId: match.value,
+          name: match.label,
+          rate: Number(match.rate) || 0,       // ← auto-fill
+          description: match.description || current.description || "",
+          currency: match.currency || prev.currency,
+          tax: Number(match.tax) || 0,
+        }
+      : { ...current, itemId: null, name: val ?? "" };
+    return { ...prev, items };
+  });
+};
 
   const addItem = () =>
     setFormData((prev) => ({
@@ -332,14 +354,13 @@ const RecurringInvoiceForm = () => {
     }));
 
   const handleCustomerChange = (val) => {
-    const found = customerOptions.find(
-      (c) => String(c.value) === String(val) || c.label === val,
-    );
+    const found = customerOptions.find((c) => String(c.value) === String(val));
     setFormData((prev) => ({
       ...prev,
       customerId: found?.value ?? null,
       customerName: found?.label ?? "",
-      customerEmail: found?.email || (found ? "" : prev.customerEmail),
+      customerEmail: found?.email ?? "",
+      paymentTerms: found?.paymentTerms || prev.paymentTerms,
     }));
   };
 
@@ -356,7 +377,7 @@ const RecurringInvoiceForm = () => {
       return;
     }
     if (!formData.neverExpires && !formData.endDate) {
-      showToast("Choose an end date or tick \"Never\"", "error");
+      showToast('Choose an end date or tick "Never"', "error");
       return;
     }
     if (!formData.items.some((it) => (it.name || "").trim())) {
@@ -391,7 +412,7 @@ const RecurringInvoiceForm = () => {
   };
 
   /* ---- loading state while the profile loads (edit) ---- */
-  if (isEdit && !initialized && !error) {
+  if (isEdit && !initializedRef.current && !error) {
     return (
       <div className="w-full px-4 py-16 flex flex-col items-center gap-3 text-gray-500">
         <Loader2 size={22} className="animate-spin text-green-500" />
@@ -470,7 +491,9 @@ const RecurringInvoiceForm = () => {
                   onChange={handleCustomerChange}
                   options={customerOptions}
                   placeholder={
-                    formOptions.loaded ? "Select customer…" : "Loading customers…"
+                    formOptions.loaded
+                      ? "Select customer…"
+                      : "Loading customers…"
                   }
                   searchPlaceholder="Search customers..."
                 />
@@ -525,7 +548,9 @@ const RecurringInvoiceForm = () => {
                     <input
                       type="checkbox"
                       checked={formData.neverExpires}
-                      onChange={(e) => setField("neverExpires", e.target.checked)}
+                      onChange={(e) =>
+                        setField("neverExpires", e.target.checked)
+                      }
                       className="rounded border-gray-300 dark:border-gray-600 text-green-500 focus:ring-green-400"
                     />
                     Never
@@ -549,7 +574,10 @@ const RecurringInvoiceForm = () => {
                 value="Accounts Receivable"
                 onChange={() => {}}
                 options={[
-                  { value: "Accounts Receivable", label: "Accounts Receivable" },
+                  {
+                    value: "Accounts Receivable",
+                    label: "Accounts Receivable",
+                  },
                 ]}
                 clearable={false}
               />
@@ -594,10 +622,10 @@ const RecurringInvoiceForm = () => {
                   <th className="text-left text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400 py-2.5 px-3">
                     Item
                   </th>
-                  <th className="text-right text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400 py-2.5 px-3 w-20">
+                  <th className="text-right text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400 py-2.5 px-3 w-24">
                     Qty
                   </th>
-                  <th className="text-right text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400 py-2.5 px-3 w-24">
+                  <th className="text-right text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400 py-2.5 px-3 w-32">
                     Rate
                   </th>
                   <th className="text-left text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400 py-2.5 px-3 w-28">
@@ -606,7 +634,7 @@ const RecurringInvoiceForm = () => {
                   <th className="text-right text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400 py-2.5 px-3 w-24">
                     {taxLabel}
                   </th>
-                  <th className="text-right text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400 py-2.5 px-3 w-28">
+                  <th className="text-right text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400 py-2.5 px-3 w-32">
                     Amount
                   </th>
                   <th className="w-10 py-2.5" />
@@ -622,14 +650,12 @@ const RecurringInvoiceForm = () => {
                     <td className="text-center py-3 text-gray-400 tabular-nums">
                       {index + 1}
                     </td>
-
                     <td className="py-3 px-3">
                       <SearchableSelect
-                        value={item.itemId ?? (item.name || "")}
+                        value={item.itemId ?? ""}
                         onChange={(val) => handleItemSelect(index, val)}
-                        options={itemOptions}
-                        placeholder="Select or type item…"
-                        searchPlaceholder="Search items..."
+                        options={formOptions.items}
+                        placeholder="Select item…"
                       />
                       <input
                         type="text"
@@ -641,33 +667,32 @@ const RecurringInvoiceForm = () => {
                         }
                       />
                     </td>
-
                     <td className="py-3 px-3">
                       <input
                         type="number"
                         min="0"
-                        step="any"
                         className={numberInputCls}
                         value={item.qty}
                         onChange={(e) =>
-                          handleItemChange(index, "qty", e.target.value)
+                          handleItemChange(index, "qty", Number(e.target.value))
                         }
                       />
                     </td>
-
                     <td className="py-3 px-3">
                       <input
                         type="number"
                         min="0"
-                        step="0.01"
                         className={numberInputCls}
                         value={item.rate}
                         onChange={(e) =>
-                          handleItemChange(index, "rate", e.target.value)
+                          handleItemChange(
+                            index,
+                            "rate",
+                            Number(e.target.value),
+                          )
                         }
                       />
                     </td>
-
                     <td className="py-3 px-3">
                       <SearchableSelect
                         value={item.currency}
@@ -678,30 +703,28 @@ const RecurringInvoiceForm = () => {
                         clearable={false}
                       />
                     </td>
-
                     <td className="py-3 px-3">
                       <input
                         type="number"
                         min="0"
-                        step="any"
                         className={numberInputCls}
                         value={item.tax}
                         onChange={(e) =>
-                          handleItemChange(index, "tax", e.target.value)
+                          handleItemChange(index, "tax", Number(e.target.value))
                         }
                       />
                     </td>
-
                     <td className="text-right py-3 px-3 font-medium text-gray-800 dark:text-gray-100 tabular-nums">
-                      {(num(item.qty) * num(item.rate)).toFixed(2)}
+                      {(
+                        (Number(item.qty) || 0) * (Number(item.rate) || 0)
+                      ).toFixed(2)}
                     </td>
-
                     <td className="py-3 text-center">
                       <button
                         type="button"
                         onClick={() => removeItem(index)}
                         disabled={formData.items.length === 1}
-                        className="p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-lg transition-colors opacity-0 group-hover:opacity-100 disabled:opacity-0 disabled:cursor-not-allowed"
+                        className="p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-lg transition-colors opacity-0 group-hover:opacity-100 disabled:opacity-0"
                         title="Remove line"
                         aria-label="Remove line"
                       >
@@ -819,20 +842,6 @@ const RecurringInvoiceForm = () => {
           </Card>
         </div>
 
-        {/* ---- Preferences note ---- */}
-        <div className="flex items-center gap-2 px-4 py-3 rounded-xl bg-green-50 dark:bg-green-900/20 border border-green-200/80 dark:border-green-800/60 text-xs text-gray-600 dark:text-gray-300">
-          <Settings
-            size={13}
-            className="text-green-600 dark:text-green-400 shrink-0"
-          />
-          <p>
-            Invoices are created as{" "}
-            <span className="font-medium text-gray-800 dark:text-gray-100">
-              drafts
-            </span>{" "}
-            per your recurring invoice preferences.
-          </p>
-        </div>
 
         {/* ---- Footer ---- */}
         <div className="sticky bottom-0 -mx-4 sm:-mx-6 lg:-mx-8 px-4 sm:px-6 lg:px-8 py-3 bg-gradient-to-t from-gray-50 dark:from-gray-900 via-gray-50/95 dark:via-gray-900/95 to-transparent">

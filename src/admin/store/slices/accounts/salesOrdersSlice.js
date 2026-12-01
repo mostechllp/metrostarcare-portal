@@ -478,12 +478,21 @@ export const exportSalesOrders = createAsyncThunk(
   },
 );
 
+// salesOrdersSlice.js — alternative that mirrors the quotes slice
 export const importSalesOrders = createAsyncThunk(
   "salesOrders/import",
-  async (file, { rejectWithValue }) => {
+  async (payload, { rejectWithValue }) => {
     try {
-      const fd = new FormData();
-      fd.append("file", file);
+      let fd;
+      if (payload instanceof FormData) {
+        fd = payload;
+        if (!fd.has("file")) {
+          // ImportModal may already have appended "file"; if not, nothing we can do
+        }
+      } else {
+        fd = new FormData();
+        fd.append("file", payload);
+      }
       const { data } = await apiClient.post(`${BASE}/import`, fd, {
         headers: { "Content-Type": "multipart/form-data" },
       });

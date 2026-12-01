@@ -9,6 +9,8 @@ import {
   fetchQuoteFormOptions,
   fetchCustomerDetails,
   clearSelectedQuote,
+  fetchNumberPreferences,
+  saveNumberPreferences,
 } from "../../../store/slices/accounts/quotesSlice";
 import { X, ChevronRight, Plus, Trash2, Settings } from "lucide-react";
 import { inputCls } from "../ui";
@@ -108,6 +110,7 @@ const QuoteForm = () => {
   const selectedQuote = useSelector((s) => s.quotes.selectedQuote);
   const submitting = useSelector((s) => s.quotes.submitting);
   const loading = useSelector((s) => s.quotes.loading);
+  const numberPreferences = useSelector((s) => s.quotes.numberPreferences);
 
   const [isNumberSettingsOpen, setIsNumberSettingsOpen] = useState(false);
   const [initialized, setInitialized] = useState(false);
@@ -166,21 +169,36 @@ const QuoteForm = () => {
     }
   }, [computedQuoteNumber, numberSettings.autoGenerate, isEdit]);
 
-  /* ---- fetch options + existing quote ---- */
- /* ---- load form options once ---- */
-useEffect(() => {
-  if (!formOptions.loaded) dispatch(fetchQuoteFormOptions());
-}, [dispatch, formOptions.loaded]);
+  useEffect(() => {
+    dispatch(fetchNumberPreferences());
+  }, [dispatch]);
 
-/* ---- load quote (edit) / reset (create) when the route changes ---- */
-useEffect(() => {
-  setInitialized(false);
-  if (isEdit) dispatch(fetchQuoteById(id));
-  else dispatch(clearSelectedQuote());
-  return () => {
-    dispatch(clearSelectedQuote());
-  };
-}, [dispatch, id, isEdit]);
+  useEffect(() => {
+    if (numberPreferences && !isEdit) {
+      setNumberSettings({
+        autoGenerate: numberPreferences.autoGenerate,
+        prefix: numberPreferences.prefix,
+        nextNumber: numberPreferences.nextNumber,
+        restartFiscalYear: numberPreferences.restartFiscalYear,
+      });
+    }
+  }, [numberPreferences, isEdit]);
+
+  /* ---- fetch options + existing quote ---- */
+  /* ---- load form options once ---- */
+  useEffect(() => {
+    if (!formOptions.loaded) dispatch(fetchQuoteFormOptions());
+  }, [dispatch, formOptions.loaded]);
+
+  /* ---- load quote (edit) / reset (create) when the route changes ---- */
+  useEffect(() => {
+    setInitialized(false);
+    if (isEdit) dispatch(fetchQuoteById(id));
+    else dispatch(clearSelectedQuote());
+    return () => {
+      dispatch(clearSelectedQuote());
+    };
+  }, [dispatch, id, isEdit]);
 
   /* ---- prefill status from options once available (new mode) ---- */
   useEffect(() => {
@@ -197,11 +215,11 @@ useEffect(() => {
   /* ---- prefill from API on edit ---- */
   useEffect(() => {
     if (
-  isEdit &&
-  selectedQuote &&
-  String(selectedQuote.id) === String(id) &&
-  !initialized
-) {
+      isEdit &&
+      selectedQuote &&
+      String(selectedQuote.id) === String(id) &&
+      !initialized
+    ) {
       setFormData({
         quoteNumber: selectedQuote.quoteNumber || "",
         customerId: selectedQuote.customerId || null,
@@ -352,15 +370,17 @@ useEffect(() => {
 
   const quoteError = useSelector((s) => s.quotes.error);
 
-if (isEdit && !initialized) {
-  return (
-    <div className="w-full px-4 py-16 text-center text-gray-500">
-      {quoteError
-        ? typeof quoteError === "string" ? quoteError : "Failed to load quote"
-        : "Loading quote…"}
-    </div>
-  );
-}
+  if (isEdit && !initialized) {
+    return (
+      <div className="w-full px-4 py-16 text-center text-gray-500">
+        {quoteError
+          ? typeof quoteError === "string"
+            ? quoteError
+            : "Failed to load quote"
+          : "Loading quote…"}
+      </div>
+    );
+  }
 
   return (
     <div className="w-full overflow-x-hidden pb-24">
@@ -767,14 +787,13 @@ if (isEdit && !initialized) {
         onClose={() => setIsNumberSettingsOpen(false)}
         title="Configure Quote Number Preferences"
         initialData={numberSettings}
-        onSave={(data) => {
+        onSave={async (data) => {
           setNumberSettings(data);
+          await dispatch(saveNumberPreferences(data)); // persist to backend
           if (data.autoGenerate) {
-            // build the number immediately so it's visible in the input
             const generated = `${data.prefix || ""}${data.nextNumber || ""}`;
             setField("quoteNumber", generated);
           } else {
-            // manual mode → clear so the user types their own value
             setField("quoteNumber", "");
           }
         }}

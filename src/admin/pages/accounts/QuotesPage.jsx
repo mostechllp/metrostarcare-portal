@@ -8,18 +8,40 @@ import {
   updateQuoteStatus,
   deleteQuote,
   clearSelectedQuote,
+  exportQuotes,
+  importQuotes,
+  downloadQuotePdf,
 } from "../../store/slices/accounts/quotesSlice";
 import {
-  Plus, ArrowUpDown, Download, Upload,
-  Search, CheckCircle2,
-  Eye, Edit2, Trash2, X, Mail, FileText, ArrowRight,
-  FileEdit, Send, Sparkles, Receipt, ShoppingCart, FileCheck,
+  Plus,
+  ArrowUpDown,
+  Download,
+  Upload,
+  Search,
+  CheckCircle2,
+  Eye,
+  Edit2,
+  Trash2,
+  X,
+  Mail,
+  FileText,
+  ArrowRight,
+  FileEdit,
+  Send,
+  Sparkles,
+  Receipt,
+  ShoppingCart,
+  FileCheck,
   Columns,
+  Loader2,
 } from "lucide-react";
 import ConfirmModal from "../../components/common/ConfirmModal";
 import CustomizeColumnsModal from "../../../components/common/CustomizeColumnsModal";
+import ExportModal from "../../../components/common/ExportModal";
+import ImportModal from "../../../components/common/ImportModal";
+import { showToast } from "../../components/common/Toast";
 
-/* ---------- primitives ---------- */
+/* ---------- constants ---------- */
 
 const ALL_COLUMNS = [
   { id: "quoteNumber", label: "Quote #", locked: true },
@@ -29,6 +51,48 @@ const ALL_COLUMNS = [
   { id: "total", label: "Amount" },
   { id: "status", label: "Status" },
 ];
+
+const QUOTE_IMPORT_COLUMNS = [
+  "Quote Number",
+  "Reference Number",
+  "Quote Date",
+  "Expiry Date",
+  "Customer Name",
+  "Customer Email",
+  "Status",
+  "Currency",
+  "Item Name",
+  "Item Description",
+  "Quantity",
+  "Rate",
+  "Item Currency",
+  "Tax %",
+  "Discount",
+  "Discount Type",
+  "Adjustment",
+  "Customer Notes",
+  "Terms & Conditions",
+];
+
+/* ---------- helpers ---------- */
+
+// tiny debounce hook
+const useDebounced = (value, delay = 400) => {
+  const [v, setV] = useState(value);
+  useEffect(() => {
+    const t = setTimeout(() => setV(value), delay);
+    return () => clearTimeout(t);
+  }, [value, delay]);
+  return v;
+};
+
+// map UI sort option → backend sort params
+const SORT_MAP = {
+  date_desc:   { sort_by: "date",    sort_dir: "desc" },
+  date_asc:    { sort_by: "date",    sort_dir: "asc"  },
+  amount_desc: { sort_by: "total",   sort_dir: "desc" },
+  amount_asc:  { sort_by: "total",   sort_dir: "asc"  },
+};
 
 const Card = ({ children, className = "" }) => (
   <div
@@ -105,13 +169,20 @@ const QuotesPage = () => {
   const loading = useSelector((s) => s.quotes.loading);
   const selectedQuote = useSelector((s) => s.quotes.selectedQuote);
   const detailLoading = useSelector(
-    (s) => s.quotes.loading && !!s.quotes.selectedQuote
+    (s) => s.quotes.loading && !!s.quotes.selectedQuote,
   );
 
   // UI State
   const [searchQuery, setSearchQuery] = useState("");
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [showConvertMenu, setShowConvertMenu] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  // ✅ PDF download state
+  const [pdfDownloading, setPdfDownloading] = useState(false);
+
+  // ✅ Import / Export modal state
+  const [isExportModalOpen, setIsExportModalOpen] = useState(false);
+  const [isImportModalOpen, setIsImportModalOpen] = useState(false);
 
   // Filter & Sort
   const [statusFilter, setStatusFilter] = useState("all");
@@ -120,18 +191,57 @@ const QuotesPage = () => {
   // Column Customization
   const [isColumnModalOpen, setIsColumnModalOpen] = useState(false);
   const [visibleColumns, setVisibleColumns] = useState(
-    ALL_COLUMNS.reduce((acc, col) => ({ ...acc, [col.id]: true }), {})
+    ALL_COLUMNS.reduce((acc, col) => ({ ...acc, [col.id]: true }), {}),
   );
+
+  // ✅ Pagination (server-side)
+const [page, setPage] = useState(1);
+const [perPage, setPerPage] = useState(25);
+
+// ✅ Debounced search
+const debouncedSearch = useDebounced(searchQuery, 400);
+
+  const visibleCount = useMemo(
+    () => Object.values(visibleColumns).filter(Boolean).length,
+    [visibleColumns],
+  );
+
+  const [columnOrder, setColumnOrder] = useState(ALL_COLUMNS);
+
+  const handleReorderColumns = (reordered) => {
+    setColumnOrder(reordered);
+  };
 
   const toggleColumn = (id) =>
     setVisibleColumns((prev) => ({ ...prev, [id]: !prev[id] }));
 
   const convertMenuRef = useRef(null);
 
-  // ✅ Load quotes on mount
-  useEffect(() => {
-    dispatch(fetchQuotes());
-  }, [dispatch]);
+  // ✅ Fetch from server whenever filters/sort/page change
+useEffect(() => {
+  const params = {
+    page,
+    per_page: perPage,
+  };
+
+  if (debouncedSearch.trim()) params.search = debouncedSearch.trim();
+  if (statusFilter !== "all") params.status = statusFilter.toLowerCase();
+
+  const sort = SORT_MAP[sortBy];
+  if (sort) {
+    params.sort_by = sort.sort_by;
+    params.sort_dir = sort.sort_dir;
+    // if your backend expects a single "sort=date_desc" string, use:
+    // params.sort = sortBy;
+  }
+
+  dispatch(fetchQuotes(params));
+}, [dispatch, debouncedSearch, statusFilter, sortBy, page, perPage]);
+
+// ✅ Reset to page 1 whenever a filter changes (avoids "empty page 3" bugs)
+useEffect(() => {
+  setPage(1);
+}, [debouncedSearch, statusFilter, sortBy, perPage]);
 
   useEffect(() => {
     const onDoc = (e) => {
@@ -142,7 +252,6 @@ const QuotesPage = () => {
     return () => document.removeEventListener("mousedown", onDoc);
   }, []);
 
-  // ✅ Open drawer — fetch full detail from API
   const openQuote = (quote) => {
     if (!quote?.id) return;
     dispatch(fetchQuoteById(quote.id));
@@ -150,26 +259,17 @@ const QuotesPage = () => {
 
   const closeQuote = () => dispatch(clearSelectedQuote());
 
-  const processedQuotes = useMemo(() => {
-    let result = quotes.filter((q) => {
-      const matchesSearch =
-        q.customerName?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        q.quoteNumber?.toLowerCase().includes(searchQuery.toLowerCase());
-      const matchesStatus =
-        statusFilter === "all" || q.status === statusFilter;
-      return matchesSearch && matchesStatus;
-    });
-
-    result.sort((a, b) => {
-      if (sortBy === "date_desc") return new Date(b.date) - new Date(a.date);
-      if (sortBy === "date_asc") return new Date(a.date) - new Date(b.date);
-      if (sortBy === "amount_desc") return b.total - a.total;
-      if (sortBy === "amount_asc") return a.total - b.total;
-      return 0;
-    });
-
-    return result;
-  }, [quotes, searchQuery, statusFilter, sortBy]);
+ const processedQuotes = useMemo(() => {
+  const result = [...quotes];
+  result.sort((a, b) => {
+    if (sortBy === "date_desc") return new Date(b.date) - new Date(a.date);
+    if (sortBy === "date_asc") return new Date(a.date) - new Date(b.date);
+    if (sortBy === "amount_desc") return b.total - a.total;
+    if (sortBy === "amount_asc") return a.total - b.total;
+    return 0;
+  });
+  return result;
+}, [quotes, sortBy]);
 
   const handleDeleteConfirm = async () => {
     if (!deleteTarget) return;
@@ -187,11 +287,81 @@ const QuotesPage = () => {
   const handleConvert = (type) => {
     setShowConvertMenu(false);
     alert(
-      `Success! Quote ${selectedQuote.quoteNumber} has been converted to a ${type}.`
+      `Success! Quote ${selectedQuote.quoteNumber} has been converted to a ${type}.`,
     );
   };
 
-  // stats
+  /* ---------- ✅ EXPORT HANDLER ---------- */
+  const handleExport = async (format) => {
+    const params = {};
+    if (searchQuery.trim()) params.search = searchQuery.trim();
+    if (statusFilter !== "all") params.status = statusFilter.toLowerCase();
+
+    // Map UI format → API format
+    params.format = format === "excel" ? "xlsx" : format;
+
+    // For PDF, send visible column labels so server can render them
+    if (params.format === "pdf") {
+      params.columns = columnOrder
+        .filter((col) => visibleColumns[col.id])
+        .map((col) => col.label);
+    }
+
+    setExporting(true);
+    const res = await dispatch(exportQuotes(params));
+    setExporting(false);
+
+    if (exportQuotes.fulfilled.match(res)) {
+      const blob = new Blob([res.payload], {
+        type: "application/octet-stream",
+      });
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `quotes_${
+        new Date().toISOString().split("T")[0]
+      }.${params.format}`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.URL.revokeObjectURL(url);
+
+      setIsExportModalOpen(false);
+      showToast("Export downloaded successfully", "success");
+    } else {
+      showToast(res.payload || "Export failed", "error");
+    }
+  };
+
+  /* ---------- ✅ PDF DOWNLOAD HANDLER ---------- */
+  const handleDownloadPdf = async (quote) => {
+    if (!quote?.id || pdfDownloading) return;
+    setPdfDownloading(true);
+    const res = await dispatch(downloadQuotePdf(quote.id));
+    setPdfDownloading(false);
+
+    if (downloadQuotePdf.fulfilled.match(res)) {
+      const blob = new Blob([res.payload], { type: "application/pdf" });
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `${quote.quoteNumber || "quote"}.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.URL.revokeObjectURL(url);
+      showToast("Quote PDF downloaded", "success");
+    } else {
+      showToast(res.payload || "Failed to download PDF", "error");
+    }
+  };
+
+  /* ---------- ✅ IMPORT HANDLER ---------- */
+  const handleImportSubmit = async (formData) => {
+    await dispatch(importQuotes(formData)).unwrap();
+    showToast("Quotes imported successfully", "success");
+  };
+
   const total = quotes.length;
   const accepted = quotes.filter((q) => q.status === "Accepted").length;
   const pending = quotes.filter((q) => q.status === "Sent").length;
@@ -202,10 +372,30 @@ const QuotesPage = () => {
     <div className="w-full overflow-x-hidden px-2 md:px-4">
       {/* ---- Stats Cards ---- */}
       <div className="stats-grid grid grid-cols-2 md:grid-cols-4 gap-3 md:gap-4 mb-6">
-        <MiniStat label="Total Quotes" value={total} icon="fas fa-file-invoice" color="green" />
-        <MiniStat label="Sent" value={pending} icon="fas fa-paper-plane" color="blue" />
-        <MiniStat label="Accepted" value={accepted} icon="fas fa-check-circle" color="green" />
-        <MiniStat label="Drafts" value={drafts} icon="fas fa-pen-to-square" color="amber" />
+        <MiniStat
+          label="Total Quotes"
+          value={total}
+          icon="fas fa-file-invoice"
+          color="green"
+        />
+        <MiniStat
+          label="Sent"
+          value={pending}
+          icon="fas fa-paper-plane"
+          color="blue"
+        />
+        <MiniStat
+          label="Accepted"
+          value={accepted}
+          icon="fas fa-check-circle"
+          color="green"
+        />
+        <MiniStat
+          label="Drafts"
+          value={drafts}
+          icon="fas fa-pen-to-square"
+          color="amber"
+        />
       </div>
 
       {/* ---- Header ---- */}
@@ -222,12 +412,28 @@ const QuotesPage = () => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <button className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 text-xs md:text-sm font-medium text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-full hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors">
+          {/* ✅ Import triggers modal */}
+          <button
+            onClick={() => setIsImportModalOpen(true)}
+            className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 text-xs md:text-sm font-medium text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-full hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors"
+          >
             <Download size={14} /> Import
           </button>
-          <button className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 text-xs md:text-sm font-medium text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-full hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors">
-            <Upload size={14} /> Export
+
+          {/* ✅ Export triggers modal */}
+          <button
+            onClick={() => setIsExportModalOpen(true)}
+            disabled={exporting}
+            className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 text-xs md:text-sm font-medium text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-full hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors disabled:opacity-60"
+          >
+            {exporting ? (
+              <Loader2 size={14} className="animate-spin" />
+            ) : (
+              <Upload size={14} />
+            )}
+            Export
           </button>
+
           <button
             onClick={() => navigate("/admin/accounts/sales/quotes/new")}
             className="inline-flex items-center gap-1.5 px-4 py-1.5 text-xs md:text-sm font-semibold text-white bg-green-500 hover:bg-green-600 rounded-full shadow-md hover:shadow-lg transition-all"
@@ -249,7 +455,10 @@ const QuotesPage = () => {
           {/* Toolbar */}
           <div className="flex flex-wrap items-center gap-3 px-4 sm:px-5 py-3 border-b border-gray-200 dark:border-gray-700">
             <div className="relative w-full sm:w-56">
-              <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
+              <Search
+                size={14}
+                className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"
+              />
               <input
                 type="text"
                 placeholder="Search quotes…"
@@ -313,38 +522,33 @@ const QuotesPage = () => {
               <table className="w-full border-collapse">
                 <thead>
                   <tr className="bg-gray-50 dark:bg-gray-700/50 border-b border-gray-200 dark:border-gray-700">
-                    {visibleColumns.quoteNumber && (
-                      <th className="px-4 md:px-5 py-2 md:py-3 text-left text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400">
-                        <span className="inline-flex items-center gap-1 cursor-pointer hover:text-gray-800 dark:hover:text-gray-200 transition-colors">
-                          Quote # <ArrowUpDown size={11} />
-                        </span>
-                      </th>
-                    )}
-                    {visibleColumns.customerName && (
-                      <th className="px-3 md:px-4 py-2 md:py-3 text-left text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400">
-                        Customer
-                      </th>
-                    )}
-                    {visibleColumns.date && (
-                      <th className="px-3 md:px-4 py-2 md:py-3 text-left text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400">
-                        Date
-                      </th>
-                    )}
-                    {visibleColumns.expiryDate && (
-                      <th className="px-3 md:px-4 py-2 md:py-3 text-left text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400">
-                        Expiry
-                      </th>
-                    )}
-                    {visibleColumns.total && (
-                      <th className="px-3 md:px-4 py-2 md:py-3 text-right text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400">
-                        Amount
-                      </th>
-                    )}
-                    {visibleColumns.status && (
-                      <th className="px-3 md:px-4 py-2 md:py-3 text-left text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400">
-                        Status
-                      </th>
-                    )}
+                    {columnOrder.map((col) => {
+                      if (!visibleColumns[col.id]) return null;
+
+                      // Per-column alignment + width
+                      const isRight = col.id === "total";
+                      const cellCls =
+                        col.id === "quoteNumber"
+                          ? "px-4 md:px-5 py-2 md:py-3"
+                          : "px-3 md:px-4 py-2 md:py-3";
+
+                      return (
+                        <th
+                          key={col.id}
+                          className={`${cellCls} ${
+                            isRight ? "text-right" : "text-left"
+                          } text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400`}
+                        >
+                          {col.id === "quoteNumber" ? (
+                            <span className="inline-flex items-center gap-1 cursor-pointer hover:text-gray-800 dark:hover:text-gray-200 transition-colors">
+                              {col.label} <ArrowUpDown size={11} />
+                            </span>
+                          ) : (
+                            col.label
+                          )}
+                        </th>
+                      );
+                    })}
                     <th className="px-3 md:px-4 py-2 md:py-3 text-right text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400">
                       Action
                     </th>
@@ -355,7 +559,7 @@ const QuotesPage = () => {
                   {processedQuotes.length === 0 ? (
                     <tr>
                       <td
-                        colSpan={7}
+                        colSpan={visibleCount + 1}
                         className="px-4 py-8 text-center text-gray-500 dark:text-gray-400"
                       >
                         No quotes match your filters or search.
@@ -368,50 +572,84 @@ const QuotesPage = () => {
                         onClick={() => openQuote(quote)}
                         className="border-b border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors cursor-pointer group"
                       >
-                        {visibleColumns.quoteNumber && (
-                          <td className="px-4 md:px-5 py-2 md:py-3 text-xs md:text-sm font-semibold text-gray-800 dark:text-gray-200 whitespace-nowrap">
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                openQuote(quote);
-                              }}
-                              className="text-left font-semibold text-gray-800 dark:text-gray-200 hover:text-green-600 dark:hover:text-green-400 hover:underline transition-colors"
-                            >
-                              {quote.quoteNumber}
-                            </button>
-                          </td>
-                        )}
+                        {columnOrder.map((col) => {
+                          if (!visibleColumns[col.id]) return null;
 
-                        {visibleColumns.customerName && (
-                          <td className="px-3 md:px-4 py-2 md:py-3 text-xs md:text-sm text-gray-700 dark:text-gray-200 whitespace-nowrap">
-                            {quote.customerName}
-                          </td>
-                        )}
+                          switch (col.id) {
+                            case "quoteNumber":
+                              return (
+                                <td
+                                  key={col.id}
+                                  className="px-4 md:px-5 py-2 md:py-3 text-xs md:text-sm font-semibold text-gray-800 dark:text-gray-200 whitespace-nowrap"
+                                >
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      openQuote(quote);
+                                    }}
+                                    className="text-left font-semibold text-gray-800 dark:text-gray-200 hover:text-green-600 dark:hover:text-green-400 hover:underline transition-colors"
+                                  >
+                                    {quote.quoteNumber}
+                                  </button>
+                                </td>
+                              );
 
-                        {visibleColumns.date && (
-                          <td className="px-3 md:px-4 py-2 md:py-3 text-xs md:text-sm text-gray-600 dark:text-gray-400 whitespace-nowrap">
-                            {quote.date}
-                          </td>
-                        )}
+                            case "customerName":
+                              return (
+                                <td
+                                  key={col.id}
+                                  className="px-3 md:px-4 py-2 md:py-3 text-xs md:text-sm text-gray-700 dark:text-gray-200 whitespace-nowrap"
+                                >
+                                  {quote.customerName}
+                                </td>
+                              );
 
-                        {visibleColumns.expiryDate && (
-                          <td className="px-3 md:px-4 py-2 md:py-3 text-xs md:text-sm text-gray-600 dark:text-gray-400 whitespace-nowrap">
-                            {quote.expiryDate}
-                          </td>
-                        )}
+                            case "date":
+                              return (
+                                <td
+                                  key={col.id}
+                                  className="px-3 md:px-4 py-2 md:py-3 text-xs md:text-sm text-gray-600 dark:text-gray-400 whitespace-nowrap"
+                                >
+                                  {quote.date}
+                                </td>
+                              );
 
-                        {visibleColumns.total && (
-                          <td className="px-3 md:px-4 py-2 md:py-3 text-right text-xs md:text-sm font-semibold text-gray-800 dark:text-gray-100 tabular-nums">
-                            {quote.currency} {Number(quote.total || 0).toFixed(2)}
-                          </td>
-                        )}
+                            case "expiryDate":
+                              return (
+                                <td
+                                  key={col.id}
+                                  className="px-3 md:px-4 py-2 md:py-3 text-xs md:text-sm text-gray-600 dark:text-gray-400 whitespace-nowrap"
+                                >
+                                  {quote.expiryDate}
+                                </td>
+                              );
 
-                        {visibleColumns.status && (
-                          <td className="px-3 md:px-4 py-2 md:py-3">
-                            <StatusPill status={quote.status} />
-                          </td>
-                        )}
+                            case "total":
+                              return (
+                                <td
+                                  key={col.id}
+                                  className="px-3 md:px-4 py-2 md:py-3 text-right text-xs md:text-sm font-semibold text-gray-800 dark:text-gray-100 tabular-nums"
+                                >
+                                  {quote.currency}{" "}
+                                  {Number(quote.total || 0).toFixed(2)}
+                                </td>
+                              );
+
+                            case "status":
+                              return (
+                                <td
+                                  key={col.id}
+                                  className="px-3 md:px-4 py-2 md:py-3"
+                                >
+                                  <StatusPill status={quote.status} />
+                                </td>
+                              );
+
+                            default:
+                              return null;
+                          }
+                        })}
 
                         <td
                           className="px-3 md:px-4 py-2 md:py-3 text-right"
@@ -430,9 +668,15 @@ const QuotesPage = () => {
                               tone="warning"
                               onClick={() =>
                                 navigate(
-                                  `/admin/accounts/sales/quotes/edit/${quote.id}`
+                                  `/admin/accounts/sales/quotes/edit/${quote.id}`,
                                 )
                               }
+                            />
+                            <IconAction
+                              icon={FileText}
+                              label="Download PDF"
+                              tone="default"
+                              onClick={() => handleDownloadPdf(quote)}
                             />
                             <IconAction
                               icon={Trash2}
@@ -455,11 +699,11 @@ const QuotesPage = () => {
       <CustomizeColumnsModal
         isOpen={isColumnModalOpen}
         onClose={() => setIsColumnModalOpen(false)}
-        columns={ALL_COLUMNS}
+        columns={columnOrder} // ✅ use ordered list
         visibleColumns={visibleColumns}
         onToggleColumn={toggleColumn}
+        onReorderColumns={handleReorderColumns}
       />
-
       {/* ---- Drawer ---- */}
       {selectedQuote && (
         <>
@@ -497,7 +741,7 @@ const QuotesPage = () => {
                 <button
                   onClick={() =>
                     navigate(
-                      `/admin/accounts/sales/quotes/edit/${selectedQuote.id}`
+                      `/admin/accounts/sales/quotes/edit/${selectedQuote.id}`,
                     )
                   }
                   className="inline-flex items-center gap-1.5 px-4 py-1.5 text-xs md:text-sm font-semibold text-white bg-green-500 hover:bg-green-600 rounded-full shadow-md hover:shadow-lg transition-all"
@@ -505,7 +749,12 @@ const QuotesPage = () => {
                   <Edit2 size={13} /> Edit
                 </button>
                 <GhostAction icon={Mail} label="Send" />
-                <GhostAction icon={FileText} label="PDF / Print" />
+                <GhostAction
+                  icon={pdfDownloading ? Loader2 : FileText}
+                  label={pdfDownloading ? "Preparing…" : "PDF / Print"}
+                  onClick={() => handleDownloadPdf(selectedQuote)}
+                  disabled={pdfDownloading}
+                />
 
                 <div className="relative" ref={convertMenuRef}>
                   <button
@@ -602,7 +851,9 @@ const QuotesPage = () => {
                 {selectedQuote.customerEmail && (
                   <div className="flex items-center gap-2 text-xs md:text-[12.5px] text-gray-600 dark:text-gray-300">
                     <Mail size={13} className="text-gray-400 shrink-0" />
-                    <span className="truncate">{selectedQuote.customerEmail}</span>
+                    <span className="truncate">
+                      {selectedQuote.customerEmail}
+                    </span>
                   </div>
                 )}
               </Card>
@@ -659,7 +910,9 @@ const QuotesPage = () => {
                             {Number(item.rate || 0).toFixed(2)}
                           </td>
                           <td className="px-3 md:px-4 py-2.5 text-right font-medium text-gray-800 dark:text-gray-100 tabular-nums">
-                            {(Number(item.qty || 0) * Number(item.rate || 0)).toFixed(2)}
+                            {(
+                              Number(item.qty || 0) * Number(item.rate || 0)
+                            ).toFixed(2)}
                           </td>
                         </tr>
                       ))}
@@ -739,6 +992,32 @@ const QuotesPage = () => {
         message={`Are you sure you want to delete quote "${deleteTarget?.quoteNumber}"? This action cannot be undone.`}
         confirmText="Delete"
         variant="danger"
+      />
+
+      {/* ✅ IMPORT MODAL */}
+      <ImportModal
+        isOpen={isImportModalOpen}
+        onClose={() => setIsImportModalOpen(false)}
+        onImport={handleImportSubmit}
+        title="Import Quotes"
+        subtitle="Upload a spreadsheet to bulk-import quotes."
+        expectedColumns={QUOTE_IMPORT_COLUMNS}
+        onSuccess={() => {
+          // Refresh list after successful import
+          dispatch(fetchQuotes());
+        }}
+      />
+
+      {/* ✅ EXPORT MODAL */}
+      <ExportModal
+        isOpen={isExportModalOpen}
+        onClose={() => setIsExportModalOpen(false)}
+        onExport={handleExport}
+        title="Export Quotes"
+        subtitle="Download your quote list"
+        totalRecords={total}
+        formats={["csv", "xlsx", "pdf"]}
+        defaultFormat="csv"
       />
     </div>
   );
@@ -843,7 +1122,10 @@ const EmptyState = ({ onCreate }) => {
               key={b}
               className="flex items-start gap-2 text-sm text-gray-600 dark:text-gray-300"
             >
-              <CheckCircle2 size={14} className="text-green-500 mt-0.5 shrink-0" />
+              <CheckCircle2
+                size={14}
+                className="text-green-500 mt-0.5 shrink-0"
+              />
               <span>{b}</span>
             </div>
           ))}
@@ -872,12 +1154,14 @@ const LifeStep = ({ icon: Icon, label, tone }) => {
   );
 };
 
-const GhostAction = ({ icon: Icon, label, onClick }) => (
+const GhostAction = ({ icon: Icon, label, onClick, disabled = false }) => (
   <button
     onClick={onClick}
-    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs md:text-sm font-medium text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-full hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors"
+    disabled={disabled}
+    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs md:text-sm font-medium text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-full hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
   >
-    <Icon size={13} /> {label}
+    <Icon size={13} className={Icon === Loader2 ? "animate-spin" : undefined} />
+    {label}
   </button>
 );
 
