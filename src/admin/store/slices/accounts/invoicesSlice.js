@@ -7,16 +7,22 @@ import apiClient from "../../../../utils/apiClient"; // Adjust path if needed
 const BASE = "/accounts/sales/invoices";
 
 const fromBackendInvoice = (inv) => {
+  const toDate = (v) => (v ? String(v).slice(0, 10) : "");
   if (!inv) return inv;
   return {
     id: inv.id,
     invoiceNumber: inv.invoice_number ?? inv.invoiceNumber ?? "",
     orderNumber: inv.order_number ?? inv.orderNumber ?? "",
-    customerId: inv.customer_id ?? inv.customerId ?? null,
-    customerName: inv.customer_name ?? inv.customerName ?? "",
-    customerEmail: inv.customer_email ?? inv.customerEmail ?? "",
-    invoiceDate: inv.invoice_date ?? inv.invoiceDate ?? "",
-    dueDate: inv.due_date ?? inv.dueDate ?? "",
+    customerId: inv.customer_id ?? inv.customer?.id ?? inv.customerId ?? null,
+customerName:
+  inv.customer?.display_name ??
+  inv.customer?.company_name ??
+  inv.customer_name ??
+  inv.customerName ??
+  "",
+customerEmail: inv.customer?.email ?? inv.customer_email ?? inv.customerEmail ?? "",
+    invoiceDate: toDate(inv.invoice_date ?? inv.invoiceDate),
+dueDate: toDate(inv.due_date ?? inv.dueDate),
     paymentTerms: inv.payment_terms ?? inv.paymentTerms ?? "",
     salesperson: inv.salesperson ?? "",
     subject: inv.subject ?? "",
@@ -50,38 +56,37 @@ const fromBackendInvoice = (inv) => {
 
 const toBackendPayload = (d) => {
   const payload = {
-    invoice_number: d.invoiceNumber,
-    order_number: d.orderNumber || null,
-    customer_id: d.customerId || null,
-    customer_name: d.customerName || null,
-    invoice_date: d.invoiceDate,
-    due_date: d.dueDate,
-    payment_terms: d.paymentTerms,
-    salesperson: d.salesperson || null,
-    subject: d.subject || null,
-    status: d.status,
-    currency: d.currency,
-    notes: d.notes || null,
-    terms: d.terms || null,
-    discount: Number(d.discount) || 0,
-    discount_type: d.discountType || "percentage",
-    adjustment: Number(d.adjustment) || 0,
-    subtotal: Number(d.subtotal) || 0,
-    tax_total: Number(d.taxTotal) || 0,
-    total: Number(d.total) || 0,
-    amount_paid: Number(d.amountPaid) || 0,
-    balance_due: Number(d.balanceDue) || 0,
-    items: (d.items || []).map((it) => ({
-      id: typeof it.id === "string" && it.id.startsWith("item-") ? undefined : it.id,
-      item_id: it.itemId || null,
-      name: it.name,
-      description: it.description || null,
-      qty: Number(it.qty) || 0,
-      rate: Number(it.rate) || 0,
-      currency: it.currency || d.currency || "INR",
-      tax: Number(it.tax) || 0,
-    })),
-  };
+  invoice_number: d.invoiceNumber,
+  order_number: d.orderNumber || null,
+  customer_id: d.customerId ?? null,
+  invoice_date: d.invoiceDate,
+  due_date: d.dueDate || null,
+  payment_terms: d.paymentTerms || null,
+  salesperson: d.salesperson || null,
+  subject: d.subject || null,
+  status: d.status || "Draft",
+  currency: d.currency || "INR",
+  notes: d.notes || null,
+  terms: d.terms || null,
+  discount: Number(d.discount) || 0,
+  discount_type: d.discountType || "percentage",
+  adjustment: Number(d.adjustment) || 0,
+  subtotal: Number(d.subtotal) || 0,
+  tax_total: Number(d.taxTotal) || 0,
+  total: Number(d.total) || 0,
+  amount_paid: Number(d.amountPaid) || 0,
+  balance_due: Number(d.balanceDue) || 0,
+  items: (d.items || []).map((it) => ({
+    id: typeof it.id === "string" && it.id.startsWith("item-") ? undefined : it.id,
+    item_id: it.itemId || null,
+    name: it.name,
+    description: it.description || null,
+    qty: Number(it.qty) || 0,
+    rate: Number(it.rate) || 0,
+    currency: it.currency || d.currency || "INR",
+    tax: Number(it.tax) || 0,
+  })),
+};
 
   // Note: if you need to send attachments, you must convert this object to FormData
   // If d.attachments is an array of File objects, convert to multipart/form-data
@@ -116,24 +121,41 @@ export const fetchInvoiceFormOptions = createAsyncThunk(
       const { data } = await apiClient.get(`${BASE}/form-options`);
       const p = data.data ?? data;
       return {
-        customers: (p.customers || []).map((c) => ({ value: c.id, label: c.name })),
+        customers: (p.customers || []).map((c) => ({
+          value: c.id,
+          label: c.display_name ?? c.name ?? c.label ?? "",
+          email: c.email ?? "",
+          baseCurrency: c.base_currency ?? c.baseCurrency ?? "INR",
+          paymentTerms: c.payment_terms ?? c.paymentTerms ?? "",
+        })),
         items: (p.items || []).map((it) => ({
           value: it.id,
-          label: it.name,
-          rate: Number(it.selling_price || 0),
-          description: it.description || "",
-          currency: it.selling_currency || "INR",
-          tax: Number(it.tax || 0),
+          label: it.name ?? it.label ?? "",
+          rate: Number(it.selling_price ?? it.rate ?? 0),
+          description: it.sales_description ?? it.description ?? "",
+          currency: it.selling_currency ?? it.currency ?? "INR",
+          tax: Number(it.tax ?? 0),
         })),
-        salespersons: (p.salespersons || []).map((s) => ({ value: s.id, label: s.name })),
-        currencies: (p.currencies || ["INR"]).map((c) => ({ value: c, label: c })),
-        paymentTerms: (p.payment_terms || []).map((t) => ({ value: t, label: t })),
+        salespersons: (p.salespersons || []).map((s) => ({
+          value: s.id,
+          label: s.name ?? s.label ?? "",
+          email: s.email ?? "",
+        })),
+        currencies: (p.currencies || ["INR"]).map((c) =>
+          typeof c === "string" ? { value: c, label: c } : c
+        ),
+        paymentTerms: (p.payment_terms || []).map((t) =>
+          typeof t === "string" ? { value: t, label: t } : t
+        ),
+        accountsReceivable: (p.accounts_receivable || ["Accounts Receivable"]).map(
+          (a) => (typeof a === "string" ? { value: a, label: a } : a)
+        ),
         nextInvoiceNumber: p.next_invoice_number || "",
-        numberSettings: p.number_settings || {
-          autoGenerate: true,
-          prefix: "INV-",
-          nextNumber: "000001",
-          restartFiscalYear: false,
+        numberSettings: {
+          autoGenerate: p.number_settings?.auto_generate ?? true,
+          prefix: p.number_settings?.prefix ?? "INV-",
+          nextNumber: p.number_settings?.next_number ?? "000001",
+          restartFiscalYear: p.number_settings?.restart_fiscal_year ?? false,
         },
       };
     } catch (err) {
