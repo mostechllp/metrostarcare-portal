@@ -169,7 +169,7 @@ export const fetchQuoteFormOptions = createAsyncThunk(
         currencies: Array.isArray(p.currencies) ? p.currencies : ["INR"],
         statuses: Array.isArray(p.statuses)
           ? p.statuses
-          : ["Draft", "Sent", "Accepted", "Declined", "Expired"],
+          : ["draft", "sent", "accepted", "declined", "expired"],
         terms: Array.isArray(p.terms) ? p.terms : [],
       };
     } catch (err) {
@@ -244,13 +244,138 @@ export const updateQuoteStatus = createAsyncThunk(
   "quotes/updateQuoteStatus",
   async ({ id, status }, { rejectWithValue }) => {
     try {
-      const { data } = await apiClient.patch(`${BASE}/${id}`, { status });
+      // ✅ Use the dedicated /status endpoint per API spec
+      const { data } = await apiClient.patch(`${BASE}/${id}/status`, {
+        status,
+      });
       return fromBackendQuote(data.data ?? data);
     } catch (err) {
       return rejectWithValue(
         err.response?.data?.message ||
           err.message ||
           "Failed to update quote status",
+      );
+    }
+  },
+);
+
+/* ---------- number preferences ---------- */
+
+export const fetchNumberPreferences = createAsyncThunk(
+  "quotes/fetchNumberPreferences",
+  async (_, { rejectWithValue }) => {
+    try {
+      const { data } = await apiClient.get(`${BASE}/number-preferences`);
+      const p = data.data ?? data;
+      return {
+        autoGenerate: p.auto_generate ?? p.autoGenerate ?? true,
+        prefix: p.prefix ?? "QT-",
+        nextNumber: p.next_number ?? p.nextNumber ?? "000002",
+        restartFiscalYear:
+          p.restart_fiscal_year ?? p.restartFiscalYear ?? false,
+      };
+    } catch (err) {
+      return rejectWithValue(
+        err.response?.data?.message ||
+          err.message ||
+          "Failed to fetch number preferences",
+      );
+    }
+  },
+);
+
+export const saveNumberPreferences = createAsyncThunk(
+  "quotes/saveNumberPreferences",
+  async (prefs, { rejectWithValue }) => {
+    try {
+      const payload = {
+        auto_generate: prefs.autoGenerate,
+        prefix: prefs.prefix,
+        next_number: prefs.nextNumber,
+        restart_fiscal_year: prefs.restartFiscalYear,
+      };
+      const { data } = await apiClient.put(
+        `${BASE}/number-preferences`,
+        payload,
+      );
+      const p = data.data ?? data;
+      return {
+        autoGenerate: p.auto_generate ?? p.autoGenerate ?? true,
+        prefix: p.prefix ?? "QT-",
+        nextNumber: p.next_number ?? p.nextNumber ?? "000002",
+        restartFiscalYear:
+          p.restart_fiscal_year ?? p.restartFiscalYear ?? false,
+      };
+    } catch (err) {
+      return rejectWithValue(apiError(err, "Failed to save number preferences"));
+    }
+  },
+);
+
+/* ---------- export / import / pdf ---------- */
+
+export const exportQuotes = createAsyncThunk(
+  "quotes/exportQuotes",
+  async ({ format = "csv", ...params }, { rejectWithValue }) => {
+    try {
+      const endpoint =
+        format === "pdf"
+          ? `${BASE}/export/pdf`
+          : `${BASE}/export/excel`;
+
+      const query = {
+        ...params,
+        ...(format !== "pdf" ? { format } : {}),
+      };
+
+      const { data } = await apiClient.get(endpoint, {
+        params: query,
+        responseType: "blob",
+      });
+      return data; // Blob
+    } catch (err) {
+      // If server returned a JSON error inside a blob, try to parse it
+      if (err.response?.data instanceof Blob) {
+        try {
+          const text = await err.response.data.text();
+          const json = JSON.parse(text);
+          return rejectWithValue(json.message || "Export failed");
+        } catch {
+          /* ignore */
+        }
+      }
+      return rejectWithValue(
+        err.response?.data?.message || err.message || "Export failed",
+      );
+    }
+  },
+);
+
+export const importQuotes = createAsyncThunk(
+  "quotes/importQuotes",
+  async (formData, { rejectWithValue }) => {
+    try {
+      const { data } = await apiClient.post(`${BASE}/import`, formData, {
+        headers: { "Content-Type": "multipart/form-data" },
+      });
+      return data.data ?? data;
+    } catch (err) {
+      return rejectWithValue(apiError(err, "Import failed"));
+    }
+  },
+);
+
+export const downloadQuotePdf = createAsyncThunk(
+  "quotes/downloadQuotePdf",
+  async (id, { rejectWithValue }) => {
+    try {
+      const { data } = await apiClient.get(`${BASE}/${id}/pdf`, {
+        responseType: "blob",
+      });
+      return data;
+    } catch (err) {
+      return rejectWithValue(
+        err.response?.data?.message || err.message || "Failed to download PDF",
       );
     }
   },
@@ -267,10 +392,11 @@ const quotesSlice = createSlice({
       customers: [],
       items: [],
       currencies: ["INR"],
-      statuses: ["Draft", "Sent", "Accepted", "Declined", "Expired"],
+      statuses: ["draft", "sent", "accepted", "declined", "expired"],
       terms: [],
       loaded: false,
     },
+    numberPreferences: null,
     customerDetails: null,
     pagination: { currentPage: 1, perPage: 25, total: 0, lastPage: 1 },
     loading: false,
@@ -418,6 +544,28 @@ const quotesSlice = createSlice({
         s.submitting = false;
         s.error = a.payload;
       });
+      /* number preferences */
+builder
+  .addCase(fetchNumberPreferences.fulfilled, (s, a) => {
+    s.numberPreferences = a.payload;
+  })
+  .addCase(saveNumberPreferences.fulfilled, (s, a) => {
+    s.numberPreferences = a.payload;
+  });
+
+/* import */
+builder
+  .addCase(importQuotes.pending, (s) => {
+    s.submitting = true;
+    s.error = null;
+  })
+  .addCase(importQuotes.fulfilled, (s) => {
+    s.submitting = false;
+  })
+  .addCase(importQuotes.rejected, (s, a) => {
+    s.submitting = false;
+    s.error = a.payload;
+  });
   },
 });
 

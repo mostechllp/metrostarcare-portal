@@ -236,6 +236,43 @@ export const generateChildInvoice = createAsyncThunk(
   }
 );
 
+export const exportRecurringProfiles = createAsyncThunk(
+  "recurring/exportProfiles",
+  async ({ format = "csv", ...params }, { rejectWithValue }) => {
+    try {
+      // Map to the specific endpoints from your API screenshot
+      const endpoint =
+        format === "pdf"
+          ? `${BASE}/export/pdf`
+          : `${BASE}/export/excel`;
+
+      const query = { ...params, ...(format !== "pdf" ? { format } : {}) };
+
+      const { data } = await apiClient.get(endpoint, {
+        params: query,
+        responseType: "blob",
+      });
+      return data; // Blob
+    } catch (err) {
+      return rejectWithValue(err.response?.data?.message || err.message || "Export failed");
+    }
+  }
+);
+
+export const importRecurringProfiles = createAsyncThunk(
+  "recurring/importProfiles",
+  async (formData, { rejectWithValue }) => {
+    try {
+      const { data } = await apiClient.post(`${BASE}/import`, formData, {
+        headers: { "Content-Type": "multipart/form-data" },
+      });
+      return data.data ?? data;
+    } catch (err) {
+      return rejectWithValue(err.response?.data?.message || err.message || "Import failed");
+    }
+  }
+);
+
 /* ---------- slice ---------- */
 
 const initialState = {

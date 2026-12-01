@@ -842,20 +842,6 @@ const RecurringInvoiceForm = () => {
           </Card>
         </div>
 
-        {/* ---- Preferences note ---- */}
-        <div className="flex items-center gap-2 px-4 py-3 rounded-xl bg-green-50 dark:bg-green-900/20 border border-green-200/80 dark:border-green-800/60 text-xs text-gray-600 dark:text-gray-300">
-          <Settings
-            size={13}
-            className="text-green-600 dark:text-green-400 shrink-0"
-          />
-          <p>
-            Invoices are created as{" "}
-            <span className="font-medium text-gray-800 dark:text-gray-100">
-              drafts
-            </span>{" "}
-            per your recurring invoice preferences.
-          </p>
-        </div>
 
         {/* ---- Footer ---- */}
         <div className="sticky bottom-0 -mx-4 sm:-mx-6 lg:-mx-8 px-4 sm:px-6 lg:px-8 py-3 bg-gradient-to-t from-gray-50 dark:from-gray-900 via-gray-50/95 dark:via-gray-900/95 to-transparent">

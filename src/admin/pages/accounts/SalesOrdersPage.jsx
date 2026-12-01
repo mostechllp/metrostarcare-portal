@@ -35,6 +35,8 @@ import {
 import ConfirmModal from "../../components/common/ConfirmModal";
 import CustomizeColumnsModal from "../../../components/common/CustomizeColumnsModal";
 import { showToast } from "../../../components/common/Toast";
+import ExportModal from "../../../components/common/ExportModal";
+import ImportModal from "../../../components/common/ImportModal";
 
 /* ---------- constants ---------- */
 
@@ -45,6 +47,31 @@ const ALL_COLUMNS = [
   { id: "expectedShipmentDate", label: "Shipment" },
   { id: "total", label: "Amount" },
   { id: "status", label: "Status" },
+];
+
+const SALES_ORDER_IMPORT_COLUMNS = [
+  "Order Number",
+  "Reference Number",
+  "Order Date",
+  "Expected Shipment Date",
+  "Customer Name",
+  "Customer Email",
+  "Payment Terms",
+  "Delivery Method",
+  "Salesperson",
+  "Status",
+  "Currency",
+  "Item Name",
+  "Item Description",
+  "Quantity",
+  "Rate",
+  "Item Currency",
+  "Tax %",
+  "Discount",
+  "Discount Type",
+  "Adjustment",
+  "Customer Notes",
+  "Terms & Conditions",
 ];
 
 const SORT_OPTIONS = [
@@ -230,8 +257,10 @@ const SalesOrdersPage = () => {
 
   const [selectedId, setSelectedId] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
+  const [isExportModalOpen, setIsExportModalOpen] = useState(false);
+  const [isImportModalOpen, setIsImportModalOpen] = useState(false);
+  const [exporting, setExporting] = useState(false);
   const [importing, setImporting] = useState(false);
-  const fileInputRef = useRef(null);
 
   // Column customization
   const [isColumnModalOpen, setIsColumnModalOpen] = useState(false);
@@ -272,13 +301,56 @@ const SalesOrdersPage = () => {
     if (selectedId) dispatch(fetchSalesOrderById(selectedId));
   }, [dispatch, selectedId]);
 
+  const handleExport = async (format) => {
+    // format is "csv" | "xlsx" | "pdf"; map "excel" if your modal sends it
+    const apiFormat = format === "excel" ? "xlsx" : format;
+
+    setExporting(true);
+    try {
+      await dispatch(
+        exportSalesOrders({
+          format: apiFormat,
+          search,
+          status: statusFilter,
+          sort: sortBy,
+          // include visible column labels for PDF if your backend renders them
+          ...(apiFormat === "pdf" && {
+            columns: ALL_COLUMNS.filter((c) => visibleColumns[c.id]).map(
+              (c) => c.label,
+            ),
+          }),
+        }),
+      ).unwrap();
+      setIsExportModalOpen(false);
+      showToast("Export downloaded successfully", "success");
+    } catch (err) {
+      showToast(typeof err === "string" ? err : "Export failed", "error");
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  // ✅ Import — ImportModal passes a FormData object, so adapt the thunk
+  const handleImportSubmit = async (formData) => {
+    const message = await dispatch(importSalesOrders(formData)).unwrap();
+    showToast(message || "Sales orders imported", "success");
+  };
+
+  // ✅ Refresh list after import success
+  const handleImportSuccess = () => {
+    setPage(1);
+    loadOrders();
+  };
+
   const closeDrawer = () => {
     setSelectedId(null);
     dispatch(clearSelectedOrder());
   };
 
   const drawerOrder =
-    selectedId && selectedOrder && String(selectedOrder.id) === String(selectedId)
+    selectedId &&
+    selectedOrder &&
+    String(selectedOrder.id) === String(selectedId)
       ? selectedOrder
       : null;
 
@@ -307,7 +379,10 @@ const SalesOrdersPage = () => {
       showToast(`Marked as ${status}`, "success");
       loadOrders(); // refresh KPI counts
     } catch (err) {
-      showToast(typeof err === "string" ? err : "Status update failed", "error");
+      showToast(
+        typeof err === "string" ? err : "Status update failed",
+        "error",
+      );
     }
   };
 
@@ -328,21 +403,6 @@ const SalesOrdersPage = () => {
       ).unwrap();
     } catch (err) {
       showToast(typeof err === "string" ? err : "Download failed", "error");
-    }
-  };
-
-  const handleExport = async () => {
-    try {
-      await dispatch(
-        exportSalesOrders({
-          format: "xlsx",
-          search,
-          status: statusFilter,
-          sort: sortBy,
-        }),
-      ).unwrap();
-    } catch (err) {
-      showToast(typeof err === "string" ? err : "Export failed", "error");
     }
   };
 
@@ -389,10 +449,30 @@ const SalesOrdersPage = () => {
     <div className="w-full overflow-x-hidden px-2 md:px-4">
       {/* ---- Stats Cards ---- */}
       <div className="stats-grid grid grid-cols-2 md:grid-cols-4 gap-3 md:gap-4 mb-6">
-        <MiniStat label="Total Orders" value={stats.total} icon="fas fa-shopping-cart" color="green" />
-        <MiniStat label="Drafts" value={stats.draft} icon="fas fa-pen-to-square" color="amber" />
-        <MiniStat label="Confirmed" value={stats.confirmed} icon="fas fa-check-circle" color="blue" />
-        <MiniStat label="Invoiced" value={stats.invoiced} icon="fas fa-file-invoice" color="violet" />
+        <MiniStat
+          label="Total Orders"
+          value={stats.total}
+          icon="fas fa-shopping-cart"
+          color="green"
+        />
+        <MiniStat
+          label="Drafts"
+          value={stats.draft}
+          icon="fas fa-pen-to-square"
+          color="amber"
+        />
+        <MiniStat
+          label="Confirmed"
+          value={stats.confirmed}
+          icon="fas fa-check-circle"
+          color="blue"
+        />
+        <MiniStat
+          label="Invoiced"
+          value={stats.invoiced}
+          icon="fas fa-file-invoice"
+          color="violet"
+        />
       </div>
 
       {/* ---- Header ---- */}
@@ -409,28 +489,26 @@ const SalesOrdersPage = () => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept=".xlsx,.xls,.csv"
-            className="hidden"
-            onChange={handleImportFile}
-          />
           <button
             type="button"
-            onClick={() => fileInputRef.current?.click()}
-            disabled={importing}
-            className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 text-xs md:text-sm font-medium text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-full hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors disabled:opacity-60"
-          >
-            {importing ? <Loader2 size={14} className="animate-spin" /> : <Upload size={14} />}
-            Import
-          </button>
-          <button
-            type="button"
-            onClick={handleExport}
+            onClick={() => setIsImportModalOpen(true)}
             className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 text-xs md:text-sm font-medium text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-full hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors"
           >
-            <Download size={14} /> Export
+            <Upload size={14} /> Import
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setIsExportModalOpen(true)}
+            disabled={exporting}
+            className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 text-xs md:text-sm font-medium text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-full hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors disabled:opacity-60"
+          >
+            {exporting ? (
+              <Loader2 size={14} className="animate-spin" />
+            ) : (
+              <Download size={14} />
+            )}
+            Export
           </button>
 
           <button
@@ -445,13 +523,18 @@ const SalesOrdersPage = () => {
 
       {/* ---- Empty / Table ---- */}
       {showEmptyState ? (
-        <EmptyState onCreate={() => navigate("/admin/accounts/sales/orders/new")} />
+        <EmptyState
+          onCreate={() => navigate("/admin/accounts/sales/orders/new")}
+        />
       ) : (
         <Card className="overflow-hidden">
           {/* Toolbar */}
           <div className="flex flex-wrap items-center gap-3 px-4 sm:px-5 py-3 border-b border-gray-200 dark:border-gray-700">
             <div className="relative w-full sm:w-56">
-              <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
+              <Search
+                size={14}
+                className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"
+              />
               <input
                 type="text"
                 placeholder="Search orders…"
@@ -530,34 +613,55 @@ const SalesOrdersPage = () => {
                       </th>
                     )}
                     {visibleColumns.customerName && (
-                      <th className="px-3 md:px-4 py-2 md:py-3 text-left text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400">Customer</th>
+                      <th className="px-3 md:px-4 py-2 md:py-3 text-left text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400">
+                        Customer
+                      </th>
                     )}
                     {visibleColumns.orderDate && (
-                      <th className="px-3 md:px-4 py-2 md:py-3 text-left text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400">Order date</th>
+                      <th className="px-3 md:px-4 py-2 md:py-3 text-left text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400">
+                        Order date
+                      </th>
                     )}
                     {visibleColumns.expectedShipmentDate && (
-                      <th className="px-3 md:px-4 py-2 md:py-3 text-left text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400">Shipment</th>
+                      <th className="px-3 md:px-4 py-2 md:py-3 text-left text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400">
+                        Shipment
+                      </th>
                     )}
                     {visibleColumns.total && (
-                      <th className="px-3 md:px-4 py-2 md:py-3 text-right text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400">Amount</th>
+                      <th className="px-3 md:px-4 py-2 md:py-3 text-right text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400">
+                        Amount
+                      </th>
                     )}
                     {visibleColumns.status && (
-                      <th className="px-3 md:px-4 py-2 md:py-3 text-left text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400">Status</th>
+                      <th className="px-3 md:px-4 py-2 md:py-3 text-left text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400">
+                        Status
+                      </th>
                     )}
-                    <th className="px-3 md:px-4 py-2 md:py-3 text-right text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400">Action</th>
+                    <th className="px-3 md:px-4 py-2 md:py-3 text-right text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400">
+                      Action
+                    </th>
                   </tr>
                 </thead>
 
                 <tbody>
                   {loading && orders.length === 0 ? (
                     <tr>
-                      <td colSpan={7} className="px-4 py-12 text-center text-gray-500">
-                        <Loader2 size={20} className="animate-spin text-green-500 inline-block" />
+                      <td
+                        colSpan={7}
+                        className="px-4 py-12 text-center text-gray-500"
+                      >
+                        <Loader2
+                          size={20}
+                          className="animate-spin text-green-500 inline-block"
+                        />
                       </td>
                     </tr>
                   ) : orders.length === 0 ? (
                     <tr>
-                      <td colSpan={7} className="px-4 py-8 text-center text-gray-500 dark:text-gray-400">
+                      <td
+                        colSpan={7}
+                        className="px-4 py-8 text-center text-gray-500 dark:text-gray-400"
+                      >
                         No orders match your filters or search.
                       </td>
                     </tr>
@@ -597,7 +701,9 @@ const SalesOrdersPage = () => {
                         {visibleColumns.expectedShipmentDate && (
                           <td className="px-3 md:px-4 py-2 md:py-3 text-xs md:text-sm text-gray-600 dark:text-gray-400 whitespace-nowrap">
                             {order.expectedShipmentDate || (
-                              <span className="text-gray-300 dark:text-gray-600">—</span>
+                              <span className="text-gray-300 dark:text-gray-600">
+                                —
+                              </span>
                             )}
                           </td>
                         )}
@@ -616,14 +722,28 @@ const SalesOrdersPage = () => {
                           onClick={(e) => e.stopPropagation()}
                         >
                           <div className="flex items-center justify-end gap-1">
-                            <IconAction icon={Eye} label="View" tone="primary" onClick={() => setSelectedId(order.id)} />
+                            <IconAction
+                              icon={Eye}
+                              label="View"
+                              tone="primary"
+                              onClick={() => setSelectedId(order.id)}
+                            />
                             <IconAction
                               icon={Edit2}
                               label="Edit"
                               tone="warning"
-                              onClick={() => navigate(`/admin/accounts/sales/orders/edit/${order.id}`)}
+                              onClick={() =>
+                                navigate(
+                                  `/admin/accounts/sales/orders/edit/${order.id}`,
+                                )
+                              }
                             />
-                            <IconAction icon={Trash2} label="Delete" tone="danger" onClick={() => setDeleteTarget(order)} />
+                            <IconAction
+                              icon={Trash2}
+                              label="Delete"
+                              tone="danger"
+                              onClick={() => setDeleteTarget(order)}
+                            />
                           </div>
                         </td>
                       </tr>
@@ -720,12 +840,20 @@ const SalesOrdersPage = () => {
                 <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => navigate(`/admin/accounts/sales/orders/edit/${drawerOrder.id}`)}
+                    onClick={() =>
+                      navigate(
+                        `/admin/accounts/sales/orders/edit/${drawerOrder.id}`,
+                      )
+                    }
                     className="inline-flex items-center gap-1.5 px-4 py-1.5 text-xs md:text-sm font-semibold text-white bg-green-500 hover:bg-green-600 rounded-full shadow-md hover:shadow-lg transition-all"
                   >
                     <Edit2 size={13} /> Edit
                   </button>
-                  <GhostAction icon={Printer} label="PDF / Print" onClick={() => handlePdf(drawerOrder)} />
+                  <GhostAction
+                    icon={Printer}
+                    label="PDF / Print"
+                    onClick={() => handlePdf(drawerOrder)}
+                  />
                   {drawerOrder.status === "draft" && (
                     <GhostAction
                       icon={CheckCircle2}
@@ -748,13 +876,17 @@ const SalesOrdersPage = () => {
                 {drawerOrder.status === "draft" && (
                   <Card className="p-4 bg-green-50 dark:bg-green-900/20 !border-green-200/80 dark:!border-green-800/60">
                     <div className="flex items-start gap-2">
-                      <CheckCircle2 size={14} className="text-green-600 dark:text-green-400 mt-0.5 shrink-0" />
+                      <CheckCircle2
+                        size={14}
+                        className="text-green-600 dark:text-green-400 mt-0.5 shrink-0"
+                      />
                       <div className="min-w-0">
                         <p className="text-xs md:text-[12.5px] font-semibold text-gray-800 dark:text-gray-100">
                           What's next?
                         </p>
                         <p className="text-xs text-gray-600 dark:text-gray-300 mt-0.5">
-                          Mark this sales order as confirmed once your customer approves it.
+                          Mark this sales order as confirmed once your customer
+                          approves it.
                         </p>
                         <button
                           type="button"
@@ -776,13 +908,34 @@ const SalesOrdersPage = () => {
                     {drawerOrder.customerName}
                   </p>
                   <div className="grid grid-cols-2 gap-4">
-                    <DetailItem label="Email" value={drawerOrder.customerEmail} />
-                    <DetailItem label="Shipment date" value={drawerOrder.expectedShipmentDate} />
-                    <DetailItem label="Order date" value={drawerOrder.orderDate} />
-                    <DetailItem label="Payment terms" value={drawerOrder.paymentTerms} />
-                    <DetailItem label="Delivery method" value={drawerOrder.deliveryMethod} />
-                    <DetailItem label="Salesperson" value={drawerOrder.salesperson} />
-                    <DetailItem label="Reference #" value={drawerOrder.reference} />
+                    <DetailItem
+                      label="Email"
+                      value={drawerOrder.customerEmail}
+                    />
+                    <DetailItem
+                      label="Shipment date"
+                      value={drawerOrder.expectedShipmentDate}
+                    />
+                    <DetailItem
+                      label="Order date"
+                      value={drawerOrder.orderDate}
+                    />
+                    <DetailItem
+                      label="Payment terms"
+                      value={drawerOrder.paymentTerms}
+                    />
+                    <DetailItem
+                      label="Delivery method"
+                      value={drawerOrder.deliveryMethod}
+                    />
+                    <DetailItem
+                      label="Salesperson"
+                      value={drawerOrder.salesperson}
+                    />
+                    <DetailItem
+                      label="Reference #"
+                      value={drawerOrder.reference}
+                    />
                   </div>
                 </Card>
 
@@ -795,24 +948,45 @@ const SalesOrdersPage = () => {
                     <table className="w-full border-collapse text-xs md:text-[12.5px]">
                       <thead>
                         <tr className="bg-gray-50 dark:bg-gray-700/50 border-y border-gray-200 dark:border-gray-700">
-                          <th className="text-left text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400 px-3 md:px-4 py-2 w-8">#</th>
-                          <th className="text-left text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400 px-3 md:px-4 py-2">Item</th>
-                          <th className="text-right text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400 px-3 md:px-4 py-2">Qty</th>
-                          <th className="text-right text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400 px-3 md:px-4 py-2">Rate</th>
-                          <th className="text-right text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400 px-3 md:px-4 py-2">Amount</th>
+                          <th className="text-left text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400 px-3 md:px-4 py-2 w-8">
+                            #
+                          </th>
+                          <th className="text-left text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400 px-3 md:px-4 py-2">
+                            Item
+                          </th>
+                          <th className="text-right text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400 px-3 md:px-4 py-2">
+                            Qty
+                          </th>
+                          <th className="text-right text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400 px-3 md:px-4 py-2">
+                            Rate
+                          </th>
+                          <th className="text-right text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400 px-3 md:px-4 py-2">
+                            Amount
+                          </th>
                         </tr>
                       </thead>
                       <tbody>
                         {drawerOrder.items?.map((item, idx) => (
-                          <tr key={item.id ?? idx} className="border-b border-gray-200 dark:border-gray-700">
-                            <td className="px-3 md:px-4 py-2.5 text-gray-400 tabular-nums">{idx + 1}</td>
+                          <tr
+                            key={item.id ?? idx}
+                            className="border-b border-gray-200 dark:border-gray-700"
+                          >
+                            <td className="px-3 md:px-4 py-2.5 text-gray-400 tabular-nums">
+                              {idx + 1}
+                            </td>
                             <td className="px-3 md:px-4 py-2.5">
-                              <p className="font-medium text-gray-800 dark:text-gray-100">{item.name}</p>
+                              <p className="font-medium text-gray-800 dark:text-gray-100">
+                                {item.name}
+                              </p>
                               {item.description && (
-                                <p className="text-[11.5px] text-gray-500 mt-0.5">{item.description}</p>
+                                <p className="text-[11.5px] text-gray-500 mt-0.5">
+                                  {item.description}
+                                </p>
                               )}
                             </td>
-                            <td className="px-3 md:px-4 py-2.5 text-right text-gray-600 dark:text-gray-300 tabular-nums">{item.qty}</td>
+                            <td className="px-3 md:px-4 py-2.5 text-right text-gray-600 dark:text-gray-300 tabular-nums">
+                              {item.qty}
+                            </td>
                             <td className="px-3 md:px-4 py-2.5 text-right text-gray-600 dark:text-gray-300 tabular-nums">
                               {item.currency} {num(item.rate).toFixed(2)}
                             </td>
@@ -824,19 +998,32 @@ const SalesOrdersPage = () => {
                       </tbody>
                       <tfoot className="bg-gray-50 dark:bg-gray-700/50 border-t border-gray-200 dark:border-gray-700">
                         <tr>
-                          <td colSpan={4} className="px-3 md:px-4 py-1.5 text-right text-[11.5px] text-gray-500">Subtotal</td>
+                          <td
+                            colSpan={4}
+                            className="px-3 md:px-4 py-1.5 text-right text-[11.5px] text-gray-500"
+                          >
+                            Subtotal
+                          </td>
                           <td className="px-3 md:px-4 py-1.5 text-right text-xs md:text-[12.5px] text-gray-700 dark:text-gray-300 tabular-nums">
                             {num(drawerOrder.subtotal).toFixed(2)}
                           </td>
                         </tr>
                         <tr>
-                          <td colSpan={4} className="px-3 md:px-4 py-1.5 text-right text-[11.5px] text-gray-500">Tax</td>
+                          <td
+                            colSpan={4}
+                            className="px-3 md:px-4 py-1.5 text-right text-[11.5px] text-gray-500"
+                          >
+                            Tax
+                          </td>
                           <td className="px-3 md:px-4 py-1.5 text-right text-xs md:text-[12.5px] text-gray-700 dark:text-gray-300 tabular-nums">
                             {num(drawerOrder.taxTotal).toFixed(2)}
                           </td>
                         </tr>
                         <tr>
-                          <td colSpan={4} className="px-3 md:px-4 py-2.5 text-right text-xs md:text-[12px] font-semibold text-gray-800 dark:text-gray-100">
+                          <td
+                            colSpan={4}
+                            className="px-3 md:px-4 py-2.5 text-right text-xs md:text-[12px] font-semibold text-gray-800 dark:text-gray-100"
+                          >
                             Total ({drawerOrder.currency})
                           </td>
                           <td className="px-3 md:px-4 py-2.5 text-right text-sm font-semibold text-gray-800 dark:text-gray-100 tabular-nums">
@@ -854,7 +1041,9 @@ const SalesOrdersPage = () => {
                     <SectionLabel>Notes</SectionLabel>
                     <p className="text-xs md:text-[12.5px] text-gray-600 dark:text-gray-300 leading-relaxed whitespace-pre-wrap">
                       {drawerOrder.notes || (
-                        <span className="text-gray-400 dark:text-gray-600">No notes provided.</span>
+                        <span className="text-gray-400 dark:text-gray-600">
+                          No notes provided.
+                        </span>
                       )}
                     </p>
                   </Card>
@@ -862,7 +1051,9 @@ const SalesOrdersPage = () => {
                     <SectionLabel>Terms &amp; conditions</SectionLabel>
                     <p className="text-xs md:text-[12.5px] text-gray-600 dark:text-gray-300 leading-relaxed whitespace-pre-wrap">
                       {drawerOrder.terms || (
-                        <span className="text-gray-400 dark:text-gray-600">No terms and conditions.</span>
+                        <span className="text-gray-400 dark:text-gray-600">
+                          No terms and conditions.
+                        </span>
                       )}
                     </p>
                   </Card>
@@ -880,10 +1071,18 @@ const SalesOrdersPage = () => {
                             onClick={() => handleAttachmentDownload(att)}
                             className="w-full flex items-center gap-2 px-3 py-2 text-xs text-left text-gray-700 dark:text-gray-200 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700/50 transition-colors"
                           >
-                            <Paperclip size={13} className="text-gray-400 shrink-0" />
+                            <Paperclip
+                              size={13}
+                              className="text-gray-400 shrink-0"
+                            />
                             <span className="truncate flex-1">{att.name}</span>
-                            <span className="text-gray-400 shrink-0">{formatSize(att.size)}</span>
-                            <Download size={13} className="text-gray-400 shrink-0" />
+                            <span className="text-gray-400 shrink-0">
+                              {formatSize(att.size)}
+                            </span>
+                            <Download
+                              size={13}
+                              className="text-gray-400 shrink-0"
+                            />
                           </button>
                         </li>
                       ))}
@@ -904,6 +1103,28 @@ const SalesOrdersPage = () => {
         message={`Are you sure you want to delete order "${deleteTarget?.orderNumber}"? This action cannot be undone.`}
         confirmText="Delete"
         variant="danger"
+      />
+      {/* ✅ IMPORT MODAL */}
+      <ImportModal
+        isOpen={isImportModalOpen}
+        onClose={() => setIsImportModalOpen(false)}
+        onImport={handleImportSubmit}
+        title="Import Sales Orders"
+        subtitle="Upload a spreadsheet to bulk-import sales orders."
+        expectedColumns={SALES_ORDER_IMPORT_COLUMNS}
+        onSuccess={handleImportSuccess}
+      />
+
+      {/* ✅ EXPORT MODAL */}
+      <ExportModal
+        isOpen={isExportModalOpen}
+        onClose={() => setIsExportModalOpen(false)}
+        onExport={handleExport}
+        title="Export Sales Orders"
+        subtitle="Download your sales order list"
+        totalRecords={total}
+        formats={["csv", "xlsx", "pdf"]}
+        defaultFormat="xlsx"
       />
     </div>
   );

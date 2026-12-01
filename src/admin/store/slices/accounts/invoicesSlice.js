@@ -292,6 +292,52 @@ export const saveNumberSettings = createAsyncThunk(
   }
 );
 
+export const exportInvoices = createAsyncThunk(
+  "invoices/exportInvoices",
+  async ({ format = "csv", ...params }, { rejectWithValue }) => {
+    try {
+      const endpoint = format === "pdf" ? `${BASE}/export/pdf` : `${BASE}/export/excel`;
+      const query = { ...params, ...(format !== "pdf" ? { format } : {}) };
+      
+      const { data } = await apiClient.get(endpoint, {
+        params: query,
+        responseType: "blob",
+      });
+      return data; // Blob
+    } catch (err) {
+      return rejectWithValue(err.response?.data?.message || err.message || "Export failed");
+    }
+  }
+);
+
+export const importInvoices = createAsyncThunk(
+  "invoices/importInvoices",
+  async (formData, { rejectWithValue }) => {
+    try {
+      const { data } = await apiClient.post(`${BASE}/import`, formData, {
+        headers: { "Content-Type": "multipart/form-data" },
+      });
+      return data.data ?? data;
+    } catch (err) {
+      return rejectWithValue(err.response?.data?.message || err.message || "Import failed");
+    }
+  }
+);
+
+export const downloadInvoicePdf = createAsyncThunk(
+  "invoices/downloadInvoicePdf",
+  async (id, { rejectWithValue }) => {
+    try {
+      const { data } = await apiClient.get(`${BASE}/${id}/pdf`, {
+        responseType: "blob",
+      });
+      return data;
+    } catch (err) {
+      return rejectWithValue(err.response?.data?.message || err.message || "Failed to download PDF");
+    }
+  }
+);
+
 /* ---------- slice ---------- */
 
 const initialState = {
