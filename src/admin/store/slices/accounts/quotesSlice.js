@@ -45,6 +45,9 @@ const fromBackendQuote = (q) => {
     })),
     createdAt: q.created_at ?? null,
     updatedAt: q.updated_at ?? null,
+    salesOrderId:
+      q.sales_order_id ?? q.salesOrderId ?? q.converted_sales_order_id ?? null,
+    convertedAt: q.converted_at ?? q.convertedAt ?? null,
   };
 };
 
@@ -381,6 +384,97 @@ export const downloadQuotePdf = createAsyncThunk(
   },
 );
 
+/* ---------- email preview / send email / convert ---------- */
+
+export const fetchQuoteEmailPreview = createAsyncThunk(
+  "quotes/fetchQuoteEmailPreview",
+  async (id, { rejectWithValue }) => {
+    try {
+      const { data } = await apiClient.get(`${BASE}/${id}/email-preview`);
+      return data?.data ?? data ?? {};
+    } catch (err) {
+      return rejectWithValue(apiError(err, "Failed to load email preview"));
+    }
+  },
+);
+
+export const sendQuoteEmail = createAsyncThunk(
+  "quotes/sendQuoteEmail",
+  async (
+    { id, to, cc, subject, message, attach_pdf = true },
+    { rejectWithValue },
+  ) => {
+    try {
+      const ccList = Array.isArray(cc)
+        ? cc.map((s) => String(s).trim()).filter(Boolean)
+        : typeof cc === "string"
+          ? cc
+              .split(",")
+              .map((s) => s.trim())
+              .filter(Boolean)
+          : [];
+
+      const payload = { attach_pdf: Boolean(attach_pdf) };
+      if (to && String(to).trim()) payload.to = String(to).trim();
+      if (ccList.length > 0) payload.cc = ccList;
+      if (subject && String(subject).trim())
+        payload.subject = String(subject).trim();
+      if (message && String(message).trim())
+        payload.message = String(message).trim();
+
+      const { data } = await apiClient.post(`${BASE}/${id}/send-email`, payload);
+      const rawQuote =
+        data?.data?.quote ??
+        (data?.data?.id ? data.data : null) ??
+        (data?.quote?.id ? data.quote : null) ??
+        (data?.id ? data : null);
+
+      return {
+        id,
+        quote: rawQuote ? fromBackendQuote(rawQuote) : null,
+        message: data?.message || "Quote sent via email",
+      };
+    } catch (err) {
+      return rejectWithValue(apiError(err, "Failed to send quote email"));
+    }
+  },
+);
+
+export const convertQuoteToSalesOrder = createAsyncThunk(
+  "quotes/convertQuoteToSalesOrder",
+  async (id, { rejectWithValue }) => {
+    try {
+      const { data } = await apiClient.post(
+        `${BASE}/${id}/convert-to-sales-order`,
+      );
+      const raw = data?.data ?? data ?? {};
+      const rawQuote = raw.quote?.id
+        ? raw.quote
+        : raw.id && (raw.quote_number || raw.quoteNumber)
+          ? raw
+          : null;
+      const salesOrder =
+        raw.sales_order ??
+        raw.salesOrder ??
+        (raw.id && !(raw.quote_number || raw.quoteNumber) ? raw : null);
+      const salesOrderId =
+        salesOrder?.id ?? raw.sales_order_id ?? raw.salesOrderId ?? null;
+
+      return {
+        id,
+        quote: rawQuote ? fromBackendQuote(rawQuote) : null,
+        salesOrder,
+        salesOrderId,
+        message: data?.message || "Quote converted to Sales Order",
+      };
+    } catch (err) {
+      return rejectWithValue(
+        apiError(err, "Failed to convert quote to sales order"),
+      );
+    }
+  },
+);
+
 /* ---------- slice ---------- */
 
 const quotesSlice = createSlice({
@@ -398,9 +492,14 @@ const quotesSlice = createSlice({
     },
     numberPreferences: null,
     customerDetails: null,
+    emailPreview: null,
+    emailPreviewLoading: false,
+    emailPreviewError: null,
     pagination: { currentPage: 1, perPage: 25, total: 0, lastPage: 1 },
     loading: false,
     submitting: false,
+    sendingEmail: false,
+    converting: false,
     optionsLoading: false,
     error: null,
   },
@@ -413,6 +512,11 @@ const quotesSlice = createSlice({
     },
     clearCustomerDetails: (s) => {
       s.customerDetails = null;
+    },
+    clearEmailPreview: (s) => {
+      s.emailPreview = null;
+      s.emailPreviewError = null;
+      s.emailPreviewLoading = false;
     },
   },
   extraReducers: (builder) => {
@@ -566,9 +670,82 @@ builder
     s.submitting = false;
     s.error = a.payload;
   });
+
+/* email preview */
+builder
+  .addCase(fetchQuoteEmailPreview.pending, (s) => {
+    s.emailPreviewLoading = true;
+    s.emailPreviewError = null;
+  })
+  .addCase(fetchQuoteEmailPreview.fulfilled, (s, a) => {
+    s.emailPreviewLoading = false;
+    s.emailPreview = a.payload;
+  })
+  .addCase(fetchQuoteEmailPreview.rejected, (s, a) => {
+    s.emailPreviewLoading = false;
+    s.emailPreviewError = a.payload;
+  });
+
+/* send email */
+builder
+  .addCase(sendQuoteEmail.pending, (s) => {
+    s.sendingEmail = true;
+    s.error = null;
+  })
+  .addCase(sendQuoteEmail.fulfilled, (s, a) => {
+    s.sendingEmail = false;
+    const { id, quote } = a.payload;
+    if (quote) {
+      const idx = s.quotes.findIndex((q) => q.id === quote.id);
+      if (idx !== -1) s.quotes[idx] = quote;
+      if (s.selectedQuote?.id === quote.id) s.selectedQuote = quote;
+    } else {
+      const markSentIfDraft = (target) => {
+        if (!target || String(target.status).toLowerCase() !== "draft") return;
+        target.status = target.status === "Draft" ? "Sent" : "sent";
+      };
+      const idx = s.quotes.findIndex((q) => q.id === id);
+      if (idx !== -1) markSentIfDraft(s.quotes[idx]);
+      if (s.selectedQuote?.id === id) markSentIfDraft(s.selectedQuote);
+    }
+  })
+  .addCase(sendQuoteEmail.rejected, (s, a) => {
+    s.sendingEmail = false;
+    s.error = a.payload;
+  });
+
+/* convert to sales order */
+builder
+  .addCase(convertQuoteToSalesOrder.pending, (s) => {
+    s.converting = true;
+    s.error = null;
+  })
+  .addCase(convertQuoteToSalesOrder.fulfilled, (s, a) => {
+    s.converting = false;
+    const { id, quote, salesOrderId } = a.payload;
+    if (quote) {
+      const idx = s.quotes.findIndex((q) => q.id === quote.id);
+      if (idx !== -1) s.quotes[idx] = quote;
+      if (s.selectedQuote?.id === quote.id) s.selectedQuote = quote;
+    } else if (salesOrderId) {
+      const idx = s.quotes.findIndex((q) => q.id === id);
+      if (idx !== -1) s.quotes[idx].salesOrderId = salesOrderId;
+      if (s.selectedQuote?.id === id) {
+        s.selectedQuote.salesOrderId = salesOrderId;
+      }
+    }
+  })
+  .addCase(convertQuoteToSalesOrder.rejected, (s, a) => {
+    s.converting = false;
+    s.error = a.payload;
+  });
   },
 });
 
-export const { clearError, clearSelectedQuote, clearCustomerDetails } =
-  quotesSlice.actions;
+export const {
+  clearError,
+  clearSelectedQuote,
+  clearCustomerDetails,
+  clearEmailPreview,
+} = quotesSlice.actions;
 export default quotesSlice.reducer;
