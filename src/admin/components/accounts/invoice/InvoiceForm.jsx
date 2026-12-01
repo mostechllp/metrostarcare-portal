@@ -1,10 +1,14 @@
 // src/admin/pages/accounts/InvoiceForm.jsx
-import React, { useState } from "react";
+import React, { useState, useEffect, useMemo, useRef } from "react";
 import { useNavigate, useParams, Link } from "react-router-dom";
 import { useDispatch, useSelector } from "react-redux";
 import {
-  addInvoice,
+  createInvoice,
   updateInvoice,
+  fetchInvoiceById,
+  fetchInvoiceFormOptions,
+  clearSelectedInvoice,
+  saveNumberSettings,
 } from "../../../store/slices/accounts/invoicesSlice";
 import {
   X,
@@ -12,30 +16,17 @@ import {
   Plus,
   Trash2,
   Settings,
-  Search,
   Upload,
   RefreshCw,
+  File,
+  FileText,
 } from "lucide-react";
 import { inputCls } from "../ui";
 import SearchableSelect from "../../../../components/common/SearchableSelect";
-import TransactionNumberSettingsModal from "../common/TransactionNumberSettingsModal"; // Adjust path if needed
+import TransactionNumberSettingsModal from "../common/TransactionNumberSettingsModal";
 import DateInput from "../../common/DateInput";
 
-/* ---------- constants ---------- */
-
-const CURRENCIES = [
-  { value: "INR", label: "INR" },
-  { value: "USD", label: "USD" },
-  { value: "EUR", label: "EUR" },
-  { value: "GBP", label: "GBP" },
-  { value: "AED", label: "AED" },
-  { value: "SAR", label: "SAR" },
-  { value: "JPY", label: "JPY" },
-  { value: "RUB", label: "RUB" },
-  { value: "CNY", label: "CNY" },
-];
-
-// Helper to get the correct tax label based on currency
+/* ---------- helpers ---------- */
 const getTaxLabel = (currency) => {
   switch (currency) {
     case "INR":
@@ -43,17 +34,30 @@ const getTaxLabel = (currency) => {
     case "AED":
     case "SAR":
       return "VAT %";
-    case "USD":
-    case "EUR":
-    case "GBP":
-      return "Tax %";
     default:
       return "Tax %";
   }
 };
 
-/* ---------- primitives ---------- */
+const todayISO = () => new Date().toISOString().split("T")[0];
+const plusDaysISO = (days) =>
+  new Date(Date.now() + days * 86400000).toISOString().split("T")[0];
+const numberInputCls =
+  "w-full px-2 py-1.5 !text-[12.5px] !text-right bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-md text-gray-800 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-green-500/30 focus:border-green-400 transition tabular-nums " +
+  "[appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none";
 
+const emptyItem = (defaultCurrency = "INR") => ({
+  id: `item-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+  itemId: null,
+  name: "",
+  description: "",
+  qty: 1,
+  rate: 0,
+  currency: defaultCurrency,
+  tax: 0,
+});
+
+/* ---------- primitives ---------- */
 const Field = ({ label, required, children, className = "" }) => (
   <div className={`flex flex-col gap-1.5 ${className}`}>
     <label className="flex items-center gap-1 text-xs font-medium text-gray-600 dark:text-gray-300">
@@ -87,128 +91,250 @@ const Card = ({ title, description, action, children, className = "" }) => (
   </section>
 );
 
-const SummaryRow = ({ label, value }) => (
+const SummaryRow = ({ label, value, valueClass = "" }) => (
   <div className="flex items-center justify-between">
     <span className="text-gray-600 dark:text-gray-300">{label}</span>
-    <span className="font-medium text-gray-800 dark:text-gray-100 tabular-nums">
+    <span
+      className={`font-medium text-gray-800 dark:text-gray-100 tabular-nums ${valueClass}`}
+    >
       {value}
     </span>
   </div>
 );
 
-/* ---------- page ---------- */
-
+/* ---------- main form ---------- */
 const InvoiceForm = () => {
   const navigate = useNavigate();
   const dispatch = useDispatch();
   const { id } = useParams();
+  const isEdit = Boolean(id);
+  const fileInputRef = useRef(null);
+  const initializedRef = useRef(false);
 
-  const existingInvoice = useSelector((state) =>
-    state.invoices.invoices.find((inv) => inv.id === id),
-  );
-  const customers = useSelector((state) => state.customers.customers) || [];
+  const formOptions = useSelector((s) => s.invoices.formOptions);
+  const selectedInvoice = useSelector((s) => s.invoices.selectedInvoice);
+  const { submitting, loading } = useSelector((s) => s.invoices);
 
   const [isNumberSettingsOpen, setIsNumberSettingsOpen] = useState(false);
+  const [newFiles, setNewFiles] = useState([]);
+
+  const currencies = useMemo(() => {
+    const raw = formOptions.currencies;
+    if (!Array.isArray(raw) || raw.length === 0)
+      return [{ value: "INR", label: "INR" }];
+    return raw.map((c) => (typeof c === "string" ? { value: c, label: c } : c));
+  }, [formOptions.currencies]);
+
+  const defaultCurrency = currencies[0]?.value || "INR";
 
   const [formData, setFormData] = useState({
-    invoiceNumber:
-      existingInvoice?.invoiceNumber ||
-      `INV-${Math.floor(100000 + Math.random() * 900000)}`,
-    orderNumber: existingInvoice?.orderNumber || "",
-    customerName: existingInvoice?.customerName || "",
-    invoiceDate:
-      existingInvoice?.invoiceDate || new Date().toISOString().split("T")[0],
-    dueDate:
-      existingInvoice?.dueDate ||
-      new Date(Date.now() + 30 * 86400000).toISOString().split("T")[0],
-    paymentTerms: existingInvoice?.paymentTerms || "Due on Receipt",
-    salesperson: existingInvoice?.salesperson || "",
-    subject: existingInvoice?.subject || "",
-    status: existingInvoice?.status || "Draft",
-    currency: "INR",
-    notes: existingInvoice?.notes || "Thanks for your business.",
-    terms: existingInvoice?.terms || "",
-    discount: existingInvoice?.discount || 0,
-    discountType: existingInvoice?.discountType || "percentage",
-    adjustment: existingInvoice?.adjustment || 0,
-    items: existingInvoice?.items || [
-      {
-        id: `item-${Date.now()}`,
-        name: "",
-        description: "",
-        qty: 1,
-        rate: 0,
-        tax: 0,
-        currency: "INR",
-      },
-    ],
+    invoiceNumber: formOptions.nextInvoiceNumber || "",
+    orderNumber: "",
+    customerId: null,
+    customerName: "",
+    invoiceDate: todayISO(),
+    dueDate: plusDaysISO(30),
+    paymentTerms: formOptions.paymentTerms?.[0]?.value || "Due on Receipt",
+    salesperson: "",
+    subject: "",
+    status: "Draft",
+    currency: defaultCurrency,
+    notes: "",
+    terms: "",
+    discount: 0,
+    discountType: "percentage",
+    adjustment: 0,
+    items: [emptyItem(defaultCurrency)],
   });
 
   const setField = (key, value) =>
     setFormData((prev) => ({ ...prev, [key]: value }));
 
-  /* ---- calculations ---- */
-  const subtotal = formData.items.reduce((a, i) => a + i.qty * i.rate, 0);
+  // Fetch options + invoice on mount
+  useEffect(() => {
+    if (!formOptions.loaded) dispatch(fetchInvoiceFormOptions());
+    if (isEdit) dispatch(fetchInvoiceById(id));
+    else dispatch(clearSelectedInvoice());
+  }, [dispatch, id, isEdit, formOptions.loaded]);
+
+  // Prefill from API on edit
+  useEffect(() => {
+    if (!isEdit) {
+      initializedRef.current = false;
+      return;
+    }
+    if (!selectedInvoice) return;
+    if (String(selectedInvoice.id) !== String(id)) return;
+    if (initializedRef.current) return;
+
+    setFormData({
+      invoiceNumber: selectedInvoice.invoiceNumber || "",
+      orderNumber: selectedInvoice.orderNumber || "",
+      customerId: selectedInvoice.customerId ?? null,
+      customerName: selectedInvoice.customerName || "",
+      invoiceDate: selectedInvoice.invoiceDate || todayISO(),
+      dueDate: selectedInvoice.dueDate || plusDaysISO(30),
+      paymentTerms: selectedInvoice.paymentTerms || "Due on Receipt",
+      salesperson: selectedInvoice.salesperson || "",
+      subject: selectedInvoice.subject || "",
+      status: selectedInvoice.status || "Draft",
+      currency: selectedInvoice.currency || defaultCurrency,
+      notes: selectedInvoice.notes || "",
+      terms: selectedInvoice.terms || "",
+      discount: selectedInvoice.discount || 0,
+      discountType: selectedInvoice.discountType || "percentage",
+      adjustment: selectedInvoice.adjustment || 0,
+      items:
+        selectedInvoice.items?.length > 0
+          ? selectedInvoice.items.map((it, idx) => ({
+              id: it.id || `item-${idx}-${Date.now()}`,
+              itemId: it.itemId ?? null,
+              name: it.name || "",
+              description: it.description || "",
+              qty: Number(it.qty) || 1,
+              rate: Number(it.rate) || 0,
+              currency:
+                it.currency || selectedInvoice.currency || defaultCurrency,
+              tax: Number(it.tax) || 0,
+            }))
+          : [emptyItem(defaultCurrency)],
+    });
+    initializedRef.current = true;
+  }, [isEdit, selectedInvoice, id, defaultCurrency]);
+
+  // Prefill next invoice number on create
+  useEffect(() => {
+    if (!isEdit && formOptions.nextInvoiceNumber && !formData.invoiceNumber) {
+      setField("invoiceNumber", formOptions.nextInvoiceNumber);
+    }
+  }, [isEdit, formOptions.nextInvoiceNumber]);
+
+  const subtotal = formData.items.reduce(
+    (a, i) => a + (Number(i.qty) || 0) * (Number(i.rate) || 0),
+    0,
+  );
   const taxTotal = formData.items.reduce(
-    (a, i) => a + i.qty * i.rate * (i.tax / 100),
+    (a, i) =>
+      a +
+      (Number(i.qty) || 0) *
+        (Number(i.rate) || 0) *
+        ((Number(i.tax) || 0) / 100),
     0,
   );
   const discountAmount =
     formData.discountType === "percentage"
-      ? subtotal * (formData.discount / 100)
+      ? subtotal * ((Number(formData.discount) || 0) / 100)
       : Number(formData.discount) || 0;
   const finalTotal =
-    subtotal + taxTotal - discountAmount + Number(formData.adjustment || 0);
+    subtotal + taxTotal - discountAmount + (Number(formData.adjustment) || 0);
+
+  const primaryCurrency =
+    formData.items[0]?.currency || formData.currency || defaultCurrency;
+  const taxLabel = getTaxLabel(primaryCurrency);
 
   const handleItemChange = (index, field, value) => {
     const next = [...formData.items];
-    next[index][field] = value;
+    next[index] = { ...next[index], [field]: value };
     setField("items", next);
+  };
+
+  const handleItemSelect = (index, val) => {
+    const match = (formOptions.items || []).find(
+      (it) => String(it.value) === String(val),
+    );
+    setFormData((prev) => {
+      const items = [...prev.items];
+      items[index] = match
+        ? {
+            ...items[index],
+            itemId: match.value,
+            name: match.label,
+            rate: Number(match.rate) || 0, // ← auto-fills rate
+            description: match.description || items[index].description || "",
+            currency: match.currency || prev.currency,
+            tax: Number(match.tax) || 0,
+          }
+        : { ...items[index], itemId: null, name: "" };
+      return { ...prev, items };
+    });
   };
 
   const addItem = () =>
     setField("items", [
       ...formData.items,
-      {
-        id: `item-${Date.now()}`,
-        name: "",
-        description: "",
-        qty: 1,
-        rate: 0,
-        tax: 0,
-        currency: "INR",
-      },
+      emptyItem(formData.currency || defaultCurrency),
     ]);
-
   const removeItem = (index) =>
     setField(
       "items",
       formData.items.filter((_, i) => i !== index),
     );
 
-  const handleSubmit = (e) => {
+  const handleCustomerChange = (val) => {
+    const found = (formOptions.customers || []).find(
+      (c) => String(c.value) === String(val),
+    );
+    setFormData((prev) => ({
+      ...prev,
+      customerId: found?.value ?? null,
+      customerName: found?.label ?? "",
+      currency: found?.baseCurrency || prev.currency,
+      paymentTerms: found?.paymentTerms || prev.paymentTerms,
+    }));
+  };
+
+  const handleFileUpload = (e) => {
+    const files = Array.from(e.target.files);
+    if (formData.newFiles?.length + files.length > 10) {
+      alert("You can only upload up to 10 files.");
+      return;
+    }
+    setNewFiles((prev) => [...prev, ...files]);
+  };
+
+  const handleSaveNumberSettings = async (settings) => {
+    await dispatch(saveNumberSettings(settings));
+    if (settings.autoGenerate) {
+      setField(
+        "invoiceNumber",
+        `${settings.prefix || ""}${settings.nextNumber || ""}`,
+      );
+    }
+  };
+
+  const handleSubmit = async (e, saveStatus) => {
     e?.preventDefault();
-    const finalData = {
+    if (submitting) return;
+
+    const payload = {
       ...formData,
+      status: saveStatus,
       subtotal,
       taxTotal,
       total: finalTotal,
-      balanceDue: finalTotal - (existingInvoice?.amountPaid || 0),
+      balanceDue: finalTotal,
+      newFiles,
     };
-    if (id) dispatch(updateInvoice({ id, ...finalData }));
-    else dispatch(addInvoice(finalData));
-    navigate("/admin/accounts/sales/invoices");
+
+    const result = isEdit
+      ? await dispatch(updateInvoice({ id, ...payload }))
+      : await dispatch(createInvoice(payload));
+
+    if (result.meta.requestStatus === "fulfilled") {
+      navigate("/admin/accounts/sales/invoices");
+    }
   };
 
-  const title = id ? "Edit invoice" : "New invoice";
-
-  // Use the currency of the first item to determine the tax label for the summary (assuming all items use same tax logic)
-  const primaryCurrency = formData.items[0]?.currency || "INR";
-  const taxLabel = getTaxLabel(primaryCurrency);
+  if (isEdit && loading && !initializedRef.current) {
+    return (
+      <div className="w-full px-4 py-16 text-center text-gray-500">
+        Loading invoice…
+      </div>
+    );
+  }
 
   return (
     <div className="w-full overflow-x-hidden pb-24">
-      {/* ---- Header ---- */}
       <div className="flex flex-wrap justify-between items-start mb-4 md:mb-6 gap-3">
         <div className="min-w-0">
           <nav className="flex items-center gap-1.5 text-[11px] text-gray-500 mb-1.5 flex-wrap">
@@ -227,14 +353,14 @@ const InvoiceForm = () => {
             </Link>
             <ChevronRight size={11} className="text-gray-400" />
             <span className="text-gray-700 dark:text-gray-300 font-medium truncate">
-              {id ? existingInvoice?.invoiceNumber || "Edit" : "New"}
+              {isEdit ? formData.invoiceNumber || "Edit" : "New"}
             </span>
           </nav>
           <h2 className="text-lg md:text-2xl font-bold gradient-heading bg-clip-text text-transparent">
-            {title}
+            {isEdit ? "Edit invoice" : "New invoice"}
           </h2>
           <p className="text-xs md:text-[13px] text-gray-500 mt-0.5">
-            {id
+            {isEdit
               ? "Update line items, dates, and terms"
               : "Create an invoice to bill your customer"}
           </p>
@@ -249,8 +375,10 @@ const InvoiceForm = () => {
         </button>
       </div>
 
-      <form onSubmit={handleSubmit} className="space-y-4">
-        {/* ---- Customer & meta ---- */}
+      <form
+        onSubmit={(e) => handleSubmit(e, formData.status)}
+        className="space-y-4"
+      >
         <Card
           title="Customer & details"
           description="Who the invoice is for and its reference numbers"
@@ -261,14 +389,9 @@ const InvoiceForm = () => {
                 <div className="flex gap-2">
                   <div className="flex-1">
                     <SearchableSelect
-                      value={formData.customerName}
-                      onChange={(val) => {
-                        setField("customerName", val);
-                      }}
-                      options={customers.map((c) => ({
-                        value: c.displayName,
-                        label: c.displayName,
-                      }))}
+                      value={formData.customerId}
+                      onChange={handleCustomerChange}
+                      options={formOptions.customers}
                       placeholder="Select or add a customer…"
                     />
                   </div>
@@ -283,7 +406,6 @@ const InvoiceForm = () => {
                   </button>
                 </div>
               </Field>
-
               <Field label="Order #">
                 <input
                   type="text"
@@ -293,7 +415,6 @@ const InvoiceForm = () => {
                   onChange={(e) => setField("orderNumber", e.target.value)}
                 />
               </Field>
-
               <Field label="Subject">
                 <textarea
                   rows={2}
@@ -324,7 +445,6 @@ const InvoiceForm = () => {
                   </button>
                 </div>
               </Field>
-
               <div className="grid grid-cols-2 gap-3">
                 <Field label="Invoice date" required>
                   <DateInput
@@ -349,11 +469,7 @@ const InvoiceForm = () => {
               <SearchableSelect
                 value={formData.paymentTerms}
                 onChange={(val) => setField("paymentTerms", val)}
-                options={[
-                  { value: "Due on Receipt", label: "Due on receipt" },
-                  { value: "Net 30", label: "Net 30" },
-                  { value: "Net 60", label: "Net 60" },
-                ]}
+                options={formOptions.paymentTerms}
                 clearable={false}
               />
             </Field>
@@ -374,17 +490,13 @@ const InvoiceForm = () => {
               <SearchableSelect
                 value={formData.salesperson}
                 onChange={(val) => setField("salesperson", val)}
-                options={[
-                  { value: "", label: "Select or add salesperson" },
-                  { value: "Fidha", label: "Fidha" },
-                ]}
+                options={formOptions.salespersons}
                 placeholder="Select or add salesperson"
               />
             </Field>
           </div>
         </Card>
 
-        {/* ---- Line items ---- */}
         <Card
           title="Line items"
           description="Add the products or services you're billing"
@@ -406,11 +518,9 @@ const InvoiceForm = () => {
                   <th className="text-right text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400 py-2.5 px-3 w-24">
                     Rate
                   </th>
-                  {/* 🌟 NEW CURRENCY COLUMN 🌟 */}
                   <th className="text-left text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400 py-2.5 px-3 w-24">
                     Currency
                   </th>
-                  {/* 🌟 DYNAMIC TAX HEADER 🌟 */}
                   <th className="text-right text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400 py-2.5 px-3 w-24">
                     {taxLabel}
                   </th>
@@ -420,7 +530,6 @@ const InvoiceForm = () => {
                   <th className="w-10 py-2.5" />
                 </tr>
               </thead>
-
               <tbody>
                 {formData.items.map((item, index) => (
                   <tr
@@ -430,16 +539,12 @@ const InvoiceForm = () => {
                     <td className="text-center py-3 text-gray-400 tabular-nums">
                       {index + 1}
                     </td>
-
                     <td className="py-3 px-3">
-                      <input
-                        type="text"
-                        placeholder="Item name"
-                        className="w-full px-2 py-1.5 text-xs md:text-[12.5px] bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-md text-gray-800 dark:text-gray-100 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-green-500/30 focus:border-green-400 transition font-medium"
-                        value={item.name}
-                        onChange={(e) =>
-                          handleItemChange(index, "name", e.target.value)
-                        }
+                      <SearchableSelect
+                        value={item.itemId ?? ""}
+                        onChange={(val) => handleItemSelect(index, val)}
+                        options={formOptions.items}
+                        placeholder="Select item…"
                       />
                       <input
                         type="text"
@@ -451,24 +556,22 @@ const InvoiceForm = () => {
                         }
                       />
                     </td>
-
                     <td className="py-3 px-3">
                       <input
                         type="number"
                         min="0"
-                        className="w-full px-2 py-1.5 text-xs md:text-[12.5px] text-right bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-md text-gray-800 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-green-500/30 focus:border-green-400 transition tabular-nums"
+                        className={numberInputCls}
                         value={item.qty}
                         onChange={(e) =>
                           handleItemChange(index, "qty", Number(e.target.value))
                         }
                       />
                     </td>
-
                     <td className="py-3 px-3">
                       <input
                         type="number"
                         min="0"
-                        className="w-full px-2 py-1.5 text-xs md:text-[12.5px] text-right bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-md text-gray-800 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-green-500/30 focus:border-green-400 transition tabular-nums"
+                        className={numberInputCls}
                         value={item.rate}
                         onChange={(e) =>
                           handleItemChange(
@@ -479,41 +582,38 @@ const InvoiceForm = () => {
                         }
                       />
                     </td>
-
-                    {/* 🌟 CURRENCY SELECT 🌟 */}
                     <td className="py-3 px-3">
                       <SearchableSelect
                         value={item.currency}
                         onChange={(val) =>
                           handleItemChange(index, "currency", val)
                         }
-                        options={CURRENCIES}
+                        options={currencies}
                         clearable={false}
                       />
                     </td>
-
-                    {/* TAX INPUT */}
                     <td className="py-3 px-3">
                       <input
                         type="number"
                         min="0"
-                        className="w-full px-2 py-1.5 text-xs md:text-[12.5px] text-right bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-md text-gray-800 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-green-500/30 focus:border-green-400 transition tabular-nums"
+                        className={numberInputCls}
                         value={item.tax}
                         onChange={(e) =>
                           handleItemChange(index, "tax", Number(e.target.value))
                         }
                       />
                     </td>
-
                     <td className="text-right py-3 px-3 font-medium text-gray-800 dark:text-gray-100 tabular-nums">
-                      {(item.qty * item.rate).toFixed(2)}
+                      {(
+                        (Number(item.qty) || 0) * (Number(item.rate) || 0)
+                      ).toFixed(2)}
                     </td>
-
                     <td className="py-3 text-center">
                       <button
                         type="button"
                         onClick={() => removeItem(index)}
-                        className="p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-lg transition-colors opacity-0 group-hover:opacity-100"
+                        disabled={formData.items.length === 1}
+                        className="p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-lg transition-colors opacity-0 group-hover:opacity-100 disabled:opacity-0"
                         title="Remove line"
                         aria-label="Remove line"
                       >
@@ -525,7 +625,6 @@ const InvoiceForm = () => {
               </tbody>
             </table>
           </div>
-
           <div className="pt-3 pb-5">
             <button
               type="button"
@@ -537,7 +636,6 @@ const InvoiceForm = () => {
           </div>
         </Card>
 
-        {/* ---- Notes & totals ---- */}
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           <Card title="Notes & terms">
             <div className="space-y-4">
@@ -565,7 +663,6 @@ const InvoiceForm = () => {
           <Card title="Summary" className="h-fit">
             <div className="space-y-3 text-xs md:text-[12.5px]">
               <SummaryRow label="Subtotal" value={subtotal.toFixed(2)} />
-
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5">
                   <span className="text-gray-600 dark:text-gray-300">
@@ -585,7 +682,7 @@ const InvoiceForm = () => {
                       onChange={(val) => setField("discountType", val)}
                       options={[
                         { value: "percentage", label: "%" },
-                        { value: "amount", label: "Amount" },
+                        { value: "amount", label: primaryCurrency },
                       ]}
                       clearable={false}
                     />
@@ -595,13 +692,10 @@ const InvoiceForm = () => {
                   -{discountAmount.toFixed(2)}
                 </span>
               </div>
-
-              {/* 🌟 DYNAMIC TAX LABEL IN SUMMARY 🌟 */}
               <SummaryRow
                 label={taxLabel.replace(" %", "")}
                 value={taxTotal.toFixed(2)}
               />
-
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5">
                   <span className="text-gray-600 dark:text-gray-300">
@@ -617,10 +711,9 @@ const InvoiceForm = () => {
                   />
                 </div>
                 <span className="font-medium text-gray-700 dark:text-gray-300 tabular-nums">
-                  {Number(formData.adjustment || 0).toFixed(2)}
+                  {(Number(formData.adjustment) || 0).toFixed(2)}
                 </span>
               </div>
-
               <div className="border-t border-gray-200 dark:border-gray-700 pt-3 mt-1 flex items-baseline justify-between">
                 <span className="text-xs font-semibold text-gray-800 dark:text-gray-100">
                   Total ({primaryCurrency})
@@ -633,17 +726,62 @@ const InvoiceForm = () => {
           </Card>
         </div>
 
-        {/* ---- Attachments ---- */}
         <Card title="Attachments" description="Up to 10 files, 10 MB each">
+          <input
+            type="file"
+            multiple
+            ref={fileInputRef}
+            onChange={handleFileUpload}
+            className="hidden"
+          />
           <button
             type="button"
+            onClick={() => fileInputRef.current?.click()}
             className="inline-flex items-center gap-1.5 px-4 py-2 text-xs md:text-sm font-medium text-gray-700 dark:text-gray-200 border border-dashed border-gray-300 dark:border-gray-600 rounded-full hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors"
           >
             <Upload size={13} /> Upload file
           </button>
+          {newFiles.length > 0 && (
+            <ul className="mt-3 space-y-2">
+              {newFiles.map((file, i) => (
+                <li
+                  key={i}
+                  className="flex items-center gap-2 text-xs text-gray-600 dark:text-gray-400"
+                >
+                  <FileText size={14} /> {file.name}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setNewFiles(newFiles.filter((_, idx) => idx !== i))
+                    }
+                    className="text-red-500 hover:text-red-700"
+                  >
+                    <X size={14} />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          {selectedInvoice?.attachments?.length > 0 && (
+            <ul className="mt-3 space-y-2">
+              {selectedInvoice.attachments.map((att) => (
+                <li
+                  key={att.id}
+                  className="flex items-center gap-2 text-xs text-gray-600 dark:text-gray-400"
+                >
+                  <FileText size={14} /> {att.name}
+                  <button
+                    type="button"
+                    className="text-red-500 hover:text-red-700"
+                  >
+                    <X size={14} />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
         </Card>
 
-        {/* ---- Footer ---- */}
         <div className="sticky bottom-0 -mx-4 sm:-mx-6 lg:-mx-8 px-4 sm:px-6 lg:px-8 py-3 bg-gradient-to-t from-gray-50 dark:from-gray-900 via-gray-50/95 dark:via-gray-900/95 to-transparent">
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pt-2">
             <div className="flex flex-wrap items-center gap-3 text-[11.5px] text-gray-500">
@@ -657,18 +795,10 @@ const InvoiceForm = () => {
               <span>
                 Qty{" "}
                 <span className="font-medium text-gray-700 dark:text-gray-300 tabular-nums">
-                  {formData.items.reduce((a, i) => a + i.qty, 0)}
+                  {formData.items.reduce((a, i) => a + Number(i.qty), 0)}
                 </span>
               </span>
-              <span className="text-gray-300 dark:text-gray-700">·</span>
-              <button
-                type="button"
-                className="inline-flex items-center gap-1 hover:text-gray-800 dark:hover:text-gray-200 transition-colors"
-              >
-                <RefreshCw size={11} /> Make recurring
-              </button>
             </div>
-
             <div className="flex flex-wrap items-center justify-end gap-2">
               <button
                 type="button"
@@ -679,36 +809,42 @@ const InvoiceForm = () => {
               </button>
               <button
                 type="button"
-                onClick={handleSubmit}
-                className="px-4 py-1.5 text-xs md:text-sm font-medium text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-full hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors"
+                onClick={(e) => handleSubmit(e, "Sent")}
+                disabled={submitting}
+                className="px-4 py-1.5 text-xs md:text-sm font-medium text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-full hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors disabled:opacity-50"
               >
-                Save &amp; send
+                Save & send
               </button>
               <button
-                type="submit"
-                className="px-4 py-1.5 text-xs md:text-sm font-semibold text-white bg-green-500 hover:bg-green-600 rounded-full shadow-md hover:shadow-lg transition-all"
+                type="button"
+                onClick={(e) => handleSubmit(e, "Draft")}
+                disabled={submitting}
+                className="px-4 py-1.5 text-xs md:text-sm font-semibold text-white bg-green-500 hover:bg-green-600 rounded-full shadow-md hover:shadow-lg transition-all disabled:opacity-60"
               >
-                {id ? "Save changes" : "Save as draft"}
+                {submitting
+                  ? "Saving…"
+                  : isEdit
+                    ? "Save changes"
+                    : "Save as draft"}
               </button>
             </div>
           </div>
         </div>
       </form>
 
-      {/* Reusable Number Settings Modal */}
       <TransactionNumberSettingsModal
         isOpen={isNumberSettingsOpen}
         onClose={() => setIsNumberSettingsOpen(false)}
         title="Configure Invoice Number Preferences"
-        initialData={{
-          autoGenerate: true,
-          prefix: "INV-",
-          nextNumber: "000002",
-          restartFiscalYear: false,
-        }}
-        onSave={(data) => {
-          console.log("Invoice Number Settings Saved:", data);
-        }}
+        initialData={
+          formOptions.numberSettings || {
+            autoGenerate: true,
+            prefix: "INV-",
+            nextNumber: "000002",
+            restartFiscalYear: false,
+          }
+        }
+        onSave={handleSaveNumberSettings}
       />
     </div>
   );

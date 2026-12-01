@@ -148,7 +148,9 @@ const Card = ({ title, description, children, className = "" }) => (
             {title}
           </h2>
         )}
-        {description && <p className="text-xs text-gray-500 mt-0.5">{description}</p>}
+        {description && (
+          <p className="text-xs text-gray-500 mt-0.5">{description}</p>
+        )}
       </div>
     )}
     <div className="px-5 sm:px-6 py-5">{children}</div>
@@ -216,7 +218,7 @@ const toFormState = (v) => {
 
 /* ---------- page ---------- */
 
-const VendorForm = () => {
+const VendorForm = ({ embedded = false, onSaved, onCancel }) => {
   const navigate = useNavigate();
   const dispatch = useDispatch();
   const location = useLocation();
@@ -230,7 +232,8 @@ const VendorForm = () => {
   const error = vendorsSlice.error;
 
   // Use form options if available, else fallback to defaults
-  const countryOptions = vendorsSlice.formOptions?.countries || DEFAULT_COUNTRIES;
+  const countryOptions =
+    vendorsSlice.formOptions?.countries || DEFAULT_COUNTRIES;
 
   const [formData, setFormData] = useState(() => toFormState(null));
   const [hydrated, setHydrated] = useState(false);
@@ -238,7 +241,7 @@ const VendorForm = () => {
   // Derive country config (dial code, tax label) dynamically
   const countryConfig = useMemo(
     () => getCountryConfig(resolveCountryCode(formData.country)),
-    [formData.country]
+    [formData.country],
   );
 
   useEffect(() => {
@@ -256,7 +259,12 @@ const VendorForm = () => {
   }, [dispatch, id, isEdit, selectedVendor?.id]);
 
   useEffect(() => {
-    if (isEdit && selectedVendor && String(selectedVendor.id) === String(id) && !hydrated) {
+    if (
+      isEdit &&
+      selectedVendor &&
+      String(selectedVendor.id) === String(id) &&
+      !hydrated
+    ) {
       setFormData(toFormState(selectedVendor));
       setHydrated(true);
     }
@@ -271,19 +279,19 @@ const VendorForm = () => {
 
   // Auto-sync display name
   // 2. Update the auto-sync useEffect to not override the initial load
-// Find this block inside VendorForm.jsx and replace it:
+  // Find this block inside VendorForm.jsx and replace it:
 
   // Auto-sync display name
   useEffect(() => {
-    // Only auto-generate if the user actually types in the name fields, 
+    // Only auto-generate if the user actually types in the name fields,
     // to avoid overriding the initial API display name on load.
     const combinedName =
       `${formData.salutation ? formData.salutation + " " : ""}${formData.firstName} ${formData.lastName}`.trim();
-    
+
     setFormData((prev) => {
       // If the form is empty, don't overwrite display name with empty string
       if (!combinedName) return prev;
-      
+
       if (prev.displayName !== combinedName) {
         return { ...prev, displayName: combinedName };
       }
@@ -294,19 +302,25 @@ const VendorForm = () => {
   const setField = (key, value) =>
     setFormData((prev) => ({ ...prev, [key]: value }));
 
-     const handleSubmit = async (e) => {
+  const handleSubmit = async (e) => {
     e?.preventDefault();
     if (submitting) return;
 
     if (!formData.displayName.trim()) {
-      showToast("Display name is required (please fill first or last name)", "error");
+      showToast(
+        "Display name is required (please fill first or last name)",
+        "error",
+      );
       return;
     }
 
     const formatPhone = (phone) => {
       if (!phone) return phone;
       const cleanPhone = phone.trim();
-      if (cleanPhone.startsWith("+") || cleanPhone.startsWith(countryConfig.dialCode)) {
+      if (
+        cleanPhone.startsWith("+") ||
+        cleanPhone.startsWith(countryConfig.dialCode)
+      ) {
         return cleanPhone;
       }
       return `${countryConfig.dialCode}${cleanPhone}`;
@@ -328,29 +342,28 @@ const VendorForm = () => {
         showToast("Vendor created", "success");
       }
 
-      // PRODUCTION FIX: Read query params from window.location as a fallback
-      const searchString = window.location.search || location.search;
-      const searchParams = new URLSearchParams(searchString);
-      const returnTo = searchParams.get("returnTo");
-      const returnField = searchParams.get("returnField");
-
-      if (returnTo && returnField) {
-        // If returnTo is relative, ensure it starts with a slash
-        const safeReturnTo = returnTo.startsWith("/") ? returnTo : `/${returnTo}`;
-        navigate(`${safeReturnTo}?newVendorId=${result.id}`);
-      } else {
-        navigate("/admin/accounts/purchases/vendors");
+      if (onSaved) {
+        // modal mode: hand the vendor back
+        onSaved(result);
+        return;
       }
-
+      navigate("/admin/accounts/purchases/vendors"); // page mode
     } catch (err) {
       showToast(typeof err === "string" ? err : "Save failed", "error");
     }
   };
 
+  const handleClose = () =>
+    onCancel ? onCancel() : navigate("/admin/accounts/purchases/vendors");
+
   const title = isEdit ? "Edit vendor" : "New vendor";
 
   return (
-    <div className="w-full overflow-x-hidden pb-24 px-2 md:px-4">
+    <div
+      className={
+        embedded ? "w-full" : "w-full overflow-x-hidden pb-24 px-2 md:px-4"
+      }
+    >
       {/* Header */}
       <div className="flex flex-wrap justify-between items-start mb-4 md:mb-6 gap-3">
         <div className="min-w-0">
@@ -369,7 +382,7 @@ const VendorForm = () => {
 
         <button
           type="button"
-          onClick={() => navigate("/admin/accounts/purchases/vendors")}
+          onClick={handleClose}
           className="p-2 text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-full transition-colors shrink-0"
           aria-label="Close"
         >
@@ -381,7 +394,11 @@ const VendorForm = () => {
       {error && (
         <div className="mb-4 flex items-start gap-2 px-4 py-2.5 rounded-xl bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 text-xs md:text-sm text-red-700 dark:text-red-300">
           <AlertCircle size={16} className="shrink-0 mt-0.5" />
-          <span>{typeof error === "string" ? error : error?.message || "Something went wrong"}</span>
+          <span>
+            {typeof error === "string"
+              ? error
+              : error?.message || "Something went wrong"}
+          </span>
         </div>
       )}
 
@@ -462,7 +479,7 @@ const VendorForm = () => {
                   clearable={false}
                 />
               </Field>
-              
+
               <Field label="Work phone">
                 <PhoneInput
                   prefix={countryConfig.dialCode}
@@ -479,7 +496,7 @@ const VendorForm = () => {
                   placeholder="Mobile"
                 />
               </Field>
-              
+
               <Field label="Vendor language" className="lg:col-span-3">
                 <select
                   className={inputCls}
@@ -487,14 +504,19 @@ const VendorForm = () => {
                   onChange={(e) => setField("language", e.target.value)}
                 >
                   {LANGUAGES.map((l) => (
-                    <option key={l.value} value={l.value}>{l.label}</option>
+                    <option key={l.value} value={l.value}>
+                      {l.label}
+                    </option>
                   ))}
                 </select>
               </Field>
             </div>
           </Card>
 
-          <Card title="Other details" description="Financial defaults for purchase transactions">
+          <Card
+            title="Other details"
+            description="Financial defaults for purchase transactions"
+          >
             <div className="grid grid-cols-1 md:grid-cols-3 gap-x-5 gap-y-4">
               <Field label={countryConfig.taxLabel}>
                 <input
@@ -511,7 +533,9 @@ const VendorForm = () => {
                   onChange={(e) => setField("currency", e.target.value)}
                 >
                   {CURRENCIES.map((c) => (
-                    <option key={c.value} value={c.value}>{c.label}</option>
+                    <option key={c.value} value={c.value}>
+                      {c.label}
+                    </option>
                   ))}
                 </select>
               </Field>
@@ -547,7 +571,9 @@ const VendorForm = () => {
                   onChange={(e) => setField("paymentTerms", e.target.value)}
                 >
                   {PAYMENT_TERMS.map((p) => (
-                    <option key={p.value} value={p.value}>{p.label}</option>
+                    <option key={p.value} value={p.value}>
+                      {p.label}
+                    </option>
                   ))}
                 </select>
               </Field>
@@ -565,11 +591,17 @@ const VendorForm = () => {
           </Card>
 
           {/* Footer */}
-          <div className="sticky bottom-0 -mx-4 sm:-mx-6 lg:-mx-8 px-4 sm:px-6 lg:px-8 py-3 bg-gradient-to-t from-gray-50 dark:from-gray-900 via-gray-50/95 dark:via-gray-900/95 to-transparent">
+          <div
+            className={
+              embedded
+                ? "pt-2"
+                : "sticky bottom-0 -mx-4 sm:-mx-6 lg:-mx-8 px-4 sm:px-6 lg:px-8 py-3 bg-gradient-to-t from-gray-50 dark:from-gray-900 via-gray-50/95 dark:via-gray-900/95 to-transparent"
+            }
+          >
             <div className="flex items-center justify-end gap-2 pt-2 flex-wrap">
               <button
                 type="button"
-                onClick={() => navigate("/admin/accounts/purchases/vendors")}
+                onClick={handleClose}
                 className="px-4 py-1.5 text-xs md:text-sm font-medium text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-full hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors"
               >
                 Cancel
