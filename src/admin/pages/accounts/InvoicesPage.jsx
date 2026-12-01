@@ -7,6 +7,10 @@ import {
   updateInvoiceStatus,
   deleteInvoice,
   downloadInvoicePdf,
+  sendInvoiceEmail,
+  recordInvoicePayment,
+  fetchInvoicePayments,
+  clearInvoicePayments,
   importInvoices,
   exportInvoices,
 } from "../../store/slices/accounts/invoicesSlice";
@@ -33,6 +37,8 @@ import {
   Loader2,
 } from "lucide-react";
 import ConfirmModal from "../../components/common/ConfirmModal";
+import SendInvoiceModal from "../../components/accounts/invoice/SendInvoiceModal";
+import RecordPaymentModal from "../../components/accounts/invoice/RecordPaymentModal";
 import CustomizeColumnsModal from "../../../components/common/CustomizeColumnsModal";
 import { showToast } from "../../../components/common/Toast";
 import ExportModal from "../../../components/common/ExportModal";
@@ -89,6 +95,8 @@ const StatusPill = ({ status }) => {
   const styles = {
     Draft: "bg-gray-100 text-gray-600 dark:bg-gray-700 dark:text-gray-300",
     Sent: "bg-blue-100 text-blue-600 dark:bg-blue-900/30 dark:text-blue-400",
+    "Partially Paid":
+      "bg-purple-100 text-purple-600 dark:bg-purple-900/30 dark:text-purple-400",
     Paid: "bg-green-100 text-green-600 dark:bg-green-900/30 dark:text-green-400",
     Overdue:
       "bg-amber-100 text-amber-600 dark:bg-amber-900/30 dark:text-amber-400",
@@ -126,10 +134,12 @@ const IconAction = ({ icon: Icon, label, onClick, tone = "default" }) => {
   );
 };
 
-const GhostAction = ({ icon: Icon, label, onClick }) => (
+const GhostAction = ({ icon: Icon, label, onClick, disabled = false }) => (
   <button
+    type="button"
     onClick={onClick}
-    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs md:text-sm font-medium text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-full hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors"
+    disabled={disabled}
+    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs md:text-sm font-medium text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-full hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
   >
     <Icon size={13} /> {label}
   </button>
@@ -319,7 +329,8 @@ const InvoicesPage = () => {
   const navigate = useNavigate();
   const dispatch = useDispatch();
 
-  const { invoices, loading } = useSelector((s) => s.invoices);
+  const { invoices, loading, submitting, invoicePayments, paymentsLoading } =
+    useSelector((s) => s.invoices);
 
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedInvoice, setSelectedInvoice] = useState(null);
@@ -334,8 +345,11 @@ const InvoicesPage = () => {
 
   const [isExportModalOpen, setIsExportModalOpen] = useState(false);
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
+  const [isSendModalOpen, setIsSendModalOpen] = useState(false);
+  const [isPaymentModalOpen, setIsPaymentModalOpen] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [pdfDownloading, setPdfDownloading] = useState(false);
+  const [pdfPreviewing, setPdfPreviewing] = useState(false);
 
   // Fetch on mount / filter change
   useEffect(() => {
@@ -346,6 +360,15 @@ const InvoicesPage = () => {
 
     dispatch(fetchInvoices(params));
   }, [dispatch, searchQuery, statusFilter, sortBy]);
+
+  // Fetch recorded payments whenever an invoice is selected
+  useEffect(() => {
+    if (selectedInvoice?.id) {
+      dispatch(fetchInvoicePayments(selectedInvoice.id));
+    } else {
+      dispatch(clearInvoicePayments());
+    }
+  }, [dispatch, selectedInvoice?.id]);
 
   const handleDeleteConfirm = async () => {
     if (deleteTarget) {
@@ -408,7 +431,7 @@ const InvoicesPage = () => {
   const handleDownloadPdf = async (invoice) => {
     if (!invoice?.id || pdfDownloading) return;
     setPdfDownloading(true);
-    const res = await dispatch(downloadInvoicePdf(invoice.id));
+    const res = await dispatch(downloadInvoicePdf({ id: invoice.id, preview: false }));
     setPdfDownloading(false);
 
     if (downloadInvoicePdf.fulfilled.match(res)) {
@@ -424,6 +447,58 @@ const InvoicesPage = () => {
       showToast("Invoice PDF downloaded", "success");
     } else {
       showToast(res.payload || "Failed to download PDF", "error");
+    }
+  };
+
+  const handlePreviewPdf = async (invoice) => {
+    if (!invoice?.id || pdfPreviewing) return;
+    setPdfPreviewing(true);
+    const res = await dispatch(downloadInvoicePdf({ id: invoice.id, preview: true }));
+    setPdfPreviewing(false);
+
+    if (downloadInvoicePdf.fulfilled.match(res)) {
+      const blob = new Blob([res.payload], { type: "application/pdf" });
+      const url = window.URL.createObjectURL(blob);
+      window.open(url, "_blank", "noopener,noreferrer");
+      setTimeout(() => window.URL.revokeObjectURL(url), 60000);
+    } else {
+      showToast(res.payload || "Failed to preview PDF", "error");
+    }
+  };
+
+  const handleSendEmailSubmit = async (payload) => {
+    const res = await dispatch(sendInvoiceEmail(payload));
+    if (sendInvoiceEmail.fulfilled.match(res)) {
+      if (res.payload?.invoice) {
+        setSelectedInvoice(res.payload.invoice);
+      } else if (selectedInvoice?.status === "Draft") {
+        setSelectedInvoice({ ...selectedInvoice, status: "Sent" });
+      }
+      setIsSendModalOpen(false);
+      showToast(res.payload?.message || "Invoice sent via email", "success");
+    } else {
+      showToast(res.payload || "Failed to send invoice email", "error");
+    }
+  };
+
+  const handleRecordPaymentSubmit = async (payload) => {
+    const res = await dispatch(recordInvoicePayment(payload));
+    if (recordInvoicePayment.fulfilled.match(res)) {
+      if (res.payload?.invoice) {
+        setSelectedInvoice(res.payload.invoice);
+      }
+      setIsPaymentModalOpen(false);
+      showToast(res.payload?.message || "Payment recorded successfully", "success");
+      if (selectedInvoice?.id) {
+        dispatch(fetchInvoicePayments(selectedInvoice.id));
+      }
+      const listParams = {};
+      if (searchQuery) listParams.search = searchQuery;
+      if (statusFilter !== "all") listParams.status = statusFilter;
+      if (sortBy) listParams.sort_by = sortBy;
+      dispatch(fetchInvoices(listParams));
+    } else {
+      showToast(res.payload || "Failed to record payment", "error");
     }
   };
 
@@ -553,6 +628,7 @@ const InvoicesPage = () => {
               <option value="all">Status: Any</option>
               <option value="Draft">Draft</option>
               <option value="Sent">Sent</option>
+              <option value="Partially Paid">Partially Paid</option>
               <option value="Paid">Paid</option>
               <option value="Unpaid">Unpaid</option>
               <option value="Overdue">Overdue</option>
@@ -763,14 +839,32 @@ const InvoicesPage = () => {
                 >
                   <Edit2 size={13} /> Edit
                 </button>
-                <GhostAction icon={Mail} label="Send" />
+                <GhostAction
+                  icon={Mail}
+                  label="Send"
+                  onClick={() => setIsSendModalOpen(true)}
+                />
+                <GhostAction
+                  icon={pdfPreviewing ? Loader2 : Eye}
+                  label={pdfPreviewing ? "Opening…" : "Preview PDF"}
+                  onClick={() => handlePreviewPdf(selectedInvoice)}
+                  disabled={pdfPreviewing}
+                />
                 <GhostAction
                   icon={pdfDownloading ? Loader2 : Printer}
                   label={pdfDownloading ? "Preparing…" : "PDF / Print"}
                   onClick={() => handleDownloadPdf(selectedInvoice)}
                   disabled={pdfDownloading}
                 />
-                <GhostAction icon={CreditCard} label="Record payment" />
+                <GhostAction
+                  icon={CreditCard}
+                  label="Record payment"
+                  onClick={() => setIsPaymentModalOpen(true)}
+                  disabled={
+                    selectedInvoice.status === "Paid" &&
+                    Number(selectedInvoice.balanceDue) <= 0
+                  }
+                />
               </div>
 
               {selectedInvoice.status === "Draft" && (
@@ -790,7 +884,7 @@ const InvoicesPage = () => {
                       </p>
                       <div className="flex flex-wrap items-center gap-2 mt-3">
                         <button
-                          onClick={() => handleStatusChange("Sent")}
+                          onClick={() => setIsSendModalOpen(true)}
                           className="inline-flex items-center gap-1.5 px-3 py-1 text-[11.5px] font-semibold text-white bg-green-500 hover:bg-green-600 rounded-full transition-colors"
                         >
                           <Send size={12} /> Send invoice
@@ -808,6 +902,74 @@ const InvoicesPage = () => {
               )}
 
               <InvoicePreview invoice={selectedInvoice} />
+
+              <Card className="p-4 mx-auto max-w-2xl">
+                <div className="flex items-center justify-between mb-3">
+                  <h3 className="text-xs md:text-sm font-semibold text-gray-800 dark:text-gray-100 flex items-center gap-1.5">
+                    <Receipt size={14} className="text-green-500" />
+                    Payments Recorded
+                  </h3>
+                  {Number(selectedInvoice.amountPaid) > 0 && (
+                    <span className="text-xs text-gray-500 dark:text-gray-400 tabular-nums">
+                      Total paid:{" "}
+                      <strong className="text-gray-800 dark:text-gray-100">
+                        {selectedInvoice.currency}{" "}
+                        {Number(selectedInvoice.amountPaid).toFixed(2)}
+                      </strong>
+                    </span>
+                  )}
+                </div>
+
+                {paymentsLoading ? (
+                  <div className="flex items-center gap-2 py-4 text-xs text-gray-500">
+                    <Loader2 size={14} className="animate-spin" /> Loading payments...
+                  </div>
+                ) : invoicePayments.length === 0 ? (
+                  <p className="text-xs text-gray-500 dark:text-gray-400 py-2">
+                    No payments recorded for this invoice yet.
+                  </p>
+                ) : (
+                  <div className="divide-y divide-gray-200 dark:divide-gray-700">
+                    {invoicePayments.map((pay) => (
+                      <div
+                        key={pay.id}
+                        className="py-2.5 flex items-start justify-between gap-3 text-xs"
+                      >
+                        <div className="space-y-0.5 min-w-0">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="font-semibold text-gray-800 dark:text-gray-100">
+                              {pay.paymentDate || "—"}
+                            </span>
+                            {pay.paymentMode && (
+                              <span className="px-2 py-0.5 rounded-full bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-300 text-[10px] font-medium">
+                                {pay.paymentMode}
+                              </span>
+                            )}
+                            {pay.referenceNumber && (
+                              <span className="text-gray-500 dark:text-gray-400">
+                                Ref: {pay.referenceNumber}
+                              </span>
+                            )}
+                          </div>
+                          {pay.depositTo && (
+                            <p className="text-[11px] text-gray-500 dark:text-gray-400">
+                              Deposit to: {pay.depositTo}
+                            </p>
+                          )}
+                          {pay.notes && (
+                            <p className="text-[11px] text-gray-500 dark:text-gray-400">
+                              {pay.notes}
+                            </p>
+                          )}
+                        </div>
+                        <div className="font-semibold text-green-600 dark:text-green-400 tabular-nums whitespace-nowrap">
+                          {selectedInvoice.currency} {Number(pay.amount || 0).toFixed(2)}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </Card>
             </div>
           </aside>
         </>
@@ -850,6 +1012,22 @@ const InvoicesPage = () => {
         totalRecords={invoices.length}
         formats={["csv", "xlsx", "pdf"]}
         defaultFormat="csv"
+      />
+
+      <SendInvoiceModal
+        isOpen={isSendModalOpen}
+        onClose={() => setIsSendModalOpen(false)}
+        invoice={selectedInvoice}
+        onSubmit={handleSendEmailSubmit}
+        submitting={submitting}
+      />
+
+      <RecordPaymentModal
+        isOpen={isPaymentModalOpen}
+        onClose={() => setIsPaymentModalOpen(false)}
+        invoice={selectedInvoice}
+        onSubmit={handleRecordPaymentSubmit}
+        submitting={submitting}
       />
     </div>
   );

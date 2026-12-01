@@ -326,9 +326,12 @@ export const importInvoices = createAsyncThunk(
 
 export const downloadInvoicePdf = createAsyncThunk(
   "invoices/downloadInvoicePdf",
-  async (id, { rejectWithValue }) => {
+  async (arg, { rejectWithValue }) => {
+    const id = typeof arg === "object" && arg !== null ? arg.id : arg;
+    const preview = typeof arg === "object" && arg !== null ? Boolean(arg.preview) : false;
     try {
       const { data } = await apiClient.get(`${BASE}/${id}/pdf`, {
+        params: preview ? { preview: 1 } : undefined,
         responseType: "blob",
       });
       return data;
@@ -338,11 +341,93 @@ export const downloadInvoicePdf = createAsyncThunk(
   }
 );
 
+export const sendInvoiceEmail = createAsyncThunk(
+  "invoices/sendInvoiceEmail",
+  async ({ id, to, cc, subject, message, attach_pdf = true }, { rejectWithValue }) => {
+    try {
+      const payload = { attach_pdf: Boolean(attach_pdf) };
+      if (to && String(to).trim()) payload.to = String(to).trim();
+      if (Array.isArray(cc) && cc.length > 0) payload.cc = cc;
+      if (subject && String(subject).trim()) payload.subject = String(subject).trim();
+      if (message && String(message).trim()) payload.message = String(message).trim();
+
+      const { data } = await apiClient.post(`${BASE}/${id}/send-email`, payload);
+      const raw = data?.data ?? data?.invoice ?? data;
+      const invoice =
+        raw && typeof raw === "object" && raw.id
+          ? fromBackendInvoice(raw)
+          : null;
+      return { id, invoice, message: data?.message || "Invoice sent successfully" };
+    } catch (err) {
+      return rejectWithValue(err.response?.data?.message || err.message || "Failed to send invoice email");
+    }
+  }
+);
+
+export const recordInvoicePayment = createAsyncThunk(
+  "invoices/recordInvoicePayment",
+  async (
+    { id, amount, payment_date, payment_mode, reference_number, deposit_to, notes },
+    { rejectWithValue }
+  ) => {
+    try {
+      const payload = {
+        amount: Number(amount),
+        payment_date,
+        payment_mode,
+      };
+      if (reference_number) payload.reference_number = reference_number;
+      if (deposit_to) payload.deposit_to = deposit_to;
+      if (notes) payload.notes = notes;
+
+      const { data } = await apiClient.post(`${BASE}/${id}/record-payment`, payload);
+      const raw = data?.data ?? data;
+      const rawInvoice = raw?.invoice ?? (raw?.invoice_number !== undefined || raw?.balance_due !== undefined ? raw : null);
+      const invoice = rawInvoice ? fromBackendInvoice(rawInvoice) : null;
+      return {
+        id,
+        invoice,
+        payment: raw?.payment ?? null,
+        message: data?.message || "Payment recorded successfully",
+      };
+    } catch (err) {
+      const errData = err.response?.data;
+      const firstFieldError = errData?.errors && Object.values(errData.errors).flat()[0];
+      return rejectWithValue(firstFieldError || errData?.message || err.message || "Failed to record payment");
+    }
+  }
+);
+
+export const fetchInvoicePayments = createAsyncThunk(
+  "invoices/fetchInvoicePayments",
+  async (id, { rejectWithValue }) => {
+    try {
+      const { data } = await apiClient.get(`${BASE}/${id}/payments`);
+      const raw = data?.data ?? data;
+      const list = Array.isArray(raw) ? raw : raw?.data ?? [];
+      return list.map((p, idx) => ({
+        id: p.id ?? `pay-${idx}`,
+        amount: Number(p.amount ?? p.amount_received ?? 0),
+        paymentDate: p.payment_date ? String(p.payment_date).slice(0, 10) : (p.paymentDate ?? ""),
+        paymentMode: p.payment_mode ?? p.paymentMode ?? "",
+        referenceNumber: p.reference_number ?? p.referenceNumber ?? "",
+        depositTo: p.deposit_to ?? p.depositTo ?? "",
+        notes: p.notes ?? p.internal_notes ?? "",
+        createdAt: p.created_at ?? p.createdAt ?? null,
+      }));
+    } catch (err) {
+      return rejectWithValue(err.response?.data?.message || err.message || "Failed to fetch invoice payments");
+    }
+  }
+);
+
 /* ---------- slice ---------- */
 
 const initialState = {
   invoices: [],
   selectedInvoice: null,
+  invoicePayments: [],
+  paymentsLoading: false,
   formOptions: {
     customers: [],
     items: [],
@@ -365,7 +450,8 @@ const invoicesSlice = createSlice({
   initialState,
   reducers: {
     clearError: (s) => { s.error = null; },
-    clearSelectedInvoice: (s) => { s.selectedInvoice = null; },
+    clearSelectedInvoice: (s) => { s.selectedInvoice = null; s.invoicePayments = []; },
+    clearInvoicePayments: (s) => { s.invoicePayments = []; },
   },
   extraReducers: (builder) => {
     /* form options */
@@ -475,8 +561,63 @@ const invoicesSlice = createSlice({
           );
         }
       });
+
+    /* send invoice email */
+    builder
+      .addCase(sendInvoiceEmail.pending, (s) => { s.submitting = true; s.error = null; })
+      .addCase(sendInvoiceEmail.fulfilled, (s, a) => {
+        s.submitting = false;
+        const { id, invoice } = a.payload;
+        if (invoice) {
+          const idx = s.invoices.findIndex((i) => i.id === invoice.id);
+          if (idx !== -1) s.invoices[idx] = invoice;
+          if (s.selectedInvoice?.id === invoice.id) s.selectedInvoice = invoice;
+        } else {
+          const idx = s.invoices.findIndex((i) => i.id === id);
+          if (idx !== -1 && s.invoices[idx].status === "Draft") {
+            s.invoices[idx].status = "Sent";
+          }
+          if (s.selectedInvoice?.id === id && s.selectedInvoice.status === "Draft") {
+            s.selectedInvoice.status = "Sent";
+          }
+        }
+      })
+      .addCase(sendInvoiceEmail.rejected, (s, a) => {
+        s.submitting = false;
+        s.error = a.payload;
+      });
+
+    /* record payment */
+    builder
+      .addCase(recordInvoicePayment.pending, (s) => { s.submitting = true; s.error = null; })
+      .addCase(recordInvoicePayment.fulfilled, (s, a) => {
+        s.submitting = false;
+        const { invoice } = a.payload;
+        if (invoice) {
+          const idx = s.invoices.findIndex((i) => i.id === invoice.id);
+          if (idx !== -1) s.invoices[idx] = invoice;
+          if (s.selectedInvoice?.id === invoice.id) s.selectedInvoice = invoice;
+        }
+      })
+      .addCase(recordInvoicePayment.rejected, (s, a) => {
+        s.submitting = false;
+        s.error = a.payload;
+      });
+
+    /* fetch invoice payments */
+    builder
+      .addCase(fetchInvoicePayments.pending, (s) => {
+        s.paymentsLoading = true;
+      })
+      .addCase(fetchInvoicePayments.fulfilled, (s, a) => {
+        s.paymentsLoading = false;
+        s.invoicePayments = a.payload;
+      })
+      .addCase(fetchInvoicePayments.rejected, (s) => {
+        s.paymentsLoading = false;
+      });
   },
 });
 
-export const { clearError, clearSelectedInvoice } = invoicesSlice.actions;
+export const { clearError, clearSelectedInvoice, clearInvoicePayments } = invoicesSlice.actions;
 export default invoicesSlice.reducer;

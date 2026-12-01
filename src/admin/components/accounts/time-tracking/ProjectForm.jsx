@@ -1,10 +1,16 @@
 // src/admin/pages/accounts/ProjectForm.jsx
 import React, { useState, useEffect } from "react";
-import { useNavigate, useParams, Link } from "react-router-dom";
+import { useNavigate, useParams, useLocation, Link } from "react-router-dom";
 import { useDispatch, useSelector } from "react-redux";
-import { addProject, updateProject } from "../../../store/slices/accounts/projectsSlice";
-import { X, Plus, Trash2, Search, Info, Upload, ChevronRight, Sparkles } from "lucide-react";
+import {
+  addProject,
+  updateProject,
+  fetchProjectById,
+  fetchProjectFormOptions,
+} from "../../../store/slices/accounts/projectsSlice";
+import { X, Plus, Trash2, Info, ChevronRight, Sparkles, Loader2 } from "lucide-react";
 import { inputCls } from "../ui";
+import { showToast } from "../../../../components/common/Toast";
 
 /* ---------- primitives ---------- */
 
@@ -39,13 +45,15 @@ const Card = ({ title, description, action, children, className = "" }) => (
   </section>
 );
 
-const CurrencyInput = ({ value, onChange }) => (
+const CurrencyInput = ({ value, onChange, currency = "INR" }) => (
   <div className="flex">
     <span className="inline-flex items-center px-3 text-xs font-medium text-gray-500 bg-gray-50 dark:bg-gray-700/50 border border-r-0 border-gray-200 dark:border-gray-700 rounded-l-lg">
-      INR
+      {currency}
     </span>
     <input
       type="number"
+      step="0.01"
+      min="0"
       value={value}
       onChange={onChange}
       className="flex-1 min-w-0 px-3 py-2 text-sm bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-r-lg text-gray-800 dark:text-gray-100 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-green-500/30 focus:border-green-400 transition tabular-nums"
@@ -57,48 +65,127 @@ const CurrencyInput = ({ value, onChange }) => (
 
 const ProjectForm = () => {
   const navigate = useNavigate();
+  const location = useLocation();
   const dispatch = useDispatch();
   const { id } = useParams();
 
-  const existingProject = useSelector((state) =>
-    state.accountProjects.projects.find((p) => p.id === id)
+  const routeBase = location.pathname.startsWith("/employee") ? "/employee" : "/admin";
+  const projectsListPath = `${routeBase}/accounts/time-tracking/projects`;
+
+  const { projects, selectedProject, formOptions, loading, optionsLoading } = useSelector(
+    (state) => state.accountProjects
   );
-  const customers = [{ name: "Mrs. sss www" }, { name: "Acme Corp" }];
+  const existingProject =
+    (selectedProject && String(selectedProject.id) === String(id) ? selectedProject : null) ||
+    projects.find((p) => String(p.id) === String(id));
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState(null);
+  const [selectedUserId, setSelectedUserId] = useState("");
 
   const [formData, setFormData] = useState({
     projectName: "",
     projectCode: "",
+    customerId: "",
     customerName: "",
     billingMethod: "",
+    ratePerHour: "",
+    currency: "INR",
     description: "",
-    budget: { costBudget: "", revenueBudget: "" },
-    users: [{ id: Date.now().toString(), name: "Joe Doe", email: "fidh3549@gmail.com" }],
-    tasks: [{ id: Date.now().toString(), name: "", description: "", billable: true }],
+    budget: { costBudget: "", revenueBudget: "", hoursBudget: "" },
+    users: [],
+    tasks: [{ id: `tmp-${Date.now()}`, name: "", description: "", billable: true }],
     watchlist: true,
   });
 
   useEffect(() => {
-    if (existingProject) setFormData({ ...existingProject });
-  }, [existingProject]);
+    if (!formOptions.loaded) {
+      dispatch(fetchProjectFormOptions());
+    }
+  }, [dispatch, formOptions.loaded]);
+
+  useEffect(() => {
+    if (id) {
+      dispatch(fetchProjectById(id));
+    }
+  }, [dispatch, id]);
+
+  useEffect(() => {
+    if (existingProject && id) {
+      setFormData({
+        projectName: existingProject.projectName || "",
+        projectCode: existingProject.projectCode || "",
+        customerId: existingProject.customerId ?? "",
+        customerName: existingProject.customerName || "",
+        billingMethod: existingProject.billingMethod || "",
+        ratePerHour: existingProject.ratePerHour ?? "",
+        currency: existingProject.currency || "INR",
+        description: existingProject.description || "",
+        budget: {
+          costBudget: existingProject.budget?.costBudget ?? "",
+          revenueBudget: existingProject.budget?.revenueBudget ?? "",
+          hoursBudget: existingProject.budget?.hoursBudget ?? "",
+        },
+        users: existingProject.users || [],
+        tasks:
+          existingProject.tasks?.length > 0
+            ? existingProject.tasks
+            : [{ id: `tmp-${Date.now()}`, name: "", description: "", billable: true }],
+        watchlist: Boolean(existingProject.watchlist),
+      });
+    }
+  }, [existingProject, id]);
 
   const setField = (key, value) => setFormData((prev) => ({ ...prev, [key]: value }));
+
+  const handleCustomerChange = (val) => {
+    const found = formOptions.customers.find((c) => String(c.value) === String(val));
+    setFormData((prev) => ({
+      ...prev,
+      customerId: found ? found.value : val,
+      customerName: found ? found.label : prev.customerName,
+      currency: found?.currency || prev.currency,
+    }));
+  };
 
   const handleBudgetChange = (key, value) =>
     setFormData((prev) => ({ ...prev, budget: { ...prev.budget, [key]: value } }));
 
+  const handleAddUser = () => {
+    if (!selectedUserId) return;
+    const found = formOptions.users.find((u) => String(u.value) === String(selectedUserId));
+    if (!found) return;
+    const alreadyAdded = formData.users.some(
+      (u) => String(u.userId ?? u.id) === String(found.value) || (u.email && u.email === found.email)
+    );
+    if (alreadyAdded) {
+      showToast("User is already added to this project", "info");
+      return;
+    }
+    setFormData((prev) => ({
+      ...prev,
+      users: [
+        ...prev.users,
+        { id: found.value, userId: found.value, name: found.name, email: found.email, role: found.role || "Staff" },
+      ],
+    }));
+    setSelectedUserId("");
+  };
+
+  const removeUser = (idx) =>
+    setFormData((prev) => ({ ...prev, users: prev.users.filter((_, i) => i !== idx) }));
+
   const handleTaskChange = (index, field, value) => {
-    const next = [...formData.tasks];
-    next[index][field] = value;
-    setFormData((prev) => ({ ...prev, tasks: next }));
+    setFormData((prev) => ({
+      ...prev,
+      tasks: prev.tasks.map((t, i) => (i === index ? { ...t, [field]: value } : t)),
+    }));
   };
 
   const addTask = () =>
     setFormData((prev) => ({
       ...prev,
-      tasks: [...prev.tasks, { id: Date.now().toString(), name: "", description: "", billable: true }],
+      tasks: [...prev.tasks, { id: `tmp-${Date.now()}`, name: "", description: "", billable: true }],
     }));
 
   const removeTask = (index) =>
@@ -106,7 +193,18 @@ const ProjectForm = () => {
 
   const handleSubmit = async (e) => {
     e?.preventDefault();
-    if (!formData.projectName.trim() || !formData.customerName) return;
+    if (!formData.projectName.trim()) {
+      setSubmitError("Project name is required.");
+      return;
+    }
+    if (!formData.customerId && !formData.customerName) {
+      setSubmitError("Please select a customer.");
+      return;
+    }
+    if (!formData.billingMethod) {
+      setSubmitError("Please select a billing method.");
+      return;
+    }
 
     setIsSubmitting(true);
     setSubmitError(null);
@@ -114,25 +212,31 @@ const ProjectForm = () => {
     try {
       if (id) {
         await dispatch(updateProject({ id, ...formData })).unwrap();
+        showToast("Project updated successfully", "success");
       } else {
-        await dispatch(addProject({
-          ...formData,
-          stats: { loggedHours: "00:00", billableHours: "00:00", billedHours: "00:00", unbilledHours: "00:00" },
-          transactions: {
-            expenses: [], bills: [], purchaseOrders: [], vendorCredits: [],
-            invoices: [], quotes: [], salesOrders: [], creditNotes: [],
-          },
-        })).unwrap();
+        await dispatch(addProject(formData)).unwrap();
+        showToast("Project created successfully", "success");
       }
-      navigate("/admin/accounts/time-tracking/projects");
+      navigate(projectsListPath);
     } catch (err) {
-      setSubmitError(err?.message || "Something went wrong.");
+      const msg = typeof err === "string" ? err : err?.message || "Something went wrong.";
+      setSubmitError(msg);
+      showToast(msg, "error");
     } finally {
       setIsSubmitting(false);
     }
   };
 
   const title = id ? "Edit project" : "New project";
+  const billingOptions =
+    formOptions.billingMethods.length > 0
+      ? formOptions.billingMethods
+      : [
+          { value: "Hourly Rate Per Project", label: "Hourly rate per project" },
+          { value: "Fixed Cost", label: "Fixed cost" },
+          { value: "Hourly Rate Per Task", label: "Hourly rate per task" },
+          { value: "Hourly Rate Per Staff", label: "Hourly rate per staff" },
+        ];
 
   return (
     <div className="w-full overflow-x-hidden pb-24">
@@ -141,14 +245,14 @@ const ProjectForm = () => {
         <div className="min-w-0">
           <nav className="flex items-center gap-1.5 text-[11px] text-gray-500 mb-1.5 flex-wrap">
             <Link
-              to="/admin/dashboard"
+              to={`${routeBase}/dashboard`}
               className="hover:text-gray-800 dark:hover:text-gray-200 transition-colors"
             >
               Home
             </Link>
             <ChevronRight size={11} className="text-gray-400" />
             <Link
-              to="/admin/accounts/time-tracking/projects"
+              to={projectsListPath}
               className="hover:text-gray-800 dark:hover:text-gray-200 transition-colors"
             >
               Projects
@@ -158,8 +262,9 @@ const ProjectForm = () => {
               {id ? existingProject?.projectName || "Edit" : "New"}
             </span>
           </nav>
-          <h2 className="text-lg md:text-2xl font-bold gradient-heading bg-clip-text text-transparent">
+          <h2 className="text-lg md:text-2xl font-bold gradient-heading bg-clip-text text-transparent flex items-center gap-2">
             {title}
+            {(loading || optionsLoading) && <Loader2 size={16} className="animate-spin text-green-500" />}
           </h2>
           <p className="text-xs md:text-[13px] text-gray-500 mt-0.5">
             {id
@@ -169,7 +274,8 @@ const ProjectForm = () => {
         </div>
 
         <button
-          onClick={() => navigate("/admin/accounts/time-tracking/projects")}
+          type="button"
+          onClick={() => navigate(projectsListPath)}
           className="p-2 text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-full transition-colors shrink-0"
           aria-label="Close"
         >
@@ -222,24 +328,19 @@ const ProjectForm = () => {
             </Field>
 
             <Field label="Customer" required>
-              <div className="flex gap-2">
-                <select
-                  className={`${inputCls} flex-1`}
-                  value={formData.customerName}
-                  onChange={(e) => setField("customerName", e.target.value)}
-                >
-                  <option value="">Select customer…</option>
-                  {customers.map((c) => (
-                    <option key={c.name} value={c.name}>{c.name}</option>
-                  ))}
-                </select>
-                <button
-                  type="button"
-                  className="px-3 py-2 text-xs font-medium text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-full hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors"
-                >
-                  <Search size={14} />
-                </button>
-              </div>
+              <select
+                className={inputCls}
+                value={formData.customerId || ""}
+                onChange={(e) => handleCustomerChange(e.target.value)}
+              >
+                <option value="">{optionsLoading ? "Loading customers…" : "Select customer…"}</option>
+                {formOptions.customers.map((c) => (
+                  <option key={c.value} value={c.value}>{c.label}</option>
+                ))}
+                {!formOptions.customers.length && formData.customerName && (
+                  <option value={formData.customerId || formData.customerName}>{formData.customerName}</option>
+                )}
+              </select>
             </Field>
 
             <Field label="Billing method" required>
@@ -249,11 +350,21 @@ const ProjectForm = () => {
                 onChange={(e) => setField("billingMethod", e.target.value)}
               >
                 <option value="">Select method…</option>
-                <option value="Hourly Rate Per Project">Hourly rate per project</option>
-                <option value="Fixed Cost">Fixed cost</option>
-                <option value="Hourly Rate Per Task">Hourly rate per task</option>
+                {billingOptions.map((opt) => (
+                  <option key={opt.value} value={opt.value}>{opt.label}</option>
+                ))}
               </select>
             </Field>
+
+            {formData.billingMethod && !formData.billingMethod.toLowerCase().includes("fixed") && (
+              <Field label="Rate per hour">
+                <CurrencyInput
+                  currency={formData.currency}
+                  value={formData.ratePerHour}
+                  onChange={(e) => setField("ratePerHour", e.target.value)}
+                />
+              </Field>
+            )}
 
             <Field label="Description" className="md:col-span-2">
               <textarea
@@ -269,26 +380,33 @@ const ProjectForm = () => {
 
         {/* ---- Budget ---- */}
         <Card title="Budget" description="Cost and revenue guardrails for this project">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-x-5 gap-y-4">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-x-5 gap-y-4">
             <Field label="Cost budget">
               <CurrencyInput
+                currency={formData.currency}
                 value={formData.budget.costBudget}
                 onChange={(e) => handleBudgetChange("costBudget", e.target.value)}
               />
             </Field>
             <Field label="Revenue budget">
               <CurrencyInput
+                currency={formData.currency}
                 value={formData.budget.revenueBudget}
                 onChange={(e) => handleBudgetChange("revenueBudget", e.target.value)}
               />
             </Field>
+            <Field label="Hours budget">
+              <input
+                type="number"
+                step="0.5"
+                min="0"
+                placeholder="e.g. 120"
+                className={inputCls}
+                value={formData.budget.hoursBudget}
+                onChange={(e) => handleBudgetChange("hoursBudget", e.target.value)}
+              />
+            </Field>
           </div>
-          <button
-            type="button"
-            className="mt-3 text-xs md:text-[12px] font-medium text-gray-600 dark:text-gray-300 hover:text-green-600 dark:hover:text-green-400 transition-colors"
-          >
-            + Add budget for project hours
-          </button>
         </Card>
 
         {/* ---- Users ---- */}
@@ -300,39 +418,67 @@ const ProjectForm = () => {
                   <th className="text-left text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400 py-2 md:py-2.5 px-3 w-12">#</th>
                   <th className="text-left text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400 py-2 md:py-2.5 px-3">Name</th>
                   <th className="text-left text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400 py-2 md:py-2.5 px-3">Email</th>
+                  <th className="text-left text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400 py-2 md:py-2.5 px-3">Role</th>
+                  <th className="w-10 py-2 md:py-2.5" />
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100 dark:divide-gray-700">
-                {formData.users?.map((user, idx) => (
-                  <tr key={user.id}>
+                {formData.users?.length ? formData.users.map((user, idx) => (
+                  <tr key={user.id ?? idx} className="group">
                     <td className="py-3 px-3 text-gray-400 tabular-nums">{idx + 1}</td>
                     <td className="py-3 px-3 text-gray-900 dark:text-gray-100 font-medium">{user.name}</td>
                     <td className="py-3 px-3 text-gray-500 dark:text-gray-400">{user.email}</td>
+                    <td className="py-3 px-3 text-gray-500 dark:text-gray-400">{user.role || "Staff"}</td>
+                    <td className="py-3 text-center">
+                      <button
+                        type="button"
+                        onClick={() => removeUser(idx)}
+                        className="p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-md transition-colors"
+                        title="Remove user"
+                        aria-label="Remove user"
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    </td>
                   </tr>
-                ))}
+                )) : (
+                  <tr>
+                    <td colSpan={5} className="py-6 text-center text-xs text-gray-400">
+                      No users assigned yet.
+                    </td>
+                  </tr>
+                )}
               </tbody>
             </table>
           </div>
-          <button
-            type="button"
-            className="mt-3 inline-flex items-center gap-1.5 px-4 py-1.5 text-xs md:text-sm font-medium text-gray-700 dark:text-gray-200 border border-gray-200 dark:border-gray-700 rounded-full hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors"
-          >
-            <Plus size={13} /> Add user
-          </button>
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <select
+              className={`${inputCls} max-w-xs`}
+              value={selectedUserId}
+              onChange={(e) => setSelectedUserId(e.target.value)}
+            >
+              <option value="">Select user to add…</option>
+              {formOptions.users.map((u) => (
+                <option key={u.value} value={u.value}>
+                  {u.name} {u.email ? `(${u.email})` : ""}
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              onClick={handleAddUser}
+              disabled={!selectedUserId}
+              className="inline-flex items-center gap-1.5 px-4 py-1.5 text-xs md:text-sm font-medium text-gray-700 dark:text-gray-200 border border-gray-200 dark:border-gray-700 rounded-full hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors disabled:opacity-50"
+            >
+              <Plus size={13} /> Add user
+            </button>
+          </div>
         </Card>
 
         {/* ---- Project tasks ---- */}
         <Card
           title="Project tasks"
           description="Break down work into trackable tasks"
-          action={
-            <button
-              type="button"
-              className="text-[11.5px] font-medium text-gray-600 dark:text-gray-300 hover:text-green-600 dark:hover:text-green-400 transition-colors inline-flex items-center gap-1"
-            >
-              <Upload size={12} /> Import
-            </button>
-          }
         >
           <div className="overflow-x-auto -mx-5 sm:-mx-6 px-5 sm:px-6">
             <table className="w-full min-w-[700px] border-collapse text-xs md:text-[12.5px]">
@@ -421,7 +567,7 @@ const ProjectForm = () => {
             <button
               type="button"
               disabled={isSubmitting}
-              onClick={() => navigate("/admin/accounts/time-tracking/projects")}
+              onClick={() => navigate(projectsListPath)}
               className="px-4 py-1.5 text-xs md:text-sm font-medium text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-full hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors disabled:opacity-50"
             >
               Cancel
