@@ -11,10 +11,25 @@ import {
   exportCreditNotesPdf,
   importCreditNotes,
   downloadCreditNotePdf,
+  sendCreditNoteEmail,
 } from "../../store/slices/accounts/creditNotesSlice";
 import {
-  Plus, ArrowUpDown, Download, Upload, Search, Eye, Edit2, Trash2, X,
-  FileText, CheckCircle2, Printer, CreditCard, Mail, RefreshCw, Columns,
+  Plus,
+  ArrowUpDown,
+  Download,
+  Upload,
+  Search,
+  Eye,
+  Edit2,
+  Trash2,
+  X,
+  FileText,
+  CheckCircle2,
+  Printer,
+  CreditCard,
+  Mail,
+  RefreshCw,
+  Columns,
   Loader2,
 } from "lucide-react";
 import ConfirmModal from "../../components/common/ConfirmModal";
@@ -22,6 +37,7 @@ import CustomizeColumnsModal from "../../../components/common/CustomizeColumnsMo
 import { showToast } from "../../components/common/Toast";
 import ExportModal from "../../../components/common/ExportModal";
 import ImportModal from "../../../components/common/ImportModal";
+import SendCreditNoteModal from "../../components/accounts/creditNotes/SendCreditNoteModal";
 
 /* ---------- config ---------- */
 
@@ -35,10 +51,25 @@ const ALL_COLUMNS = [
 ];
 
 const CREDIT_NOTE_IMPORT_COLUMNS = [
-  "Credit Note Number", "Credit Note Date", "Customer Name", "Customer Email",
-  "Currency", "Subject", "Status", "Item Name", "Item Description", "Account",
-  "Quantity", "Rate", "Item Currency", "Tax Rate", "Discount", "Discount Type",
-  "Adjustment", "Customer Notes", "Terms & Conditions",
+  "Credit Note Number",
+  "Credit Note Date",
+  "Customer Name",
+  "Customer Email",
+  "Currency",
+  "Subject",
+  "Status",
+  "Item Name",
+  "Item Description",
+  "Account",
+  "Quantity",
+  "Rate",
+  "Item Currency",
+  "Tax Rate",
+  "Discount",
+  "Discount Type",
+  "Adjustment",
+  "Customer Notes",
+  "Terms & Conditions",
 ];
 
 const SORT_OPTIONS = [
@@ -93,7 +124,8 @@ const StatusPill = ({ status }) => {
   const styles = {
     Draft: "bg-gray-100 text-gray-600 dark:bg-gray-700 dark:text-gray-300",
     Open: "bg-blue-100 text-blue-600 dark:bg-blue-900/30 dark:text-blue-400",
-    Closed: "bg-green-100 text-green-600 dark:bg-green-900/30 dark:text-green-400",
+    Closed:
+      "bg-green-100 text-green-600 dark:bg-green-900/30 dark:text-green-400",
     Void: "bg-red-100 text-red-600 dark:bg-red-900/30 dark:text-red-400",
   };
   return (
@@ -107,7 +139,13 @@ const StatusPill = ({ status }) => {
   );
 };
 
-const GhostAction = ({ icon: Icon, label, onClick, primary = false, disabled }) => (
+const GhostAction = ({
+  icon: Icon,
+  label,
+  onClick,
+  primary = false,
+  disabled,
+}) => (
   <button
     onClick={onClick}
     disabled={disabled}
@@ -143,6 +181,9 @@ const CreditNotesPage = () => {
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [exporting, setExporting] = useState(false);
 
+  const [isSendModalOpen, setIsSendModalOpen] = useState(false);
+  const sendingEmail = useSelector((s) => s.creditNotes.sendingEmail);
+
   const [isExportModalOpen, setIsExportModalOpen] = useState(false);
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
 
@@ -151,7 +192,7 @@ const CreditNotesPage = () => {
 
   const [isColumnModalOpen, setIsColumnModalOpen] = useState(false);
   const [visibleColumns, setVisibleColumns] = useState(
-    ALL_COLUMNS.reduce((acc, col) => ({ ...acc, [col.id]: true }), {})
+    ALL_COLUMNS.reduce((acc, col) => ({ ...acc, [col.id]: true }), {}),
   );
 
   const toggleColumn = (id) =>
@@ -219,6 +260,28 @@ const CreditNotesPage = () => {
     }
   };
 
+  const handleSendCreditNoteEmail = async (payload) => {
+    const res = await dispatch(sendCreditNoteEmail(payload));
+    if (sendCreditNoteEmail.fulfilled.match(res)) {
+      setIsSendModalOpen(false);
+      showToast(
+        res.payload?.message || "Credit note sent via email",
+        "success",
+      );
+      // refresh the list to pick up the status change
+      dispatch(
+        fetchCreditNotes({
+          ...(searchQuery.trim() ? { search: searchQuery.trim() } : {}),
+          ...(statusFilter !== "all"
+            ? { status: statusFilter.toLowerCase() }
+            : {}),
+        }),
+      );
+    } else {
+      showToast(res.payload || "Failed to send credit note email", "error");
+    }
+  };
+
   /* ---- export ---- */
   const handleExport = async (format) => {
     const params = {};
@@ -227,7 +290,7 @@ const CreditNotesPage = () => {
     params.format = format === "excel" ? "xlsx" : format;
     if (params.format === "pdf") {
       params.columns = ALL_COLUMNS.filter((c) => visibleColumns[c.id]).map(
-        (c) => c.label
+        (c) => c.label,
       );
     }
 
@@ -238,9 +301,12 @@ const CreditNotesPage = () => {
         : await dispatch(exportCreditNotes(params));
     setExporting(false);
 
-    const thunk = params.format === "pdf" ? exportCreditNotesPdf : exportCreditNotes;
+    const thunk =
+      params.format === "pdf" ? exportCreditNotesPdf : exportCreditNotes;
     if (thunk.fulfilled.match(res)) {
-      const blob = new Blob([res.payload], { type: "application/octet-stream" });
+      const blob = new Blob([res.payload], {
+        type: "application/octet-stream",
+      });
       const url = window.URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
@@ -264,9 +330,12 @@ const CreditNotesPage = () => {
 
   /* ---- stats (from summary, fallback to client computation) ---- */
   const total = pagination.total ?? creditNotes.length;
-  const draft = summary?.draft ?? creditNotes.filter((n) => n.status === "Draft").length;
-  const open = summary?.open ?? creditNotes.filter((n) => n.status === "Open").length;
-  const closed = summary?.closed ?? creditNotes.filter((n) => n.status === "Closed").length;
+  const draft =
+    summary?.draft ?? creditNotes.filter((n) => n.status === "Draft").length;
+  const open =
+    summary?.open ?? creditNotes.filter((n) => n.status === "Open").length;
+  const closed =
+    summary?.closed ?? creditNotes.filter((n) => n.status === "Closed").length;
 
   const hasActiveFilters = statusFilter !== "all";
 
@@ -274,10 +343,30 @@ const CreditNotesPage = () => {
     <div className="w-full overflow-x-hidden px-2 md:px-4">
       {/* Stats */}
       <div className="stats-grid grid grid-cols-2 md:grid-cols-4 gap-3 md:gap-4 mb-6">
-        <MiniStat label="Total Credit Notes" value={total} icon="fas fa-file-invoice" color="green" />
-        <MiniStat label="Drafts" value={draft} icon="fas fa-pen-to-square" color="amber" />
-        <MiniStat label="Open" value={open} icon="fas fa-folder-open" color="blue" />
-        <MiniStat label="Closed" value={closed} icon="fas fa-check-circle" color="green" />
+        <MiniStat
+          label="Total Credit Notes"
+          value={total}
+          icon="fas fa-file-invoice"
+          color="green"
+        />
+        <MiniStat
+          label="Drafts"
+          value={draft}
+          icon="fas fa-pen-to-square"
+          color="amber"
+        />
+        <MiniStat
+          label="Open"
+          value={open}
+          icon="fas fa-folder-open"
+          color="blue"
+        />
+        <MiniStat
+          label="Closed"
+          value={closed}
+          icon="fas fa-check-circle"
+          color="green"
+        />
       </div>
 
       {/* Header */}
@@ -305,7 +394,12 @@ const CreditNotesPage = () => {
             disabled={exporting}
             className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 text-xs md:text-sm font-medium text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-full hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors disabled:opacity-60"
           >
-            {exporting ? <Loader2 size={14} className="animate-spin" /> : <Upload size={14} />} Export
+            {exporting ? (
+              <Loader2 size={14} className="animate-spin" />
+            ) : (
+              <Upload size={14} />
+            )}{" "}
+            Export
           </button>
 
           <button
@@ -324,13 +418,18 @@ const CreditNotesPage = () => {
       )}
 
       {total === 0 && !loading ? (
-        <EmptyState onCreate={() => navigate("/admin/accounts/sales/credit-notes/new")} />
+        <EmptyState
+          onCreate={() => navigate("/admin/accounts/sales/credit-notes/new")}
+        />
       ) : (
         <Card className="overflow-hidden">
           {/* Toolbar */}
           <div className="flex flex-wrap items-center gap-3 px-4 sm:px-5 py-3 border-b border-gray-200 dark:border-gray-700">
             <div className="relative w-full sm:w-56">
-              <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
+              <Search
+                size={14}
+                className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"
+              />
               <input
                 type="text"
                 placeholder="Search credit notes…"
@@ -359,7 +458,9 @@ const CreditNotesPage = () => {
                 className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-600 rounded-full px-3 py-1 text-xs text-gray-700 dark:text-gray-200 outline-none focus:border-green-400 cursor-pointer font-medium"
               >
                 {SORT_OPTIONS.map((opt) => (
-                  <option key={opt.value} value={opt.value}>{opt.label}</option>
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
                 ))}
               </select>
 
@@ -370,7 +471,9 @@ const CreditNotesPage = () => {
               >
                 <option value="all">Status: Any</option>
                 {STATUS_OPTIONS.map((s) => (
-                  <option key={s} value={s}>{s}</option>
+                  <option key={s} value={s}>
+                    {s}
+                  </option>
                 ))}
               </select>
 
@@ -398,21 +501,33 @@ const CreditNotesPage = () => {
                       </th>
                     )}
                     {visibleColumns.customerName && (
-                      <th className="px-3 md:px-4 py-2 md:py-3 text-left text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400">Customer</th>
+                      <th className="px-3 md:px-4 py-2 md:py-3 text-left text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400">
+                        Customer
+                      </th>
                     )}
                     {visibleColumns.date && (
-                      <th className="px-3 md:px-4 py-2 md:py-3 text-left text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400">Date</th>
+                      <th className="px-3 md:px-4 py-2 md:py-3 text-left text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400">
+                        Date
+                      </th>
                     )}
                     {visibleColumns.total && (
-                      <th className="px-3 md:px-4 py-2 md:py-3 text-right text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400">Amount</th>
+                      <th className="px-3 md:px-4 py-2 md:py-3 text-right text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400">
+                        Amount
+                      </th>
                     )}
                     {visibleColumns.creditsRemaining && (
-                      <th className="px-3 md:px-4 py-2 md:py-3 text-right text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400">Credits Remaining</th>
+                      <th className="px-3 md:px-4 py-2 md:py-3 text-right text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400">
+                        Credits Remaining
+                      </th>
                     )}
                     {visibleColumns.status && (
-                      <th className="px-3 md:px-4 py-2 md:py-3 text-left text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400">Status</th>
+                      <th className="px-3 md:px-4 py-2 md:py-3 text-left text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400">
+                        Status
+                      </th>
                     )}
-                    <th className="px-3 md:px-4 py-2 md:py-3 text-right text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400">Action</th>
+                    <th className="px-3 md:px-4 py-2 md:py-3 text-right text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400">
+                      Action
+                    </th>
                   </tr>
                 </thead>
 
@@ -420,12 +535,18 @@ const CreditNotesPage = () => {
                   {loading ? (
                     <tr>
                       <td colSpan={7} className="px-4 py-12 text-center">
-                        <Loader2 size={22} className="animate-spin mx-auto text-gray-400" />
+                        <Loader2
+                          size={22}
+                          className="animate-spin mx-auto text-gray-400"
+                        />
                       </td>
                     </tr>
                   ) : creditNotes.length === 0 ? (
                     <tr>
-                      <td colSpan={7} className="px-4 py-8 text-center text-gray-500 dark:text-gray-400">
+                      <td
+                        colSpan={7}
+                        className="px-4 py-8 text-center text-gray-500 dark:text-gray-400"
+                      >
                         No credit notes match your filters or search.
                       </td>
                     </tr>
@@ -440,7 +561,10 @@ const CreditNotesPage = () => {
                           <td className="px-4 md:px-5 py-2 md:py-3 text-xs md:text-sm font-semibold text-gray-800 dark:text-gray-200 whitespace-nowrap">
                             <button
                               type="button"
-                              onClick={(e) => { e.stopPropagation(); handleOpenNote(note); }}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleOpenNote(note);
+                              }}
                               className="text-left font-semibold text-gray-800 dark:text-gray-200 hover:text-green-600 dark:hover:text-green-400 hover:underline transition-colors"
                             >
                               {note.creditNoteNumber}
@@ -464,7 +588,8 @@ const CreditNotesPage = () => {
                         )}
                         {visibleColumns.creditsRemaining && (
                           <td className="px-3 md:px-4 py-2 md:py-3 text-right text-xs md:text-sm font-semibold text-gray-800 dark:text-gray-100 tabular-nums">
-                            {note.currency} {Number(note.creditsRemaining || 0).toFixed(2)}
+                            {note.currency}{" "}
+                            {Number(note.creditsRemaining || 0).toFixed(2)}
                           </td>
                         )}
                         {visibleColumns.status && (
@@ -472,11 +597,33 @@ const CreditNotesPage = () => {
                             <StatusPill status={note.status} />
                           </td>
                         )}
-                        <td className="px-3 md:px-4 py-2 md:py-3 text-right" onClick={(e) => e.stopPropagation()}>
+                        <td
+                          className="px-3 md:px-4 py-2 md:py-3 text-right"
+                          onClick={(e) => e.stopPropagation()}
+                        >
                           <div className="flex items-center justify-end gap-1">
-                            <IconAction icon={Eye} label="View" tone="primary" onClick={() => handleOpenNote(note)} />
-                            <IconAction icon={Edit2} label="Edit" tone="warning" onClick={() => navigate(`/admin/accounts/sales/credit-notes/edit/${note.id}`)} />
-                            <IconAction icon={Trash2} label="Delete" tone="danger" onClick={() => setDeleteTarget(note)} />
+                            <IconAction
+                              icon={Eye}
+                              label="View"
+                              tone="primary"
+                              onClick={() => handleOpenNote(note)}
+                            />
+                            <IconAction
+                              icon={Edit2}
+                              label="Edit"
+                              tone="warning"
+                              onClick={() =>
+                                navigate(
+                                  `/admin/accounts/sales/credit-notes/edit/${note.id}`,
+                                )
+                              }
+                            />
+                            <IconAction
+                              icon={Trash2}
+                              label="Delete"
+                              tone="danger"
+                              onClick={() => setDeleteTarget(note)}
+                            />
                           </div>
                         </td>
                       </tr>
@@ -507,7 +654,9 @@ const CreditNotesPage = () => {
           <aside className="fixed top-0 right-0 h-full w-full md:w-[60%] lg:w-1/2 bg-gray-50 dark:bg-gray-900 shadow-2xl z-50 flex flex-col border-l border-gray-200 dark:border-gray-700 animate-slide-in">
             <div className="px-5 sm:px-6 py-4 border-b border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 flex items-start justify-between gap-3">
               <div className="min-w-0">
-                <p className="text-[11px] font-medium text-gray-500 uppercase tracking-wider">Credit note</p>
+                <p className="text-[11px] font-medium text-gray-500 uppercase tracking-wider">
+                  Credit note
+                </p>
                 <div className="flex items-center gap-2 mt-0.5 flex-wrap">
                   <h2 className="text-base font-semibold text-gray-800 dark:text-gray-100 tracking-tight truncate">
                     {selectedNote.creditNoteNumber}
@@ -527,7 +676,11 @@ const CreditNotesPage = () => {
             <div className="flex-1 overflow-y-auto px-5 sm:px-6 py-5 space-y-5">
               <div className="flex flex-wrap items-center gap-2">
                 <button
-                  onClick={() => navigate(`/admin/accounts/sales/credit-notes/edit/${selectedNote.id}`)}
+                  onClick={() =>
+                    navigate(
+                      `/admin/accounts/sales/credit-notes/edit/${selectedNote.id}`,
+                    )
+                  }
                   className="inline-flex items-center gap-1.5 px-4 py-1.5 text-xs md:text-sm font-semibold text-white bg-green-500 hover:bg-green-600 rounded-full shadow-md hover:shadow-lg transition-all"
                 >
                   <Edit2 size={13} /> Edit
@@ -538,7 +691,12 @@ const CreditNotesPage = () => {
                   disabled={pdfLoading}
                   onClick={() => handleDownloadPdf(selectedNote)}
                 />
-                <GhostAction icon={Mail} label="Email" disabled={submitting} />
+                <GhostAction
+                  icon={Mail}
+                  label="Email"
+                  disabled={sendingEmail}
+                  onClick={() => setIsSendModalOpen(true)}
+                />
                 {selectedNote.status === "Draft" && (
                   <GhostAction
                     icon={CheckCircle2}
@@ -560,22 +718,30 @@ const CreditNotesPage = () => {
               {selectedNote.status === "Draft" && (
                 <Card className="p-4 bg-green-50 dark:bg-green-900/20 !border-green-200/80 dark:!border-green-800/60">
                   <div className="flex items-start gap-2">
-                    <CheckCircle2 size={14} className="text-green-600 dark:text-green-400 mt-0.5 shrink-0" />
+                    <CheckCircle2
+                      size={14}
+                      className="text-green-600 dark:text-green-400 mt-0.5 shrink-0"
+                    />
                     <div className="min-w-0">
-                      <p className="text-xs md:text-[12.5px] font-semibold text-gray-800 dark:text-gray-100">What's next?</p>
+                      <p className="text-xs md:text-[12.5px] font-semibold text-gray-800 dark:text-gray-100">
+                        What's next?
+                      </p>
                       <p className="text-xs text-gray-600 dark:text-gray-300 mt-0.5">
-                        Email this credit note to your customer, or convert it to open so it can be applied.
+                        Email this credit note to your customer, or convert it
+                        to open so it can be applied.
                       </p>
                       <div className="flex flex-wrap items-center gap-2 mt-3">
                         <button
-                          onClick={() => handleStatusChange(selectedNote, "Open")}
-                          disabled={submitting}
+                          onClick={() => setIsSendModalOpen(true)}
+                          disabled={sendingEmail}
                           className="inline-flex items-center gap-1.5 px-3 py-1 text-[11.5px] font-semibold text-white bg-green-500 hover:bg-green-600 rounded-full transition-colors disabled:opacity-60"
                         >
                           <Mail size={12} /> Send credit note
                         </button>
                         <button
-                          onClick={() => handleStatusChange(selectedNote, "Open")}
+                          onClick={() =>
+                            handleStatusChange(selectedNote, "Open")
+                          }
                           disabled={submitting}
                           className="inline-flex items-center gap-1.5 px-3 py-1 text-[11.5px] font-medium text-green-700 dark:text-green-400 bg-white dark:bg-gray-800 border border-green-200 dark:border-green-800 rounded-full hover:bg-green-50 dark:hover:bg-green-900/20 transition-colors disabled:opacity-60"
                         >
@@ -589,7 +755,10 @@ const CreditNotesPage = () => {
 
               {loadingDetail ? (
                 <div className="py-16 text-center">
-                  <Loader2 size={22} className="animate-spin mx-auto text-gray-400" />
+                  <Loader2
+                    size={22}
+                    className="animate-spin mx-auto text-gray-400"
+                  />
                 </div>
               ) : (
                 <CreditNotePreview note={selectedNote} />
@@ -599,7 +768,10 @@ const CreditNotesPage = () => {
                 <SectionLabel>Journal</SectionLabel>
                 <p className="text-xs md:text-[12.5px] text-gray-500 leading-relaxed">
                   Journal entries will not be available for credit notes in the{" "}
-                  <span className="font-medium text-gray-700 dark:text-gray-300">{selectedNote.status}</span> state.
+                  <span className="font-medium text-gray-700 dark:text-gray-300">
+                    {selectedNote.status}
+                  </span>{" "}
+                  state.
                 </p>
               </Card>
             </div>
@@ -637,6 +809,12 @@ const CreditNotesPage = () => {
         formats={["csv", "xlsx", "pdf"]}
         defaultFormat="csv"
       />
+      <SendCreditNoteModal
+        isOpen={isSendModalOpen}
+        onClose={() => !sendingEmail && setIsSendModalOpen(false)}
+        creditNote={selectedNote}
+        onSubmit={handleSendCreditNoteEmail}
+      />
     </div>
   );
 };
@@ -644,31 +822,37 @@ const CreditNotesPage = () => {
 /* ---------- sub-components ---------- */
 
 const MiniStat = ({ label, value, icon, color }) => {
-  const bg = {
-    green: "bg-green-100 dark:bg-green-900/30",
-    blue: "bg-blue-100 dark:bg-blue-900/30",
-    amber: "bg-amber-100 dark:bg-amber-900/30",
-    red: "bg-red-100 dark:bg-red-900/30",
-    violet: "bg-violet-100 dark:bg-violet-900/30",
-  }[color] || "bg-gray-100 dark:bg-gray-700";
+  const bg =
+    {
+      green: "bg-green-100 dark:bg-green-900/30",
+      blue: "bg-blue-100 dark:bg-blue-900/30",
+      amber: "bg-amber-100 dark:bg-amber-900/30",
+      red: "bg-red-100 dark:bg-red-900/30",
+      violet: "bg-violet-100 dark:bg-violet-900/30",
+    }[color] || "bg-gray-100 dark:bg-gray-700";
 
-  const fg = {
-    green: "text-green-600 dark:text-green-400",
-    blue: "text-blue-600 dark:text-blue-400",
-    amber: "text-amber-600 dark:text-amber-400",
-    red: "text-red-600 dark:text-red-400",
-    violet: "text-violet-600 dark:text-violet-400",
-  }[color] || "text-gray-600 dark:text-gray-400";
+  const fg =
+    {
+      green: "text-green-600 dark:text-green-400",
+      blue: "text-blue-600 dark:text-blue-400",
+      amber: "text-amber-600 dark:text-amber-400",
+      red: "text-red-600 dark:text-red-400",
+      violet: "text-violet-600 dark:text-violet-400",
+    }[color] || "text-gray-600 dark:text-gray-400";
 
   return (
     <div className="bg-white dark:bg-gray-800 rounded-xl p-3 md:p-4 border border-gray-200 dark:border-gray-700 transition-all hover:-translate-y-0.5 hover:shadow-soft">
       <div className="flex justify-between items-start mb-1 md:mb-2">
-        <div className={`w-8 h-8 md:w-10 md:h-10 ${bg} rounded-xl flex items-center justify-center`}>
+        <div
+          className={`w-8 h-8 md:w-10 md:h-10 ${bg} rounded-xl flex items-center justify-center`}
+        >
           <i className={`${icon} ${fg} text-sm md:text-lg`}></i>
         </div>
       </div>
       <div className={`text-xl md:text-2xl font-bold ${fg}`}>{value}</div>
-      <div className="text-[10px] md:text-xs text-gray-500 dark:text-gray-400 font-medium">{label}</div>
+      <div className="text-[10px] md:text-xs text-gray-500 dark:text-gray-400 font-medium">
+        {label}
+      </div>
     </div>
   );
 };
@@ -683,7 +867,8 @@ const EmptyState = ({ onCreate }) => (
         Handle returns and adjustments with credit notes
       </h2>
       <p className="text-sm text-gray-500 mt-1.5 mb-6">
-        Create credit notes for returns, refunds, or invoice corrections without modifying the original invoice.
+        Create credit notes for returns, refunds, or invoice corrections without
+        modifying the original invoice.
       </p>
       <button
         onClick={onCreate}
@@ -704,7 +889,11 @@ const EmptyState = ({ onCreate }) => (
         <span className="text-gray-300 dark:text-gray-700 text-xs">→</span>
         <LifeStep icon={CreditCard} label="Refund" tone="accent" />
         <span className="text-gray-300 dark:text-gray-700 text-xs">→</span>
-        <LifeStep icon={CheckCircle2} label="Apply to future invoices" tone="pos" />
+        <LifeStep
+          icon={CheckCircle2}
+          label="Apply to future invoices"
+          tone="pos"
+        />
       </div>
     </div>
 
@@ -713,7 +902,10 @@ const EmptyState = ({ onCreate }) => (
         "Issue refunds and credits to your customers and apply them to invoices",
         "Record and manage excess payments as credits",
       ].map((b) => (
-        <div key={b} className="flex items-start gap-2 text-sm text-gray-600 dark:text-gray-300">
+        <div
+          key={b}
+          className="flex items-start gap-2 text-sm text-gray-600 dark:text-gray-300"
+        >
           <CheckCircle2 size={14} className="text-green-500 mt-0.5 shrink-0" />
           <span>{b}</span>
         </div>
@@ -729,10 +921,13 @@ const LifeStep = ({ icon: Icon, label, tone }) => {
     pos: "bg-green-50 dark:bg-green-900/20 text-green-700 dark:text-green-400 border-green-200 dark:border-green-800",
     neg: "bg-red-50 dark:bg-red-900/20 text-red-700 dark:text-red-400 border-red-200 dark:border-red-800",
     warn: "bg-amber-50 dark:bg-amber-900/20 text-amber-700 dark:text-amber-400 border-amber-200 dark:border-amber-800",
-    accent: "bg-blue-50 dark:bg-blue-900/20 text-blue-700 dark:text-blue-400 border-blue-200 dark:border-blue-800",
+    accent:
+      "bg-blue-50 dark:bg-blue-900/20 text-blue-700 dark:text-blue-400 border-blue-200 dark:border-blue-800",
   };
   return (
-    <div className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full border text-xs font-medium ${tones[tone || "default"]}`}>
+    <div
+      className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full border text-xs font-medium ${tones[tone || "default"]}`}
+    >
       <Icon size={13} />
       <span className="whitespace-nowrap">{label}</span>
     </div>
@@ -758,27 +953,49 @@ const CreditNotePreview = ({ note }) => {
 
       <div className="flex justify-between items-start mb-8 pb-4 border-b border-gray-200 dark:border-gray-700">
         <div className="text-[11.5px] space-y-0.5">
-          <p className="font-semibold text-gray-800 dark:text-gray-100">Fidha</p>
+          <p className="font-semibold text-gray-800 dark:text-gray-100">
+            Fidha
+          </p>
           <p className="text-gray-500">Keralam</p>
           <p className="text-gray-500">India</p>
           <p className="text-gray-500">fidh3549@gmail.com</p>
         </div>
         <div className="text-right">
-          <h1 className="text-xl font-semibold tracking-tight text-gray-800 dark:text-gray-100">Credit note</h1>
-          <p className="text-[11px] text-gray-500 mt-1">#{note.creditNoteNumber}</p>
+          <h1 className="text-xl font-semibold tracking-tight text-gray-800 dark:text-gray-100">
+            Credit note
+          </h1>
+          <p className="text-[11px] text-gray-500 mt-1">
+            #{note.creditNoteNumber}
+          </p>
         </div>
       </div>
 
       <div className="grid grid-cols-2 gap-4 text-[11.5px] mb-6">
         <div className="space-y-1">
-          <p className="text-[10px] font-semibold text-gray-500 uppercase tracking-wider">Bill to</p>
-          <p className="font-medium text-gray-800 dark:text-gray-100">{note.customerName || "—"}</p>
-          {note.customerEmail && <p className="text-gray-500">{note.customerEmail}</p>}
+          <p className="text-[10px] font-semibold text-gray-500 uppercase tracking-wider">
+            Bill to
+          </p>
+          <p className="font-medium text-gray-800 dark:text-gray-100">
+            {note.customerName || "—"}
+          </p>
+          {note.customerEmail && (
+            <p className="text-gray-500">{note.customerEmail}</p>
+          )}
         </div>
         <div className="text-right space-y-0.5 text-gray-500">
-          <p>Credit date <span className="text-gray-800 dark:text-gray-100 ml-1">{note.date || "—"}</span></p>
+          <p>
+            Credit date{" "}
+            <span className="text-gray-800 dark:text-gray-100 ml-1">
+              {note.date || "—"}
+            </span>
+          </p>
           {note.reference && (
-            <p>Reference <span className="text-gray-800 dark:text-gray-100 ml-1">{note.reference}</span></p>
+            <p>
+              Reference{" "}
+              <span className="text-gray-800 dark:text-gray-100 ml-1">
+                {note.reference}
+              </span>
+            </p>
           )}
         </div>
       </div>
@@ -786,28 +1003,58 @@ const CreditNotePreview = ({ note }) => {
       <table className="w-full border-collapse text-[11.5px] mb-4">
         <thead>
           <tr className="bg-gray-50 dark:bg-gray-700/50 border-y border-gray-200 dark:border-gray-700">
-            <th className="text-left text-[10px] font-semibold text-gray-500 dark:text-gray-400 py-2 px-2 w-6">#</th>
-            <th className="text-left text-[10px] font-semibold text-gray-500 dark:text-gray-400 py-2 px-2">Item</th>
-            <th className="text-right text-[10px] font-semibold text-gray-500 dark:text-gray-400 py-2 px-2">Qty</th>
-            <th className="text-right text-[10px] font-semibold text-gray-500 dark:text-gray-400 py-2 px-2">Rate</th>
-            <th className="text-right text-[10px] font-semibold text-gray-500 dark:text-gray-400 py-2 px-2">Amount</th>
+            <th className="text-left text-[10px] font-semibold text-gray-500 dark:text-gray-400 py-2 px-2 w-6">
+              #
+            </th>
+            <th className="text-left text-[10px] font-semibold text-gray-500 dark:text-gray-400 py-2 px-2">
+              Item
+            </th>
+            <th className="text-right text-[10px] font-semibold text-gray-500 dark:text-gray-400 py-2 px-2">
+              Qty
+            </th>
+            <th className="text-right text-[10px] font-semibold text-gray-500 dark:text-gray-400 py-2 px-2">
+              Rate
+            </th>
+            <th className="text-right text-[10px] font-semibold text-gray-500 dark:text-gray-400 py-2 px-2">
+              Amount
+            </th>
           </tr>
         </thead>
         <tbody>
           {items.length === 0 ? (
             <tr>
-              <td colSpan={5} className="py-4 text-center text-gray-400 text-[11px]">No items</td>
+              <td
+                colSpan={5}
+                className="py-4 text-center text-gray-400 text-[11px]"
+              >
+                No items
+              </td>
             </tr>
           ) : (
             items.map((item, idx) => (
-              <tr key={item.id ?? idx} className="border-b border-gray-200 dark:border-gray-700">
-                <td className="py-2 px-2 text-gray-400 tabular-nums">{idx + 1}</td>
-                <td className="py-2 px-2">
-                  <p className="font-medium text-gray-800 dark:text-gray-100">{item.name}</p>
-                  {item.description && <p className="text-[10px] text-gray-500 mt-0.5">{item.description}</p>}
+              <tr
+                key={item.id ?? idx}
+                className="border-b border-gray-200 dark:border-gray-700"
+              >
+                <td className="py-2 px-2 text-gray-400 tabular-nums">
+                  {idx + 1}
                 </td>
-                <td className="py-2 px-2 text-right tabular-nums">{Number(item.qty || 0).toFixed(2)}</td>
-                <td className="py-2 px-2 text-right tabular-nums">{Number(item.rate || 0).toFixed(2)}</td>
+                <td className="py-2 px-2">
+                  <p className="font-medium text-gray-800 dark:text-gray-100">
+                    {item.name}
+                  </p>
+                  {item.description && (
+                    <p className="text-[10px] text-gray-500 mt-0.5">
+                      {item.description}
+                    </p>
+                  )}
+                </td>
+                <td className="py-2 px-2 text-right tabular-nums">
+                  {Number(item.qty || 0).toFixed(2)}
+                </td>
+                <td className="py-2 px-2 text-right tabular-nums">
+                  {Number(item.rate || 0).toFixed(2)}
+                </td>
                 <td className="py-2 px-2 text-right tabular-nums">
                   {(Number(item.qty || 0) * Number(item.rate || 0)).toFixed(2)}
                 </td>
@@ -821,29 +1068,39 @@ const CreditNotePreview = ({ note }) => {
         <div className="w-64 text-[11.5px]">
           <div className="flex justify-between py-1 text-gray-500">
             <span>Subtotal</span>
-            <span className="text-gray-800 dark:text-gray-100 tabular-nums">{subtotal.toFixed(2)}</span>
+            <span className="text-gray-800 dark:text-gray-100 tabular-nums">
+              {subtotal.toFixed(2)}
+            </span>
           </div>
           <div className="flex justify-between py-2 border-t border-gray-200 dark:border-gray-700 font-semibold text-gray-800 dark:text-gray-100">
             <span>Total</span>
-            <span className="tabular-nums">{currency} {total.toFixed(2)}</span>
+            <span className="tabular-nums">
+              {currency} {total.toFixed(2)}
+            </span>
           </div>
           <div className="flex justify-between py-1.5 bg-gray-50 dark:bg-gray-700/50 px-2 rounded mt-1 text-gray-700 dark:text-gray-300">
             <span className="font-medium">Credits remaining</span>
-            <span className="font-semibold tabular-nums">{currency} {creditsRemaining.toFixed(2)}</span>
+            <span className="font-semibold tabular-nums">
+              {currency} {creditsRemaining.toFixed(2)}
+            </span>
           </div>
         </div>
       </div>
 
       {note.notes && (
         <div className="mt-8 text-[10.5px] text-gray-500">
-          <p className="text-[9.5px] uppercase tracking-wider text-gray-400 mb-0.5">Customer notes</p>
+          <p className="text-[9.5px] uppercase tracking-wider text-gray-400 mb-0.5">
+            Customer notes
+          </p>
           <p className="italic">{note.notes}</p>
         </div>
       )}
 
       {note.terms && (
         <div className="mt-4 text-[10.5px] text-gray-500">
-          <p className="text-[9.5px] uppercase tracking-wider text-gray-400 mb-0.5">Terms & conditions</p>
+          <p className="text-[9.5px] uppercase tracking-wider text-gray-400 mb-0.5">
+            Terms & conditions
+          </p>
           <p>{note.terms}</p>
         </div>
       )}

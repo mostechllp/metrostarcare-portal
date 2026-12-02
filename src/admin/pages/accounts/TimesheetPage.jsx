@@ -15,6 +15,7 @@ import {
   exportTimesheets,
   exportTimesheetsExcel,
   exportTimesheetsPdf,
+  importTimesheets,
   clearSelectedTimesheet,
 } from "../../store/slices/accounts/timesheetsSlice";
 import {
@@ -30,13 +31,17 @@ import {
   Edit2,
   Calendar,
   Download,
+  Upload,
   FileSpreadsheet,
   Send,
   ChevronLeft,
   ChevronRight,
   MessageSquare,
+  Loader2,
 } from "lucide-react";
 import ConfirmModal from "../../components/common/ConfirmModal";
+import ExportModal from "../../../components/common/ExportModal";
+import ImportModal from "../../../components/common/ImportModal";
 
 /* ---------- primitives ---------- */
 
@@ -128,6 +133,19 @@ const emptyForm = () => ({
   notes: "",
 });
 
+/* ---------- import columns (mirror the API contract) ---------- */
+
+const TIMESHEET_IMPORT_COLUMNS = [
+  { name: "Date", required: true, hint: "YYYY-MM-DD" },
+  { name: "Project", required: true, hint: "Project name or id" },
+  { name: "Time Spent", required: true, hint: "HH:MM or decimal hours" },
+  { name: "Task", hint: "Task name or id" },
+  { name: "User", hint: "Email or full name" },
+  { name: "Billable", hint: "true / false / yes / no" },
+  { name: "Status", hint: "Unbilled / Billed" },
+  { name: "Notes" },
+];
+
 /* ---------- page ---------- */
 
 const TimesheetPage = () => {
@@ -162,6 +180,10 @@ const TimesheetPage = () => {
   const [formData, setFormData] = useState(emptyForm);
   const [showMoreMenu, setShowMoreMenu] = useState(false);
   const menuRef = useRef(null);
+
+  // Import / Export modals
+  const [isImportModalOpen, setIsImportModalOpen] = useState(false);
+  const [isExportModalOpen, setIsExportModalOpen] = useState(false);
 
   const activeEntry =
     selectedTimesheet && previewEntry && selectedTimesheet.id === previewEntry.id
@@ -219,7 +241,7 @@ const TimesheetPage = () => {
     if (!formData.projectId) return tasks;
     const scoped = tasks.filter(
       (t) =>
-        !t.project_id || String(t.project_id) === String(formData.projectId)
+        !t.project_id || String(t.project_id) === String(formData.projectId),
     );
     return scoped.length > 0 ? scoped : tasks;
   }, [formOptions?.tasks, formData.projectId]);
@@ -279,9 +301,7 @@ const TimesheetPage = () => {
 
     try {
       if (editingEntry) {
-        await dispatch(
-          updateTimesheet({ id: editingEntry.id, formData })
-        ).unwrap();
+        await dispatch(updateTimesheet({ id: editingEntry.id, formData })).unwrap();
         toast.success("Time entry updated");
       } else {
         await dispatch(createTimesheet(formData)).unwrap();
@@ -314,7 +334,7 @@ const TimesheetPage = () => {
         addTimesheetComment({
           timesheetId: activeEntry.id,
           body: commentBody.trim(),
-        })
+        }),
       ).unwrap();
       setCommentBody("");
       toast.success("Comment added");
@@ -330,7 +350,7 @@ const TimesheetPage = () => {
         deleteTimesheetComment({
           timesheetId: activeEntry.id,
           commentId,
-        })
+        }),
       ).unwrap();
       toast.success("Comment deleted");
     } catch (err) {
@@ -338,15 +358,16 @@ const TimesheetPage = () => {
     }
   };
 
+  /* ---- EXPORT (via ExportModal) ---- */
   const handleExport = async (format) => {
-    setShowMoreMenu(false);
     const exportParams = { ...filterParams };
     delete exportParams.page;
     delete exportParams.per_page;
+
     const thunk =
       format === "pdf"
         ? exportTimesheetsPdf
-        : format === "excel"
+        : format === "xlsx"
           ? exportTimesheetsExcel
           : exportTimesheets;
 
@@ -354,9 +375,16 @@ const TimesheetPage = () => {
       const { blob, filename } = await dispatch(thunk(exportParams)).unwrap();
       saveAs(blob, filename);
       toast.success(`Exported ${filename}`);
+      setIsExportModalOpen(false);
     } catch (err) {
       toast.error(typeof err === "string" ? err : "Export failed");
     }
+  };
+
+  /* ---- IMPORT (via ImportModal) ---- */
+  const handleImportSubmit = async (formDataPayload) => {
+    await dispatch(importTimesheets(formDataPayload)).unwrap();
+    toast.success("Timesheets imported");
   };
 
   const clearAllFilters = () => {
@@ -369,7 +397,8 @@ const TimesheetPage = () => {
   };
 
   /* ---- stats ---- */
-  const totalEntries = summary?.total_entries ?? meta?.total ?? timesheets.length;
+  const totalEntries =
+    summary?.total_entries ?? meta?.total ?? timesheets.length;
   const billableEntries =
     summary?.billable_entries ?? timesheets.filter((t) => t.billable).length;
   const unbilledEntries =
@@ -390,24 +419,9 @@ const TimesheetPage = () => {
     <div className="w-full overflow-x-hidden">
       {/* ---- Stats Cards ---- */}
       <div className="stats-grid grid grid-cols-2 md:grid-cols-4 gap-3 md:gap-4 mb-6">
-        <MiniStat
-          label="Total Entries"
-          value={totalEntries}
-          icon="fas fa-clock"
-          color="green"
-        />
-        <MiniStat
-          label="Billable"
-          value={billableEntries}
-          icon="fas fa-circle-check"
-          color="blue"
-        />
-        <MiniStat
-          label="Non-billable"
-          value={unbilledEntries}
-          icon="fas fa-circle-minus"
-          color="violet"
-        />
+        <MiniStat label="Total Entries" value={totalEntries} icon="fas fa-clock" color="green" />
+        <MiniStat label="Billable" value={billableEntries} icon="fas fa-circle-check" color="blue" />
+        <MiniStat label="Non-billable" value={unbilledEntries} icon="fas fa-circle-minus" color="violet" />
         <MiniStat
           label="Total Hours"
           value={`${Number(totalHours).toFixed(1)}h`}
@@ -442,6 +456,30 @@ const TimesheetPage = () => {
             <Filter size={15} />
           </GhostBtn>
 
+          {/* Import (moved out of menu) */}
+          <button
+            type="button"
+            onClick={() => setIsImportModalOpen(true)}
+            className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 text-xs md:text-sm font-medium text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-full hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors"
+          >
+            <Upload size={14} /> Import
+          </button>
+
+          {/* Export (moved out of menu) */}
+          <button
+            type="button"
+            onClick={() => setIsExportModalOpen(true)}
+            disabled={exporting}
+            className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 text-xs md:text-sm font-medium text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-full hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors disabled:opacity-60"
+          >
+            {exporting ? (
+              <Loader2 size={14} className="animate-spin" />
+            ) : (
+              <Download size={14} />
+            )}
+            Export
+          </button>
+
           <button
             type="button"
             onClick={openCreateModal}
@@ -449,49 +487,6 @@ const TimesheetPage = () => {
           >
             <Plus size={14} /> New Entry
           </button>
-
-          <div className="relative" ref={menuRef}>
-            <button
-              type="button"
-              onClick={() => setShowMoreMenu((v) => !v)}
-              disabled={exporting}
-              className="inline-flex items-center justify-center px-2.5 py-1.5 text-gray-600 dark:text-gray-300 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-full hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors disabled:opacity-50"
-              aria-label="More options"
-            >
-              <MoreHorizontal size={16} />
-            </button>
-            {showMoreMenu && (
-              <div className="absolute right-0 mt-1 w-52 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl shadow-lg z-30 py-1.5 overflow-hidden">
-                <MenuItem
-                  icon={Filter}
-                  label={showFilters ? "Hide Filters" : "Show Filters"}
-                  onClick={() => {
-                    setShowFilters((v) => !v);
-                    setShowMoreMenu(false);
-                  }}
-                />
-                <div className="my-1 border-t border-gray-100 dark:border-gray-700" />
-                <MenuItem
-                  icon={Download}
-                  label="Export CSV"
-                  disabled={exporting}
-                  onClick={() => handleExport("csv")}
-                />
-                <MenuItem
-                  icon={FileSpreadsheet}
-                  label="Export Excel"
-                  disabled={exporting}
-                  onClick={() => handleExport("excel")}
-                />
-                <MenuItem
-                  icon={FileText}
-                  label="Export PDF"
-                  disabled={exporting}
-                  onClick={() => handleExport("pdf")}
-                />
-              </div>
-            )}
-          </div>
         </div>
       </div>
 
@@ -598,49 +593,27 @@ const TimesheetPage = () => {
               <table className="w-full border-collapse">
                 <thead>
                   <tr className="bg-gray-50 dark:bg-gray-700/50 border-b border-gray-200 dark:border-gray-700">
-                    <th className="px-3 md:px-4 py-2 md:py-3 text-left text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400">
-                      Date
-                    </th>
-                    <th className="px-3 md:px-4 py-2 md:py-3 text-left text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400">
-                      Project
-                    </th>
-                    <th className="px-3 md:px-4 py-2 md:py-3 text-left text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400">
-                      Customer
-                    </th>
-                    <th className="px-3 md:px-4 py-2 md:py-3 text-left text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400">
-                      Task
-                    </th>
-                    <th className="px-3 md:px-4 py-2 md:py-3 text-left text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400">
-                      User
-                    </th>
-                    <th className="px-3 md:px-4 py-2 md:py-3 text-left text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400">
-                      Status
-                    </th>
-                    <th className="px-3 md:px-4 py-2 md:py-3 text-right text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400">
-                      Time
-                    </th>
-                    <th className="px-3 md:px-4 py-2 md:py-3 text-right text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400">
-                      Action
-                    </th>
+                    <th className="px-3 md:px-4 py-2 md:py-3 text-left text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400">Date</th>
+                    <th className="px-3 md:px-4 py-2 md:py-3 text-left text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400">Project</th>
+                    <th className="px-3 md:px-4 py-2 md:py-3 text-left text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400">Customer</th>
+                    <th className="px-3 md:px-4 py-2 md:py-3 text-left text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400">Task</th>
+                    <th className="px-3 md:px-4 py-2 md:py-3 text-left text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400">User</th>
+                    <th className="px-3 md:px-4 py-2 md:py-3 text-left text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400">Status</th>
+                    <th className="px-3 md:px-4 py-2 md:py-3 text-right text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400">Time</th>
+                    <th className="px-3 md:px-4 py-2 md:py-3 text-right text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400">Action</th>
                   </tr>
                 </thead>
 
                 <tbody>
                   {loading && timesheets.length === 0 ? (
                     <tr>
-                      <td
-                        colSpan={8}
-                        className="px-6 py-12 text-center text-xs md:text-[13px] text-gray-500"
-                      >
+                      <td colSpan={8} className="px-6 py-12 text-center text-xs md:text-[13px] text-gray-500">
                         Loading timesheets…
                       </td>
                     </tr>
                   ) : timesheets.length === 0 ? (
                     <tr>
-                      <td
-                        colSpan={8}
-                        className="px-6 py-12 text-center text-xs md:text-[13px] text-gray-500"
-                      >
+                      <td colSpan={8} className="px-6 py-12 text-center text-xs md:text-[13px] text-gray-500">
                         No entries match the current filters.
                       </td>
                     </tr>
@@ -683,7 +656,8 @@ const TimesheetPage = () => {
                                 : "bg-gray-100 text-gray-600 dark:bg-gray-700 dark:text-gray-300"
                             }`}
                           >
-                            {entry.status || (entry.billable ? "Unbilled" : "Non-billable")}
+                            {entry.status ||
+                              (entry.billable ? "Unbilled" : "Non-billable")}
                           </span>
                         </td>
                         <td className="px-3 md:px-4 py-2 md:py-3 text-right text-xs md:text-sm font-semibold text-gray-800 dark:text-gray-100 tabular-nums">
@@ -710,7 +684,6 @@ const TimesheetPage = () => {
             </div>
           </div>
 
-          {/* ---- Pagination ---- */}
           {meta?.last_page > 1 && (
             <div className="flex items-center justify-between px-4 sm:px-5 py-3 border-t border-gray-200 dark:border-gray-700 text-xs text-gray-500">
               <span>
@@ -729,9 +702,7 @@ const TimesheetPage = () => {
                 <button
                   type="button"
                   disabled={meta.current_page >= meta.last_page || loading}
-                  onClick={() =>
-                    setPage((p) => Math.min(meta.last_page, p + 1))
-                  }
+                  onClick={() => setPage((p) => Math.min(meta.last_page, p + 1))}
                   className="p-1.5 rounded-lg border border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-700 disabled:opacity-40"
                   aria-label="Next page"
                 >
@@ -743,7 +714,7 @@ const TimesheetPage = () => {
         </Card>
       )}
 
-      {/* ---- Slide-over detail ---- */}
+      {/* ---- Slide-over detail (unchanged) ---- */}
       {activeEntry && (
         <>
           <div
@@ -751,7 +722,6 @@ const TimesheetPage = () => {
             onClick={closeDetail}
           />
           <aside className="fixed top-0 right-0 h-full w-full md:w-[420px] bg-gray-50 dark:bg-gray-900 shadow-2xl z-50 flex flex-col border-l border-gray-200 dark:border-gray-700 animate-slide-in">
-            {/* Header */}
             <div className="px-5 py-4 border-b border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 flex items-start justify-between gap-3">
               <div className="min-w-0">
                 <p className="text-[11px] font-medium text-gray-500 uppercase tracking-wider">
@@ -762,17 +732,8 @@ const TimesheetPage = () => {
                 </h2>
               </div>
               <div className="flex items-center gap-1 shrink-0">
-                <IconAction
-                  icon={Edit2}
-                  label="Edit"
-                  onClick={() => openEditModal(activeEntry)}
-                />
-                <IconAction
-                  icon={Trash2}
-                  label="Delete"
-                  tone="danger"
-                  onClick={() => setDeleteTarget(activeEntry)}
-                />
+                <IconAction icon={Edit2} label="Edit" onClick={() => openEditModal(activeEntry)} />
+                <IconAction icon={Trash2} label="Delete" tone="danger" onClick={() => setDeleteTarget(activeEntry)} />
                 <button
                   type="button"
                   onClick={closeDetail}
@@ -784,7 +745,6 @@ const TimesheetPage = () => {
               </div>
             </div>
 
-            {/* Summary */}
             <div className="px-5 py-5">
               <Card className="p-5 text-center relative">
                 <div className="absolute top-3 right-3 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-300 rounded-full">
@@ -801,7 +761,6 @@ const TimesheetPage = () => {
               </Card>
             </div>
 
-            {/* Tabs */}
             <div className="px-5 bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700">
               <div className="flex gap-1 -mb-px">
                 <button
@@ -835,7 +794,6 @@ const TimesheetPage = () => {
               </div>
             </div>
 
-            {/* Tab Content */}
             <div className="flex-1 overflow-y-auto px-5 py-5 space-y-4">
               {activeTab === "details" ? (
                 <>
@@ -844,10 +802,7 @@ const TimesheetPage = () => {
                     <DetailItem label="Customer" value={activeEntry.customerName} />
                     <DetailItem label="Task" value={activeEntry.taskName} />
                     <DetailItem label="User" value={activeEntry.userName} />
-                    <DetailItem
-                      label="Billable"
-                      value={activeEntry.billable ? "Yes" : "No"}
-                    />
+                    <DetailItem label="Billable" value={activeEntry.billable ? "Yes" : "No"} />
                   </Card>
 
                   {activeEntry.notes && (
@@ -882,13 +837,9 @@ const TimesheetPage = () => {
                   </form>
 
                   {detailLoading ? (
-                    <p className="text-xs text-gray-500 text-center py-6">
-                      Loading comments…
-                    </p>
+                    <p className="text-xs text-gray-500 text-center py-6">Loading comments…</p>
                   ) : !activeEntry.comments?.length ? (
-                    <p className="text-xs text-gray-500 text-center py-6">
-                      No comments yet.
-                    </p>
+                    <p className="text-xs text-gray-500 text-center py-6">No comments yet.</p>
                   ) : (
                     <div className="space-y-2.5">
                       {activeEntry.comments.map((c) => (
@@ -925,11 +876,10 @@ const TimesheetPage = () => {
         </>
       )}
 
-      {/* ---- Create / Edit log entry modal ---- */}
+      {/* ---- Create / Edit modal (unchanged) ---- */}
       {isModalOpen && (
         <div className="fixed inset-0 bg-gray-900/50 backdrop-blur-[1px] z-[60] flex items-start justify-center pt-8 sm:pt-16 px-4 overflow-y-auto">
           <div className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl shadow-xl w-full max-w-lg overflow-hidden animate-fade-in">
-            {/* Header */}
             <div className="px-5 py-4 border-b border-gray-200 dark:border-gray-700 flex items-start justify-between gap-3">
               <div>
                 <p className="text-[11px] font-medium text-gray-500 uppercase tracking-wider">
@@ -949,7 +899,6 @@ const TimesheetPage = () => {
               </button>
             </div>
 
-            {/* Body */}
             <div className="px-5 py-5 space-y-4 max-h-[65vh] overflow-y-auto">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-4">
                 <Field label="Date" required>
@@ -966,9 +915,7 @@ const TimesheetPage = () => {
                     type="text"
                     placeholder="HH:MM"
                     value={formData.timeSpent}
-                    onChange={(e) =>
-                      handleFormChange("timeSpent", e.target.value)
-                    }
+                    onChange={(e) => handleFormChange("timeSpent", e.target.value)}
                     className="w-full px-3 py-2 text-sm bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-gray-800 dark:text-gray-100 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-green-500/20 focus:border-green-400 transition tabular-nums"
                   />
                 </Field>
@@ -1029,8 +976,10 @@ const TimesheetPage = () => {
                     className="w-full px-3 py-2 text-sm bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-gray-800 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-green-500/20 focus:border-green-400 transition"
                   >
                     {statuses.map((s) => {
-                      const val = typeof s === "string" ? s : s.value ?? s.name ?? s.id;
-                      const label = typeof s === "string" ? s : s.label ?? s.name ?? val;
+                      const val =
+                        typeof s === "string" ? s : s.value ?? s.name ?? s.id;
+                      const label =
+                        typeof s === "string" ? s : s.label ?? s.name ?? val;
                       return (
                         <option key={val} value={val}>
                           {label}
@@ -1044,9 +993,7 @@ const TimesheetPage = () => {
                   <input
                     type="checkbox"
                     checked={formData.billable}
-                    onChange={(e) =>
-                      handleFormChange("billable", e.target.checked)
-                    }
+                    onChange={(e) => handleFormChange("billable", e.target.checked)}
                     className="rounded border-gray-300 dark:border-gray-600 text-green-500 focus:ring-green-400"
                   />
                   Billable
@@ -1064,7 +1011,6 @@ const TimesheetPage = () => {
               </Field>
             </div>
 
-            {/* Footer */}
             <div className="px-5 py-3 bg-gray-50 dark:bg-gray-900/50 border-t border-gray-200 dark:border-gray-700 flex items-center justify-end gap-2">
               <button
                 type="button"
@@ -1079,11 +1025,7 @@ const TimesheetPage = () => {
                 disabled={submitting}
                 className="px-4 py-1.5 text-xs md:text-sm font-semibold text-white bg-green-500 hover:bg-green-600 rounded-full shadow-md hover:shadow-lg transition-all disabled:opacity-50"
               >
-                {submitting
-                  ? "Saving…"
-                  : editingEntry
-                    ? "Update entry"
-                    : "Save entry"}
+                {submitting ? "Saving…" : editingEntry ? "Update entry" : "Save entry"}
               </button>
             </div>
           </div>
@@ -1099,6 +1041,32 @@ const TimesheetPage = () => {
         confirmText={submitting ? "Deleting…" : "Delete"}
         variant="danger"
         isLoading={submitting}
+      />
+
+      {/* ---- Import modal ---- */}
+      <ImportModal
+        isOpen={isImportModalOpen}
+        onClose={() => setIsImportModalOpen(false)}
+        onImport={handleImportSubmit}
+        title="Import Timesheets"
+        subtitle="Upload a spreadsheet to bulk-import time entries."
+        columns={TIMESHEET_IMPORT_COLUMNS}
+        onSuccess={() => {
+          dispatch(fetchTimesheets(filterParams));
+        }}
+      />
+
+      {/* ---- Export modal ---- */}
+      <ExportModal
+        isOpen={isExportModalOpen}
+        onClose={() => setIsExportModalOpen(false)}
+        onExport={handleExport}
+        title="Export Timesheets"
+        subtitle="Download your time entries"
+        totalRecords={meta?.total ?? timesheets.length}
+        formats={["csv", "xlsx", "pdf"]}
+        defaultFormat="csv"
+        isExporting={exporting}
       />
 
       <style>{`
@@ -1141,17 +1109,11 @@ const MiniStat = ({ label, value, icon, color, isMoney }) => {
   return (
     <div className="bg-white dark:bg-gray-800 rounded-xl p-3 md:p-4 border border-gray-200 dark:border-gray-700 transition-all hover:-translate-y-0.5 hover:shadow-soft">
       <div className="flex justify-between items-start mb-1 md:mb-2">
-        <div
-          className={`w-8 h-8 md:w-10 md:h-10 ${bg} rounded-xl flex items-center justify-center`}
-        >
+        <div className={`w-8 h-8 md:w-10 md:h-10 ${bg} rounded-xl flex items-center justify-center`}>
           <i className={`${icon} ${fg} text-sm md:text-lg`}></i>
         </div>
       </div>
-      <div
-        className={`text-xl md:text-2xl font-bold ${fg} tabular-nums ${
-          isMoney ? "truncate" : ""
-        }`}
-      >
+      <div className={`text-xl md:text-2xl font-bold ${fg} tabular-nums ${isMoney ? "truncate" : ""}`}>
         {value}
       </div>
       <div className="text-[10px] md:text-xs text-gray-500 dark:text-gray-400 font-medium">
@@ -1196,9 +1158,7 @@ const EmptyState = ({ onCreate }) => {
             <React.Fragment key={s.label}>
               <LifeStep icon={s.icon} label={s.label} tone={s.tone} />
               {i < steps.length - 1 && (
-                <span className="text-gray-300 dark:text-gray-600 text-xs">
-                  →
-                </span>
+                <span className="text-gray-300 dark:text-gray-600 text-xs">→</span>
               )}
             </React.Fragment>
           ))}
@@ -1211,10 +1171,7 @@ const EmptyState = ({ onCreate }) => {
           "Mark entries as billable to include in invoices",
           "Track who logged time and when",
         ].map((b) => (
-          <div
-            key={b}
-            className="flex items-start gap-2 text-xs md:text-[12.5px] text-gray-600 dark:text-gray-300"
-          >
+          <div key={b} className="flex items-start gap-2 text-xs md:text-[12.5px] text-gray-600 dark:text-gray-300">
             <CheckCircle2 size={14} className="text-green-500 mt-0.5 shrink-0" />
             <span>{b}</span>
           </div>
@@ -1226,17 +1183,13 @@ const EmptyState = ({ onCreate }) => {
 
 const LifeStep = ({ icon: Icon, label, tone }) => {
   const tones = {
-    default:
-      "bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-200 border-gray-200 dark:border-gray-700",
+    default: "bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-200 border-gray-200 dark:border-gray-700",
     pos: "bg-green-50 dark:bg-green-900/20 text-green-700 dark:text-green-300 border-green-100 dark:border-green-900/40",
-    accent:
-      "bg-blue-50 dark:bg-blue-900/20 text-blue-700 dark:text-blue-300 border-blue-100 dark:border-blue-900/40",
+    accent: "bg-blue-50 dark:bg-blue-900/20 text-blue-700 dark:text-blue-300 border-blue-100 dark:border-blue-900/40",
   };
   return (
     <div
-      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-[12px] font-medium ${
-        tones[tone || "default"]
-      }`}
+      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-[12px] font-medium ${tones[tone || "default"]}`}
     >
       <Icon size={13} />
       <span className="whitespace-nowrap">{label}</span>

@@ -47,7 +47,24 @@ const fromBackendQuote = (q) => {
     updatedAt: q.updated_at ?? null,
     salesOrderId:
       q.sales_order_id ?? q.salesOrderId ?? q.converted_sales_order_id ?? null,
+    salesOrderNumber: q.sales_order_number ?? q.salesOrderNumber ?? null,
+    isConvertedToSalesOrder: Boolean(
+      q.is_converted_to_sales_order ??
+      q.isConvertedToSalesOrder ??
+      q.sales_order_id ??
+      q.sales_order_number,
+    ),
     convertedAt: q.converted_at ?? q.convertedAt ?? null,
+
+    // Invoice conversion
+    invoiceId: q.invoice_id ?? q.invoiceId ?? null,
+    invoiceNumber: q.invoice_number ?? q.invoiceNumber ?? null,
+    isConvertedToInvoice: Boolean(
+      q.is_converted_to_invoice ??
+      q.isConvertedToInvoice ??
+      q.invoice_id ??
+      q.invoice_number,
+    ),
   };
 };
 
@@ -310,7 +327,9 @@ export const saveNumberPreferences = createAsyncThunk(
           p.restart_fiscal_year ?? p.restartFiscalYear ?? false,
       };
     } catch (err) {
-      return rejectWithValue(apiError(err, "Failed to save number preferences"));
+      return rejectWithValue(
+        apiError(err, "Failed to save number preferences"),
+      );
     }
   },
 );
@@ -322,9 +341,7 @@ export const exportQuotes = createAsyncThunk(
   async ({ format = "csv", ...params }, { rejectWithValue }) => {
     try {
       const endpoint =
-        format === "pdf"
-          ? `${BASE}/export/pdf`
-          : `${BASE}/export/excel`;
+        format === "pdf" ? `${BASE}/export/pdf` : `${BASE}/export/excel`;
 
       const query = {
         ...params,
@@ -422,7 +439,10 @@ export const sendQuoteEmail = createAsyncThunk(
       if (message && String(message).trim())
         payload.message = String(message).trim();
 
-      const { data } = await apiClient.post(`${BASE}/${id}/send-email`, payload);
+      const { data } = await apiClient.post(
+        `${BASE}/${id}/send-email`,
+        payload,
+      );
       const rawQuote =
         data?.data?.quote ??
         (data?.data?.id ? data.data : null) ??
@@ -470,6 +490,39 @@ export const convertQuoteToSalesOrder = createAsyncThunk(
     } catch (err) {
       return rejectWithValue(
         apiError(err, "Failed to convert quote to sales order"),
+      );
+    }
+  },
+);
+
+export const convertQuoteToInvoice = createAsyncThunk(
+  "quotes/convertQuoteToInvoice",
+  async (id, { rejectWithValue }) => {
+    try {
+      const { data } = await apiClient.post(`${BASE}/${id}/convert-to-invoice`);
+      const raw = data?.data ?? data ?? {};
+      const rawQuote = raw.quote?.id
+        ? raw.quote
+        : raw.id && (raw.quote_number || raw.quoteNumber)
+          ? raw
+          : null;
+      const invoice =
+        raw.invoice ??
+        raw.invoice_data ??
+        (raw.id && !(raw.quote_number || raw.quoteNumber) ? raw : null);
+      const invoiceId =
+        invoice?.id ?? raw.invoice_id ?? raw.invoiceId ?? raw.data?.id ?? null;
+
+      return {
+        id,
+        quote: rawQuote ? fromBackendQuote(rawQuote) : null,
+        invoice,
+        invoiceId,
+        message: data?.message || "Quote converted to Invoice",
+      };
+    } catch (err) {
+      return rejectWithValue(
+        apiError(err, "Failed to convert quote to invoice"),
       );
     }
   },
@@ -648,97 +701,133 @@ const quotesSlice = createSlice({
         s.submitting = false;
         s.error = a.payload;
       });
-      /* number preferences */
-builder
-  .addCase(fetchNumberPreferences.fulfilled, (s, a) => {
-    s.numberPreferences = a.payload;
-  })
-  .addCase(saveNumberPreferences.fulfilled, (s, a) => {
-    s.numberPreferences = a.payload;
-  });
+    /* number preferences */
+    builder
+      .addCase(fetchNumberPreferences.fulfilled, (s, a) => {
+        s.numberPreferences = a.payload;
+      })
+      .addCase(saveNumberPreferences.fulfilled, (s, a) => {
+        s.numberPreferences = a.payload;
+      });
 
-/* import */
-builder
-  .addCase(importQuotes.pending, (s) => {
-    s.submitting = true;
-    s.error = null;
-  })
-  .addCase(importQuotes.fulfilled, (s) => {
-    s.submitting = false;
-  })
-  .addCase(importQuotes.rejected, (s, a) => {
-    s.submitting = false;
-    s.error = a.payload;
-  });
+    /* import */
+    builder
+      .addCase(importQuotes.pending, (s) => {
+        s.submitting = true;
+        s.error = null;
+      })
+      .addCase(importQuotes.fulfilled, (s) => {
+        s.submitting = false;
+      })
+      .addCase(importQuotes.rejected, (s, a) => {
+        s.submitting = false;
+        s.error = a.payload;
+      });
 
-/* email preview */
-builder
-  .addCase(fetchQuoteEmailPreview.pending, (s) => {
-    s.emailPreviewLoading = true;
-    s.emailPreviewError = null;
-  })
-  .addCase(fetchQuoteEmailPreview.fulfilled, (s, a) => {
-    s.emailPreviewLoading = false;
-    s.emailPreview = a.payload;
-  })
-  .addCase(fetchQuoteEmailPreview.rejected, (s, a) => {
-    s.emailPreviewLoading = false;
-    s.emailPreviewError = a.payload;
-  });
+    /* email preview */
+    builder
+      .addCase(fetchQuoteEmailPreview.pending, (s) => {
+        s.emailPreviewLoading = true;
+        s.emailPreviewError = null;
+      })
+      .addCase(fetchQuoteEmailPreview.fulfilled, (s, a) => {
+        s.emailPreviewLoading = false;
+        s.emailPreview = a.payload;
+      })
+      .addCase(fetchQuoteEmailPreview.rejected, (s, a) => {
+        s.emailPreviewLoading = false;
+        s.emailPreviewError = a.payload;
+      });
 
-/* send email */
-builder
-  .addCase(sendQuoteEmail.pending, (s) => {
-    s.sendingEmail = true;
-    s.error = null;
-  })
-  .addCase(sendQuoteEmail.fulfilled, (s, a) => {
-    s.sendingEmail = false;
-    const { id, quote } = a.payload;
-    if (quote) {
-      const idx = s.quotes.findIndex((q) => q.id === quote.id);
-      if (idx !== -1) s.quotes[idx] = quote;
-      if (s.selectedQuote?.id === quote.id) s.selectedQuote = quote;
-    } else {
-      const markSentIfDraft = (target) => {
-        if (!target || String(target.status).toLowerCase() !== "draft") return;
-        target.status = target.status === "Draft" ? "Sent" : "sent";
-      };
-      const idx = s.quotes.findIndex((q) => q.id === id);
-      if (idx !== -1) markSentIfDraft(s.quotes[idx]);
-      if (s.selectedQuote?.id === id) markSentIfDraft(s.selectedQuote);
-    }
-  })
-  .addCase(sendQuoteEmail.rejected, (s, a) => {
-    s.sendingEmail = false;
-    s.error = a.payload;
-  });
+    /* send email */
+    builder
+      .addCase(sendQuoteEmail.pending, (s) => {
+        s.sendingEmail = true;
+        s.error = null;
+      })
+      .addCase(sendQuoteEmail.fulfilled, (s, a) => {
+        s.sendingEmail = false;
+        const { id, quote } = a.payload;
+        if (quote) {
+          const idx = s.quotes.findIndex((q) => q.id === quote.id);
+          if (idx !== -1) s.quotes[idx] = quote;
+          if (s.selectedQuote?.id === quote.id) s.selectedQuote = quote;
+        } else {
+          const markSentIfDraft = (target) => {
+            if (!target || String(target.status).toLowerCase() !== "draft")
+              return;
+            target.status = target.status === "Draft" ? "Sent" : "sent";
+          };
+          const idx = s.quotes.findIndex((q) => q.id === id);
+          if (idx !== -1) markSentIfDraft(s.quotes[idx]);
+          if (s.selectedQuote?.id === id) markSentIfDraft(s.selectedQuote);
+        }
+      })
+      .addCase(sendQuoteEmail.rejected, (s, a) => {
+        s.sendingEmail = false;
+        s.error = a.payload;
+      });
 
-/* convert to sales order */
-builder
-  .addCase(convertQuoteToSalesOrder.pending, (s) => {
-    s.converting = true;
-    s.error = null;
-  })
-  .addCase(convertQuoteToSalesOrder.fulfilled, (s, a) => {
-    s.converting = false;
-    const { id, quote, salesOrderId } = a.payload;
-    if (quote) {
-      const idx = s.quotes.findIndex((q) => q.id === quote.id);
-      if (idx !== -1) s.quotes[idx] = quote;
-      if (s.selectedQuote?.id === quote.id) s.selectedQuote = quote;
-    } else if (salesOrderId) {
-      const idx = s.quotes.findIndex((q) => q.id === id);
-      if (idx !== -1) s.quotes[idx].salesOrderId = salesOrderId;
-      if (s.selectedQuote?.id === id) {
-        s.selectedQuote.salesOrderId = salesOrderId;
-      }
-    }
-  })
-  .addCase(convertQuoteToSalesOrder.rejected, (s, a) => {
-    s.converting = false;
-    s.error = a.payload;
-  });
+    /* convert to sales order */
+    builder
+      .addCase(convertQuoteToSalesOrder.pending, (s) => {
+        s.converting = true;
+        s.error = null;
+      })
+      .addCase(convertQuoteToSalesOrder.fulfilled, (s, a) => {
+        s.converting = false;
+        const { id, quote, salesOrderId } = a.payload;
+        if (quote) {
+          const idx = s.quotes.findIndex((q) => q.id === quote.id);
+          if (idx !== -1) s.quotes[idx] = quote;
+          if (s.selectedQuote?.id === quote.id) s.selectedQuote = quote;
+        } else if (salesOrderId) {
+          const patch = (t) => {
+            if (!t) return;
+            t.salesOrderId = salesOrderId;
+            t.isConvertedToSalesOrder = true;
+          };
+          const idx = s.quotes.findIndex((q) => q.id === id);
+          if (idx !== -1) patch(s.quotes[idx]);
+          if (s.selectedQuote?.id === id) patch(s.selectedQuote);
+        }
+      })
+      .addCase(convertQuoteToSalesOrder.rejected, (s, a) => {
+        s.converting = false;
+        s.error = a.payload;
+      });
+    /* convert to invoice */
+    builder
+      .addCase(convertQuoteToInvoice.pending, (s) => {
+        s.converting = true;
+        s.error = null;
+      })
+      .addCase(convertQuoteToInvoice.fulfilled, (s, a) => {
+        s.converting = false;
+        const { id, quote, invoiceId } = a.payload;
+
+        // Prefer the server-returned quote (has fresh invoice_id/number)
+        if (quote) {
+          const idx = s.quotes.findIndex((q) => q.id === quote.id);
+          if (idx !== -1) s.quotes[idx] = quote;
+          if (s.selectedQuote?.id === quote.id) s.selectedQuote = quote;
+          return;
+        }
+
+        // Fallback: patch locally so the menu immediately flips
+        const patch = (target) => {
+          if (!target) return;
+          target.isConvertedToInvoice = true;
+          if (invoiceId) target.invoiceId = invoiceId;
+        };
+        const idx = s.quotes.findIndex((q) => q.id === id);
+        if (idx !== -1) patch(s.quotes[idx]);
+        if (s.selectedQuote?.id === id) patch(s.selectedQuote);
+      })
+      .addCase(convertQuoteToInvoice.rejected, (s, a) => {
+        s.converting = false;
+        s.error = a.payload;
+      });
   },
 });
 

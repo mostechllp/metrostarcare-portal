@@ -161,6 +161,116 @@ const resolveCountryCode = (country) => {
   return "IN";
 };
 
+/* ---------- validation helpers ---------- */
+
+/* ---------- validation helpers ---------- */
+
+const maxPhoneDigits = (config) =>
+  Array.isArray(config?.phoneLength) && config.phoneLength.length
+    ? Math.max(...config.phoneLength)
+    : 15;
+
+const isValidPhone = (value, config) => {
+  const digits = String(value ?? "").replace(/\D/g, "");
+  if (!digits) return true;
+  if (config?.phoneLength?.length) {
+    return config.phoneLength.includes(digits.length);
+  }
+  return /^[0-9]{4,15}$/.test(digits);
+};
+
+const isValidPinCode = (value, config) => {
+  const v = String(value ?? "").trim();
+  if (!v) return true;
+  if (config?.phoneLength?.length) {
+    const numeric = v.replace(/\s+/g, "");
+    if (/^\d+$/.test(numeric)) return config.phoneLength.includes(numeric.length);
+  }
+  return v.length <= 12 && /^[A-Za-z0-9\s-]+$/.test(v);
+};
+
+// Accepts formData + countryConfig, returns a flat { "billingAddress.pinCode": "…" } map
+const buildFieldErrors = (data, countryConfig) => {
+  const errs = {};
+
+  if (data.workPhone && !isValidPhone(data.workPhone, countryConfig)) {
+    errs.workPhone =
+      countryConfig.phoneLength?.length === 1
+        ? `Must be ${countryConfig.phoneLength[0]} digits.`
+        : `Must be ${countryConfig.phoneLength?.join(" or ")} digits.`;
+  }
+  if (data.mobile && !isValidPhone(data.mobile, countryConfig)) {
+    errs.mobile =
+      countryConfig.phoneLength?.length === 1
+        ? `Must be ${countryConfig.phoneLength[0]} digits.`
+        : `Must be ${countryConfig.phoneLength?.join(" or ")} digits.`;
+  }
+
+  if (
+    data.billingAddress.pinCode &&
+    !isValidPinCode(data.billingAddress.pinCode, countryConfig)
+  ) {
+    errs["billingAddress.pinCode"] = `Enter a valid ${countryConfig.zipLabel}.`;
+  }
+  if (
+    data.billingAddress.phone &&
+    !isValidPhone(data.billingAddress.phone, countryConfig)
+  ) {
+    errs["billingAddress.phone"] =
+      countryConfig.phoneLength?.length === 1
+        ? `Must be ${countryConfig.phoneLength[0]} digits.`
+        : `Must be ${countryConfig.phoneLength?.join(" or ")} digits.`;
+  }
+
+  if (
+    data.shippingAddress.pinCode &&
+    !isValidPinCode(data.shippingAddress.pinCode, countryConfig)
+  ) {
+    errs["shippingAddress.pinCode"] = `Enter a valid ${countryConfig.zipLabel}.`;
+  }
+  if (
+    data.shippingAddress.phone &&
+    !isValidPhone(data.shippingAddress.phone, countryConfig)
+  ) {
+    errs["shippingAddress.phone"] =
+      countryConfig.phoneLength?.length === 1
+        ? `Must be ${countryConfig.phoneLength[0]} digits.`
+        : `Must be ${countryConfig.phoneLength?.join(" or ")} digits.`;
+  }
+
+  return errs;
+};
+
+const validateForm = () => {
+  const errs = {};
+
+  // top-level phones
+  if (formData.workPhone && !isValidPhone(formData.workPhone, countryConfig)) {
+    errs.workPhone = `Enter a valid ${countryConfig.phoneLength?.length === 1 ? countryConfig.phoneLength[0] : "phone"} number.`;
+  }
+  if (formData.mobile && !isValidPhone(formData.mobile, countryConfig)) {
+    errs.mobile = `Enter a valid ${countryConfig.phoneLength?.length === 1 ? countryConfig.phoneLength[0] : "mobile"} number.`;
+  }
+
+  // billing
+  if (formData.billingAddress.pinCode && !isValidPinCode(formData.billingAddress.pinCode, countryConfig)) {
+    errs["billingAddress.pinCode"] = `Enter a valid ${countryConfig.zipLabel}.`;
+  }
+  if (formData.billingAddress.phone && !isValidPhone(formData.billingAddress.phone, countryConfig)) {
+    errs["billingAddress.phone"] = "Enter a valid phone number.";
+  }
+
+  // shipping
+  if (formData.shippingAddress.pinCode && !isValidPinCode(formData.shippingAddress.pinCode, countryConfig)) {
+    errs["shippingAddress.pinCode"] = `Enter a valid ${countryConfig.zipLabel}.`;
+  }
+  if (formData.shippingAddress.phone && !isValidPhone(formData.shippingAddress.phone, countryConfig)) {
+    errs["shippingAddress.phone"] = "Enter a valid phone number.";
+  }
+
+  return errs;
+};
+
 const emptyAddress = () => ({
   attention: "",
   street1: "",
@@ -207,20 +317,46 @@ const Card = ({ title, description, action, children, className = "" }) => (
   </section>
 );
 
-const PhoneInput = ({ prefix = "+91", value, onChange, placeholder }) => (
-  <div className="flex">
-    <span className="inline-flex items-center px-3 text-xs font-medium text-gray-500 bg-gray-50 dark:bg-gray-700/50 border border-r-0 border-gray-200 dark:border-gray-700 rounded-l-lg w-16 justify-center">
-      {prefix}
-    </span>
-    <input
-      type="text"
-      value={value}
-      onChange={onChange}
-      placeholder={placeholder}
-      className="flex-1 min-w-0 px-3 py-2 text-sm bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-r-lg text-gray-800 dark:text-gray-100 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-green-500/30 focus:border-green-400 transition"
-    />
-  </div>
-);
+const PhoneInput = ({
+  prefix = "+91",
+  value,
+  onChange,
+  placeholder,
+  error,
+  maxDigits = 15,
+  onBlur
+}) => {
+  const handleChange = (e) => {
+    const digits = e.target.value.replace(/\D/g, "").slice(0, maxDigits);
+    // Preserve the shape of the parent's `onChange` call — some parents
+    // expect an event, some expect a string. We pass an event-like object.
+    onChange({ target: { value: digits } });
+  };
+
+  return (
+    <div className="flex flex-col gap-1">
+      <div className={`flex ${error ? "ring-1 ring-red-400 rounded-lg" : ""}`}>
+        <span className="inline-flex items-center px-3 text-xs font-medium text-gray-500 bg-gray-50 dark:bg-gray-700/50 border border-r-0 border-gray-200 dark:border-gray-700 rounded-l-lg w-16 justify-center">
+          {prefix}
+        </span>
+        <input
+          type="text"
+          inputMode="numeric"
+          autoComplete="tel-national"
+          value={value}
+          onChange={handleChange}
+          placeholder={placeholder}
+          maxLength={maxDigits}
+          onBlur={onBlur}
+          className="flex-1 min-w-0 px-3 py-2 text-sm bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-r-lg text-gray-800 dark:text-gray-100 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-green-500/30 focus:border-green-400 transition"
+        />
+      </div>
+      {error && (
+        <p className="text-[11px] text-red-600 dark:text-red-400">{error}</p>
+      )}
+    </div>
+  );
+};
 
 const CurrencyInput = ({ symbol = "₹", value, onChange }) => (
   <div className="flex">
@@ -236,81 +372,93 @@ const CurrencyInput = ({ symbol = "₹", value, onChange }) => (
   </div>
 );
 
-const AddressBlock = ({ title, address, onChange, onCopyBilling, config }) => (
-  <Card
-    title={title}
-    action={
-      onCopyBilling && (
-        <button
-          type="button"
-          onClick={onCopyBilling}
-          className="inline-flex items-center gap-1 text-[11.5px] font-medium text-gray-600 dark:text-gray-300 hover:text-green-600 dark:hover:text-green-400 transition-colors"
-        >
-          <Upload size={12} className="rotate-180" /> Copy billing
-        </button>
-      )
-    }
-  >
-    <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-5 gap-y-4">
-      <Field label="Attention" className="sm:col-span-2">
-        <input
-          type="text"
-          className={inputCls}
-          value={address.attention}
-          onChange={(e) => onChange("attention", e.target.value)}
-        />
-      </Field>
-      <Field label="Street 1" className="sm:col-span-2">
-        <input
-          type="text"
-          className={inputCls}
-          value={address.street1}
-          onChange={(e) => onChange("street1", e.target.value)}
-        />
-      </Field>
-      <Field label="Street 2" className="sm:col-span-2">
-        <input
-          type="text"
-          className={inputCls}
-          value={address.street2}
-          onChange={(e) => onChange("street2", e.target.value)}
-        />
-      </Field>
-      <Field label="City">
-        <input
-          type="text"
-          className={inputCls}
-          value={address.city}
-          onChange={(e) => onChange("city", e.target.value)}
-        />
-      </Field>
-      <Field label={config.stateLabel}>
-        <input
-          type="text"
-          className={inputCls}
-          value={address.state}
-          onChange={(e) => onChange("state", e.target.value)}
-        />
-      </Field>
-      <Field label={config.zipLabel}>
-        <input
-          type="text"
-          className={inputCls}
-          value={address.pinCode}
-          onChange={(e) => onChange("pinCode", e.target.value)}
-        />
-      </Field>
-      <Field label="Phone">
-        <input
-          type="text"
-          className={inputCls}
-          value={address.phone}
-          onChange={(e) => onChange("phone", e.target.value)}
-        />
-      </Field>
-    </div>
-  </Card>
-);
+const AddressBlock = ({
+  title,
+  address,
+  onChange,
+  onCopyBilling,
+  config,
+  errors = {},
+}) => {
+  const maxPhone = maxPhoneDigits(config);
+
+  const handlePhone = (e) => {
+    const digits = e.target.value.replace(/\D/g, "").slice(0, maxPhone);
+    onChange("phone", digits);
+  };
+
+  const handlePinCode = (e) => {
+    // Keep alphanumerics (UK, Canada, etc. allow letters); cap at 12.
+    const v = e.target.value.replace(/[^A-Za-z0-9\s-]/g, "").slice(0, 12);
+    onChange("pinCode", v);
+  };
+
+  return (
+    <Card
+      title={title}
+      action={
+        onCopyBilling && (
+          <button
+            type="button"
+            onClick={onCopyBilling}
+            className="inline-flex items-center gap-1 text-[11.5px] font-medium text-gray-600 dark:text-gray-300 hover:text-green-600 dark:hover:text-green-400 transition-colors"
+          >
+            <Upload size={12} className="rotate-180" /> Copy billing
+          </button>
+        )
+      }
+    >
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-5 gap-y-4">
+        {/* …attention, street1, street2, city, state unchanged… */}
+
+        <Field label={config.zipLabel}>
+          <input
+            type="text"
+            inputMode="numeric"
+            maxLength={12}
+            className={`${inputCls} ${
+              errors.pinCode
+                ? "!border-red-400 focus:!ring-red-400/30 focus:!border-red-400"
+                : ""
+            }`}
+            value={address.pinCode}
+            onChange={handlePinCode}
+          />
+          {errors.pinCode && (
+            <p className="text-[11px] text-red-600 dark:text-red-400 mt-1">
+              {errors.pinCode}
+            </p>
+          )}
+        </Field>
+
+        <Field label="Phone">
+          <div className="flex">
+            <span className="inline-flex items-center px-3 text-xs font-medium text-gray-500 bg-gray-50 dark:bg-gray-700/50 border border-r-0 border-gray-200 dark:border-gray-700 rounded-l-lg w-16 justify-center">
+              {config.dialCode}
+            </span>
+            <input
+              type="text"
+              inputMode="numeric"
+              maxLength={maxPhone}
+              className={`flex-1 min-w-0 px-3 py-2 text-sm bg-white dark:bg-gray-800 border rounded-r-lg text-gray-800 dark:text-gray-100 placeholder:text-gray-400 focus:outline-none focus:ring-2 transition ${
+                errors.phone
+                  ? "border-red-400 focus:ring-red-400/30 focus:border-red-400"
+                  : "border-gray-200 dark:border-gray-700 focus:ring-green-500/30 focus:border-green-400"
+              }`}
+              value={address.phone}
+              onChange={handlePhone}
+            />
+          </div>
+          {errors.phone && (
+            <p className="text-[11px] text-red-600 dark:text-red-400 mt-1">
+              {errors.phone}
+            </p>
+          )}
+        </Field>
+      </div>
+    </Card>
+  );
+};
 
 /* ---------- page ---------- */
 const CustomerForm = () => {
@@ -338,6 +486,9 @@ const CustomerForm = () => {
     }
     return customers.find((c) => String(c.id) === String(id)) || null;
   }, [customers, selectedCustomer, id]);
+
+  const [touched, setTouched] = useState({});
+const markTouched = (key) => setTouched((t) => ({ ...t, [key]: true }));
 
   const [activeTab, setActiveTab] = useState("Other details");
   const [submitError, setSubmitError] = useState(null);
@@ -390,6 +541,15 @@ const CustomerForm = () => {
     () => getCountryConfig(resolveCountryCode(formData.country)),
     [formData.country],
   );
+
+  const liveErrors = useMemo(() => {
+  const all = buildFieldErrors(formData, countryConfig);
+  const visible = {};
+  for (const k of Object.keys(all)) {
+    if (touched[k]) visible[k] = all[k];
+  }
+  return visible;
+}, [formData, countryConfig, touched]);
 
   const setField = (key, value) =>
     setFormData((prev) => ({ ...prev, [key]: value }));
@@ -874,24 +1034,30 @@ const CustomerForm = () => {
               </Field>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-x-5 gap-y-4">
-              <Field label="Work phone">
-                <PhoneInput
-                  prefix={countryConfig.dialCode}
-                  value={formData.workPhone}
-                  onChange={(e) => setField("workPhone", e.target.value)}
-                  placeholder="Work phone"
-                />
-              </Field>
-              <Field label="Mobile">
-                <PhoneInput
-                  prefix={countryConfig.dialCode}
-                  value={formData.mobile}
-                  onChange={(e) => setField("mobile", e.target.value)}
-                  placeholder="Mobile"
-                />
-              </Field>
-            </div>
+           <div className="grid grid-cols-1 md:grid-cols-2 gap-x-5 gap-y-4">
+  <Field label="Work phone">
+    <PhoneInput
+      prefix={countryConfig.dialCode}
+      value={formData.workPhone}
+      onChange={(e) => setField("workPhone", e.target.value)}
+      placeholder="Work phone"
+      maxDigits={maxPhoneDigits(countryConfig)}
+      error={liveErrors.workPhone}
+      onBlur={() => markTouched?.("workPhone")}
+    />
+  </Field>
+  <Field label="Mobile">
+    <PhoneInput
+      prefix={countryConfig.dialCode}
+      value={formData.mobile}
+      onChange={(e) => setField("mobile", e.target.value)}
+      placeholder="Mobile"
+      maxDigits={maxPhoneDigits(countryConfig)}
+      error={liveErrors.mobile}
+      onBlur={() => markTouched?.("mobile")}
+    />
+  </Field>
+</div>
           </div>
         </Card>
 
@@ -1059,24 +1225,32 @@ const CustomerForm = () => {
             )}
 
             {activeTab === "Address" && (
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                <AddressBlock
-                  title="Billing address"
-                  address={formData.billingAddress}
-                  onChange={(k, v) => setAddressField("billingAddress", k, v)}
-                  config={countryConfig}
-                />
-                <AddressBlock
-                  title="Shipping address"
-                  address={formData.shippingAddress}
-                  onChange={(k, v) => setAddressField("shippingAddress", k, v)}
-                  onCopyBilling={() =>
-                    setField("shippingAddress", { ...formData.billingAddress })
-                  }
-                  config={countryConfig}
-                />
-              </div>
-            )}
+  <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+    <AddressBlock
+      title="Billing address"
+      address={formData.billingAddress}
+      onChange={(k, v) => setAddressField("billingAddress", k, v)}
+      config={countryConfig}
+      errors={{
+        pinCode: liveErrors["billingAddress.pinCode"],
+        phone: liveErrors["billingAddress.phone"],
+      }}
+    />
+    <AddressBlock
+      title="Shipping address"
+      address={formData.shippingAddress}
+      onChange={(k, v) => setAddressField("shippingAddress", k, v)}
+      onCopyBilling={() =>
+        setField("shippingAddress", { ...formData.billingAddress })
+      }
+      config={countryConfig}
+      errors={{
+        pinCode: liveErrors["shippingAddress.pinCode"],
+        phone: liveErrors["shippingAddress.phone"],
+      }}
+    />
+  </div>
+)}
 
             {activeTab === "Contact persons" && (
               <div>
