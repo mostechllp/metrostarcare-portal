@@ -51,7 +51,9 @@ const Card = ({ children, className = "" }) => (
 );
 
 const SectionLabel = ({ children, className = "" }) => (
-  <h3 className={`text-[11px] font-medium text-gray-500 uppercase tracking-wider mb-2 ${className}`}>
+  <h3
+    className={`text-[11px] font-medium text-gray-500 uppercase tracking-wider mb-2 ${className}`}
+  >
     {children}
   </h3>
 );
@@ -96,7 +98,11 @@ const ALL_COLUMNS = [
   { id: "currency", label: "Currency", defaultVisible: false },
   { id: "paymentTerms", label: "Payment Terms", defaultVisible: false },
   { id: "portalAccess", label: "Portal Access", defaultVisible: false },
-  { id: "receivableAccount", label: "Receivable Account", defaultVisible: false },
+  {
+    id: "receivableAccount",
+    label: "Receivable Account",
+    defaultVisible: false,
+  },
   { id: "createdAt", label: "Created At", defaultVisible: false },
 ];
 
@@ -137,20 +143,45 @@ const formatDate = (dateStr) => {
 };
 
 const CUSTOMER_IMPORT_COLUMNS = [
-  "Customer Type", "Display Name", "Salutation", "First Name", "Last Name", 
-  "Company Name", "Email", "Country", "Work Phone", "Mobile", "GSTIN / PAN", 
-  "Currency", "Opening Balance", "Payment Terms", "Billing Attention", 
-  "Billing Country", "Billing Street 1", "Billing Street 2", "Billing City", 
-  "Billing State", "Billing Pin Code", "Billing Phone", "Shipping Attention", 
-  "Shipping Country", "Shipping Street 1", "Shipping Street 2", "Shipping City", 
-  "Shipping State", "Shipping Pin Code", "Shipping Phone", "Remarks"
+  // ---- REQUIRED (must be present, spelling must match exactly) ----
+  "Customer Type",
+  "Display Name",
+  "Email",
+  "Country",
+  "Currency",
+"Salutation",
+  "First Name",
+  "Last Name",
+  "Company Name",
+  "Work Phone",
+  "Mobile",
+  "GSTIN / PAN",
+  "Opening Balance",
+  "Payment Terms",
+  "Billing Attention",
+  "Billing Country",
+  "Billing Street 1",
+  "Billing Street 2",
+ "Billing City",
+  "Billing State",
+  "Billing Pin Code",
+  "Billing Phone",
+  "Shipping Attention",
+  "Shipping Country",
+  "Shipping Street 1",
+  "Shipping Street 2",
+  "Shipping City",
+  "Shipping State",
+  "Shipping Pin Code",
+  "Shipping Phone",
+  "Remarks",
 ];
 
 /* ---------- page ---------- */
 const CustomersPage = () => {
   const navigate = useNavigate();
   const dispatch = useDispatch();
-  
+
   const {
     customers,
     loading,
@@ -158,9 +189,9 @@ const CustomersPage = () => {
     pagination,
     selectedCustomer,
     selectedCustomerLoading = loading,
-    formOptions
+    formOptions,
   } = useSelector((s) => s.accountCustomers);
-  
+
   const { user } = useSelector((s) => s.auth);
 
   const [searchQuery, setSearchQuery] = useState("");
@@ -168,9 +199,12 @@ const CustomersPage = () => {
   const [deleteContactTarget, setDeleteContactTarget] = useState(null);
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [activeTab, setActiveTab] = useState("overview");
-  
+
   // Contact Modal State
-  const [contactModal, setContactModal] = useState({ isOpen: false, editId: null });
+  const [contactModal, setContactModal] = useState({
+    isOpen: false,
+    editId: null,
+  });
 
   // Import/Export Modal State
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
@@ -193,11 +227,11 @@ const CustomersPage = () => {
       try {
         const parsed = JSON.parse(savedOrder);
         const savedIds = parsed.filter((id) =>
-          ALL_COLUMNS.some((col) => col.id === id)
+          ALL_COLUMNS.some((col) => col.id === id),
         );
-        const missingColumns = ALL_COLUMNS
-          .filter((col) => !savedIds.includes(col.id))
-          .map((col) => col.id);
+        const missingColumns = ALL_COLUMNS.filter(
+          (col) => !savedIds.includes(col.id),
+        ).map((col) => col.id);
         return [...savedIds, ...missingColumns];
       } catch {
         return ALL_COLUMNS.map((col) => col.id);
@@ -227,8 +261,6 @@ const CustomersPage = () => {
   const [page, setPage] = useState(1);
   const [pageSize] = useState(25);
 
-  
-
   /* ---- fetch on mount + whenever page/search/filters change ---- */
   useEffect(() => {
     const params = { page, per_page: pageSize };
@@ -255,7 +287,7 @@ const CustomersPage = () => {
       const nameB = b.displayName || b.display_name || "";
       if (sortBy === "name_asc") return nameA.localeCompare(nameB);
       if (sortBy === "name_desc") return nameB.localeCompare(nameA);
-      
+
       const balA = a.openingBalance || a.opening_balance || 0;
       const balB = b.openingBalance || b.opening_balance || 0;
       if (sortBy === "balance_desc") return balB - balA;
@@ -288,16 +320,18 @@ const CustomersPage = () => {
   };
 
   const handleImportSubmit = async (formData) => {
-      await dispatch(importCustomers(formData)).unwrap();
-      showToast("Customers imported successfully", "success");
-  }
+    await dispatch(importCustomers(formData)).unwrap();
+    showToast("Customers imported successfully", "success");
+  };
 
   const handleDeleteContactConfirm = async () => {
     if (!deleteContactTarget) return;
-    const result = await dispatch(deleteContactPerson({ 
-      customerId: selectedCustomer.id, 
-      id: deleteContactTarget.id 
-    }));
+    const result = await dispatch(
+      deleteContactPerson({
+        customerId: selectedCustomer.id,
+        id: deleteContactTarget.id,
+      }),
+    );
     if (deleteContactPerson.fulfilled.match(result)) {
       await dispatch(fetchCustomerById(selectedCustomer.id));
       setDeleteContactTarget(null);
@@ -306,41 +340,45 @@ const CustomersPage = () => {
     }
   };
 
- const handleExport = async (format) => {
-  const params = {};
-  if (searchQuery.trim()) params.search = searchQuery.trim();
-  if (filters.currency !== "all") params.currency = filters.currency;
-  if (filters.portalAccess !== "all") params.portal_access = filters.portalAccess === "yes" ? 1 : 0;
-  if (filters.hasCompany !== "all") params.has_company = filters.hasCompany === "yes" ? 1 : 0;
+  const handleExport = async (format) => {
+    const params = {};
+    if (searchQuery.trim()) params.search = searchQuery.trim();
+    if (filters.currency !== "all") params.currency = filters.currency;
+    if (filters.portalAccess !== "all")
+      params.portal_access = filters.portalAccess === "yes" ? 1 : 0;
+    if (filters.hasCompany !== "all")
+      params.has_company = filters.hasCompany === "yes" ? 1 : 0;
 
-  // format must be xlsx, csv, or pdf
-  params.format = format === "excel" ? "xlsx" : format;
+    // format must be xlsx, csv, or pdf
+    params.format = format === "excel" ? "xlsx" : format;
 
-  // ✅ Only for PDF: send the currently visible, ordered column labels
-  if (params.format === "pdf") {
-    params.columns = orderedColumns
-      .filter((col) => visibleColumns[col.id])
-      .map((col) => col.label);
-  }
+    // ✅ Only for PDF: send the currently visible, ordered column labels
+    if (params.format === "pdf") {
+      params.columns = orderedColumns
+        .filter((col) => visibleColumns[col.id])
+        .map((col) => col.label);
+    }
 
-  const result = await dispatch(exportCustomers(params));
+    const result = await dispatch(exportCustomers(params));
 
-  if (exportCustomers.fulfilled.match(result)) {
-    const blob = new Blob([result.payload], { type: "application/octet-stream" });
-    const url = window.URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `customers_export_${new Date().toISOString().split("T")[0]}.${params.format}`;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    window.URL.revokeObjectURL(url);
+    if (exportCustomers.fulfilled.match(result)) {
+      const blob = new Blob([result.payload], {
+        type: "application/octet-stream",
+      });
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `customers_export_${new Date().toISOString().split("T")[0]}.${params.format}`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.URL.revokeObjectURL(url);
 
-    showToast("Export downloaded successfully", "success");
-  } else {
-    showToast(result.payload || "Export failed", "error");
-  }
-};
+      showToast("Export downloaded successfully", "success");
+    } else {
+      showToast(result.payload || "Export failed", "error");
+    }
+  };
 
   const toggleColumn = (id) =>
     setVisibleColumns((prev) => ({ ...prev, [id]: !prev[id] }));
@@ -397,13 +435,17 @@ const CustomersPage = () => {
         />
         <MiniStat
           label="With Company"
-          value={customers.filter((c) => c.companyName || c.company_name).length}
+          value={
+            customers.filter((c) => c.companyName || c.company_name).length
+          }
           icon="fas fa-building"
           color="blue"
         />
         <MiniStat
           label="With Portal Access"
-          value={customers.filter((c) => c.portalAccess || c.portal_access).length}
+          value={
+            customers.filter((c) => c.portalAccess || c.portal_access).length
+          }
           icon="fas fa-user-shield"
           color="violet"
         />
@@ -429,13 +471,13 @@ const CustomersPage = () => {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <button 
+          <button
             onClick={() => setIsImportModalOpen(true)}
             className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 text-xs md:text-sm font-medium text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-full hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors"
           >
             <Download size={14} /> Import
           </button>
-          <button 
+          <button
             onClick={() => setIsExportModalOpen(true)}
             className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 text-xs md:text-sm font-medium text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-full hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors"
           >
@@ -568,7 +610,11 @@ const CustomersPage = () => {
                         <th
                           key={col.id}
                           className={`px-3 md:px-4 py-2 md:py-3 text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400 ${
-                            ["receivables", "unusedCredits", "openingBalance"].includes(col.id)
+                            [
+                              "receivables",
+                              "unusedCredits",
+                              "openingBalance",
+                            ].includes(col.id)
                               ? "text-right"
                               : "text-left"
                           }`}
@@ -613,26 +659,60 @@ const CustomersPage = () => {
                     </tr>
                   ) : (
                     processedCustomers.map((customer) => {
-                      const name = getVal(customer, "displayName", "display_name");
-                      const companyName = getVal(customer, "companyName", "company_name");
+                      const name = getVal(
+                        customer,
+                        "displayName",
+                        "display_name",
+                      );
+                      const companyName = getVal(
+                        customer,
+                        "companyName",
+                        "company_name",
+                      );
                       const email = customer.email;
                       const phone = getVal(customer, "workPhone", "work_phone");
-                      const balance = getVal(customer, "openingBalance", "opening_balance") || 0;
+                      const balance =
+                        getVal(customer, "openingBalance", "opening_balance") ||
+                        0;
                       const source = customer.source || "Direct";
                       const fName = getVal(customer, "firstName", "first_name");
                       const lName = getVal(customer, "lastName", "last_name");
                       const salutation = customer.salutation;
-                      const cType = getVal(customer, "customerType", "customer_type");
+                      const cType = getVal(
+                        customer,
+                        "customerType",
+                        "customer_type",
+                      );
                       const mobile = customer.mobile;
-                      const pan = getVal(customer, "pan", "pan") || getVal(customer, "gstinPan", "gstin_pan");
-                      const curr = getVal(customer, "baseCurrency", "base_currency");
-                      const terms = getVal(customer, "paymentTerms", "payment_terms");
-                      const isPortal = getVal(customer, "portalAccess", "portal_access");
-                      const recAcc = getVal(customer, "receivableAccount", "receivable_account");
+                      const pan =
+                        getVal(customer, "pan", "pan") ||
+                        getVal(customer, "gstinPan", "gstin_pan");
+                      const curr = getVal(
+                        customer,
+                        "baseCurrency",
+                        "base_currency",
+                      );
+                      const terms = getVal(
+                        customer,
+                        "paymentTerms",
+                        "payment_terms",
+                      );
+                      const isPortal = getVal(
+                        customer,
+                        "portalAccess",
+                        "portal_access",
+                      );
+                      const recAcc = getVal(
+                        customer,
+                        "receivableAccount",
+                        "receivable_account",
+                      );
                       const cAt = getVal(customer, "createdAt", "created_at");
 
                       const emptyValue = (
-                        <span className="text-gray-300 dark:text-gray-600">—</span>
+                        <span className="text-gray-300 dark:text-gray-600">
+                          —
+                        </span>
                       );
 
                       const cellClass =
@@ -718,7 +798,11 @@ const CustomersPage = () => {
                               <td
                                 key={col.id}
                                 className={`${cellClass} ${
-                                  ["receivables", "unusedCredits", "openingBalance"].includes(col.id)
+                                  [
+                                    "receivables",
+                                    "unusedCredits",
+                                    "openingBalance",
+                                  ].includes(col.id)
                                     ? "text-right tabular-nums"
                                     : ""
                                 } ${
@@ -747,7 +831,7 @@ const CustomersPage = () => {
                                 tone="warning"
                                 onClick={() =>
                                   navigate(
-                                    `/admin/accounts/sales/customers/edit/${customer.id}`
+                                    `/admin/accounts/sales/customers/edit/${customer.id}`,
                                   )
                                 }
                               />
@@ -831,7 +915,11 @@ const CustomersPage = () => {
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
                   <button
-                    onClick={() => navigate(`/admin/accounts/sales/customers/edit/${selectedCustomer.id}`)}
+                    onClick={() =>
+                      navigate(
+                        `/admin/accounts/sales/customers/edit/${selectedCustomer.id}`,
+                      )
+                    }
                     className="px-3 py-1.5 text-xs font-medium text-gray-700 bg-white border border-gray-300 rounded hover:bg-gray-50 dark:bg-gray-800 dark:text-gray-200 dark:border-gray-600 dark:hover:bg-gray-700"
                   >
                     Edit
@@ -856,7 +944,9 @@ const CustomersPage = () => {
             </div>
 
             {/* Tab content wrapper */}
-            {selectedCustomerLoading && !selectedCustomer.billing_address && !selectedCustomer.billingAddress ? (
+            {selectedCustomerLoading &&
+            !selectedCustomer.billing_address &&
+            !selectedCustomer.billingAddress ? (
               <div className="flex-1 flex flex-col items-center justify-center text-gray-500 gap-3">
                 <Loader2 size={24} className="animate-spin text-green-500" />
                 <span className="text-sm">Loading details...</span>
@@ -872,15 +962,31 @@ const CustomersPage = () => {
                       <div>
                         <div className="flex items-center gap-3 mb-1">
                           <div className="w-10 h-10 rounded bg-gray-200 dark:bg-gray-700 flex items-center justify-center text-gray-500 font-bold text-lg">
-                            {getVal(selectedCustomer, "displayName", "display_name")?.charAt(0) || "C"}
+                            {getVal(
+                              selectedCustomer,
+                              "displayName",
+                              "display_name",
+                            )?.charAt(0) || "C"}
                           </div>
                           <div>
                             <h3 className="text-base font-semibold text-gray-800 dark:text-gray-100">
-                              {getVal(selectedCustomer, "displayName", "display_name")}
+                              {getVal(
+                                selectedCustomer,
+                                "displayName",
+                                "display_name",
+                              )}
                             </h3>
-                            {getVal(selectedCustomer, "companyName", "company_name") && (
+                            {getVal(
+                              selectedCustomer,
+                              "companyName",
+                              "company_name",
+                            ) && (
                               <p className="text-xs text-gray-500">
-                                {getVal(selectedCustomer, "companyName", "company_name")}
+                                {getVal(
+                                  selectedCustomer,
+                                  "companyName",
+                                  "company_name",
+                                )}
                               </p>
                             )}
                           </div>
@@ -892,38 +998,146 @@ const CustomersPage = () => {
                         <div className="flex items-center justify-between mb-3 border-b border-gray-200 dark:border-gray-700 pb-1">
                           <SectionLabel className="mb-0">Address</SectionLabel>
                         </div>
-                        
+
                         <div className="space-y-4 text-sm text-gray-700 dark:text-gray-300">
                           <div>
-                            <p className="text-xs font-semibold text-gray-500 mb-1">Billing Address</p>
-                            {getVal(selectedCustomer, "billingAddress", "billing_address") ? (
+                            <p className="text-xs font-semibold text-gray-500 mb-1">
+                              Billing Address
+                            </p>
+                            {getVal(
+                              selectedCustomer,
+                              "billingAddress",
+                              "billing_address",
+                            ) ? (
                               <div className="leading-relaxed">
-                                <p>{getVal(selectedCustomer, "billingAddress", "billing_address")?.attention}</p>
-                                <p>{getVal(selectedCustomer, "billingAddress", "billing_address")?.street1}</p>
-                                <p>{getVal(selectedCustomer, "billingAddress", "billing_address")?.street2}</p>
                                 <p>
-                                  {getVal(selectedCustomer, "billingAddress", "billing_address")?.city}{" "}
-                                  {getVal(selectedCustomer, "billingAddress", "billing_address")?.state}
+                                  {
+                                    getVal(
+                                      selectedCustomer,
+                                      "billingAddress",
+                                      "billing_address",
+                                    )?.attention
+                                  }
                                 </p>
-                                <p>{getVal(selectedCustomer, "billingAddress", "billing_address")?.country}</p>
+                                <p>
+                                  {
+                                    getVal(
+                                      selectedCustomer,
+                                      "billingAddress",
+                                      "billing_address",
+                                    )?.street1
+                                  }
+                                </p>
+                                <p>
+                                  {
+                                    getVal(
+                                      selectedCustomer,
+                                      "billingAddress",
+                                      "billing_address",
+                                    )?.street2
+                                  }
+                                </p>
+                                <p>
+                                  {
+                                    getVal(
+                                      selectedCustomer,
+                                      "billingAddress",
+                                      "billing_address",
+                                    )?.city
+                                  }{" "}
+                                  {
+                                    getVal(
+                                      selectedCustomer,
+                                      "billingAddress",
+                                      "billing_address",
+                                    )?.state
+                                  }
+                                </p>
+                                <p>
+                                  {
+                                    getVal(
+                                      selectedCustomer,
+                                      "billingAddress",
+                                      "billing_address",
+                                    )?.country
+                                  }
+                                </p>
                               </div>
-                            ) : <p className="text-gray-400">No billing address</p>}
+                            ) : (
+                              <p className="text-gray-400">
+                                No billing address
+                              </p>
+                            )}
                           </div>
-                          
+
                           <div>
-                            <p className="text-xs font-semibold text-gray-500 mb-1">Shipping Address</p>
-                            {getVal(selectedCustomer, "shippingAddress", "shipping_address") ? (
+                            <p className="text-xs font-semibold text-gray-500 mb-1">
+                              Shipping Address
+                            </p>
+                            {getVal(
+                              selectedCustomer,
+                              "shippingAddress",
+                              "shipping_address",
+                            ) ? (
                               <div className="leading-relaxed">
-                                <p>{getVal(selectedCustomer, "shippingAddress", "shipping_address")?.attention}</p>
-                                <p>{getVal(selectedCustomer, "shippingAddress", "shipping_address")?.street1}</p>
-                                <p>{getVal(selectedCustomer, "shippingAddress", "shipping_address")?.street2}</p>
                                 <p>
-                                  {getVal(selectedCustomer, "shippingAddress", "shipping_address")?.city}{" "}
-                                  {getVal(selectedCustomer, "shippingAddress", "shipping_address")?.state}
+                                  {
+                                    getVal(
+                                      selectedCustomer,
+                                      "shippingAddress",
+                                      "shipping_address",
+                                    )?.attention
+                                  }
                                 </p>
-                                <p>{getVal(selectedCustomer, "shippingAddress", "shipping_address")?.country}</p>
+                                <p>
+                                  {
+                                    getVal(
+                                      selectedCustomer,
+                                      "shippingAddress",
+                                      "shipping_address",
+                                    )?.street1
+                                  }
+                                </p>
+                                <p>
+                                  {
+                                    getVal(
+                                      selectedCustomer,
+                                      "shippingAddress",
+                                      "shipping_address",
+                                    )?.street2
+                                  }
+                                </p>
+                                <p>
+                                  {
+                                    getVal(
+                                      selectedCustomer,
+                                      "shippingAddress",
+                                      "shipping_address",
+                                    )?.city
+                                  }{" "}
+                                  {
+                                    getVal(
+                                      selectedCustomer,
+                                      "shippingAddress",
+                                      "shipping_address",
+                                    )?.state
+                                  }
+                                </p>
+                                <p>
+                                  {
+                                    getVal(
+                                      selectedCustomer,
+                                      "shippingAddress",
+                                      "shipping_address",
+                                    )?.country
+                                  }
+                                </p>
                               </div>
-                            ) : <p className="text-gray-400">No shipping address</p>}
+                            ) : (
+                              <p className="text-gray-400">
+                                No shipping address
+                              </p>
+                            )}
                           </div>
                         </div>
                       </div>
@@ -932,9 +1146,13 @@ const CustomersPage = () => {
                       <div>
                         <div className="flex items-center justify-between mb-3 border-b border-gray-200 dark:border-gray-700 pb-1">
                           <div className="flex items-center gap-1">
-                            <SectionLabel className="mb-0">Contact Persons</SectionLabel>
-                            <button 
-                              onClick={() => setContactModal({ isOpen: true, editId: null })}
+                            <SectionLabel className="mb-0">
+                              Contact Persons
+                            </SectionLabel>
+                            <button
+                              onClick={() =>
+                                setContactModal({ isOpen: true, editId: null })
+                              }
                               className="text-blue-500 hover:text-blue-600 mb-2"
                               title="Add Contact Person"
                             >
@@ -942,23 +1160,30 @@ const CustomersPage = () => {
                             </button>
                           </div>
                         </div>
-                        {selectedCustomer.contact_persons && selectedCustomer.contact_persons.length > 0 ? (
+                        {selectedCustomer.contact_persons &&
+                        selectedCustomer.contact_persons.length > 0 ? (
                           <div className="space-y-3 max-h-64 overflow-y-auto pr-1 pb-2">
-                            {selectedCustomer.contact_persons.map(cp => (
-                              <div key={cp.id} className="relative group text-sm border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 p-3 rounded-lg hover:shadow-sm transition-all">
+                            {selectedCustomer.contact_persons.map((cp) => (
+                              <div
+                                key={cp.id}
+                                className="relative group text-sm border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 p-3 rounded-lg hover:shadow-sm transition-all"
+                              >
                                 {/* Hover Actions */}
                                 <div className="absolute top-2 right-2 opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-1 bg-white dark:bg-gray-800 pl-1">
-                                  <button 
+                                  <button
                                     className="p-1 text-gray-400 hover:text-blue-500 hover:bg-blue-50 dark:hover:bg-blue-900/30 rounded transition-colors"
                                     title="Edit Contact"
                                     onClick={(e) => {
                                       e.stopPropagation();
-                                      setContactModal({ isOpen: true, editId: cp.id });
+                                      setContactModal({
+                                        isOpen: true,
+                                        editId: cp.id,
+                                      });
                                     }}
                                   >
                                     <Edit2 size={12} />
                                   </button>
-                                  <button 
+                                  <button
                                     className="p-1 text-gray-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-900/30 rounded transition-colors"
                                     title="Delete Contact"
                                     onClick={(e) => {
@@ -971,9 +1196,11 @@ const CustomersPage = () => {
                                 </div>
 
                                 <p className="font-medium text-gray-800 dark:text-gray-200 truncate pr-12">
-                                  {cp.salutation} {cp.first_name || cp.firstName} {cp.last_name || cp.lastName}
+                                  {cp.salutation}{" "}
+                                  {cp.first_name || cp.firstName}{" "}
+                                  {cp.last_name || cp.lastName}
                                 </p>
-                                {(cp.email) && (
+                                {cp.email && (
                                   <div className="flex items-center gap-1.5 text-gray-500 text-xs mt-1">
                                     <Mail size={11} className="shrink-0" />
                                     <span className="truncate">{cp.email}</span>
@@ -982,14 +1209,18 @@ const CustomersPage = () => {
                                 {(cp.work_phone || cp.workPhone) && (
                                   <div className="flex items-center gap-1.5 text-gray-500 text-xs mt-0.5">
                                     <Phone size={11} className="shrink-0" />
-                                    <span className="truncate">{cp.work_phone || cp.workPhone}</span>
+                                    <span className="truncate">
+                                      {cp.work_phone || cp.workPhone}
+                                    </span>
                                   </div>
                                 )}
                               </div>
                             ))}
                           </div>
                         ) : (
-                          <p className="text-sm text-gray-400">No contact persons found.</p>
+                          <p className="text-sm text-gray-400">
+                            No contact persons found.
+                          </p>
                         )}
                       </div>
                     </div>
@@ -999,28 +1230,62 @@ const CustomersPage = () => {
                       {/* Other Details */}
                       <div>
                         <div className="flex items-center justify-between mb-3 border-b border-gray-200 dark:border-gray-700 pb-1">
-                          <SectionLabel className="mb-0">Other Details</SectionLabel>
+                          <SectionLabel className="mb-0">
+                            Other Details
+                          </SectionLabel>
                         </div>
                         <div className="grid grid-cols-3 gap-y-3 text-sm text-gray-700 dark:text-gray-300">
-                          <div className="text-gray-500 text-xs col-span-1">Customer Type</div>
-                          <div className="col-span-2">{getVal(selectedCustomer, "customerType", "customer_type") || "—"}</div>
-
-                          <div className="text-gray-500 text-xs col-span-1">Default Currency</div>
-                          <div className="col-span-2">{getVal(selectedCustomer, "baseCurrency", "base_currency") || "—"}</div>
-
-                          <div className="text-gray-500 text-xs col-span-1">PAN</div>
-                          <div className="col-span-2">{getVal(selectedCustomer, "gstinPan", "gstin_pan") || "—"}</div>
-
-                          <div className="text-gray-500 text-xs col-span-1">Portal Status</div>
+                          <div className="text-gray-500 text-xs col-span-1">
+                            Customer Type
+                          </div>
                           <div className="col-span-2">
-                            {getVal(selectedCustomer, "portalAccess", "portal_access") ? (
+                            {getVal(
+                              selectedCustomer,
+                              "customerType",
+                              "customer_type",
+                            ) || "—"}
+                          </div>
+
+                          <div className="text-gray-500 text-xs col-span-1">
+                            Default Currency
+                          </div>
+                          <div className="col-span-2">
+                            {getVal(
+                              selectedCustomer,
+                              "baseCurrency",
+                              "base_currency",
+                            ) || "—"}
+                          </div>
+
+                          <div className="text-gray-500 text-xs col-span-1">
+                            PAN
+                          </div>
+                          <div className="col-span-2">
+                            {getVal(
+                              selectedCustomer,
+                              "gstinPan",
+                              "gstin_pan",
+                            ) || "—"}
+                          </div>
+
+                          <div className="text-gray-500 text-xs col-span-1">
+                            Portal Status
+                          </div>
+                          <div className="col-span-2">
+                            {getVal(
+                              selectedCustomer,
+                              "portalAccess",
+                              "portal_access",
+                            ) ? (
                               <span className="text-green-600">Enabled</span>
                             ) : (
                               <span className="text-red-500">Disabled</span>
                             )}
                           </div>
 
-                          <div className="text-gray-500 text-xs col-span-1">Customer Language</div>
+                          <div className="text-gray-500 text-xs col-span-1">
+                            Customer Language
+                          </div>
                           <div className="col-span-2">English</div>
                         </div>
                       </div>
@@ -1028,27 +1293,61 @@ const CustomersPage = () => {
                       {/* Receivables */}
                       <div>
                         <div className="flex items-center justify-between mb-3">
-                          <SectionLabel className="mb-0 text-gray-800 dark:text-gray-200 text-sm font-semibold normal-case">Receivables</SectionLabel>
+                          <SectionLabel className="mb-0 text-gray-800 dark:text-gray-200 text-sm font-semibold normal-case">
+                            Receivables
+                          </SectionLabel>
                         </div>
                         <div className="border border-gray-200 dark:border-gray-700 rounded-lg overflow-hidden">
                           <table className="w-full text-sm">
                             <thead className="bg-gray-100 dark:bg-gray-800">
                               <tr>
-                                <th className="px-3 py-2 text-left text-xs font-medium text-gray-500">CURRENCY</th>
-                                <th className="px-3 py-2 text-right text-xs font-medium text-gray-500">OUTSTANDING RECEIVABLES</th>
-                                <th className="px-3 py-2 text-right text-xs font-medium text-gray-500">UNUSED CREDITS</th>
+                                <th className="px-3 py-2 text-left text-xs font-medium text-gray-500">
+                                  CURRENCY
+                                </th>
+                                <th className="px-3 py-2 text-right text-xs font-medium text-gray-500">
+                                  OUTSTANDING RECEIVABLES
+                                </th>
+                                <th className="px-3 py-2 text-right text-xs font-medium text-gray-500">
+                                  UNUSED CREDITS
+                                </th>
                               </tr>
                             </thead>
                             <tbody>
                               <tr className="border-t border-gray-200 dark:border-gray-700">
                                 <td className="px-3 py-2 text-gray-800 dark:text-gray-200">
-                                  {getVal(selectedCustomer, "baseCurrency", "base_currency") || "INR"} - {getVal(selectedCustomer, "baseCurrency", "base_currency") === "INR" ? "Indian Rupee" : "Currency"}
+                                  {getVal(
+                                    selectedCustomer,
+                                    "baseCurrency",
+                                    "base_currency",
+                                  ) || "INR"}{" "}
+                                  -{" "}
+                                  {getVal(
+                                    selectedCustomer,
+                                    "baseCurrency",
+                                    "base_currency",
+                                  ) === "INR"
+                                    ? "Indian Rupee"
+                                    : "Currency"}
                                 </td>
                                 <td className="px-3 py-2 text-right text-gray-800 dark:text-gray-200">
-                                  {getCurrencySymbol(getVal(selectedCustomer, "baseCurrency", "base_currency"))}
-                                  {(getVal(selectedCustomer, "openingBalance", "opening_balance") || 0).toFixed(2)}
+                                  {getCurrencySymbol(
+                                    getVal(
+                                      selectedCustomer,
+                                      "baseCurrency",
+                                      "base_currency",
+                                    ),
+                                  )}
+                                  {(
+                                    getVal(
+                                      selectedCustomer,
+                                      "openingBalance",
+                                      "opening_balance",
+                                    ) || 0
+                                  ).toFixed(2)}
                                 </td>
-                                <td className="px-3 py-2 text-right text-gray-800 dark:text-gray-200">0.00</td>
+                                <td className="px-3 py-2 text-right text-gray-800 dark:text-gray-200">
+                                  0.00
+                                </td>
                               </tr>
                             </tbody>
                           </table>
@@ -1058,17 +1357,37 @@ const CustomersPage = () => {
                       {/* Record Info */}
                       <div>
                         <div className="flex items-center justify-between mb-3 border-b border-gray-200 dark:border-gray-700 pb-1">
-                          <SectionLabel className="mb-0">Record Info</SectionLabel>
+                          <SectionLabel className="mb-0">
+                            Record Info
+                          </SectionLabel>
                         </div>
                         <div className="grid grid-cols-3 gap-y-3 text-sm text-gray-700 dark:text-gray-300">
-                          <div className="text-gray-500 text-xs col-span-1">Customer ID</div>
-                          <div className="col-span-2">{selectedCustomer.id}</div>
-                          
-                          <div className="text-gray-500 text-xs col-span-1">Created On</div>
-                          <div className="col-span-2">{formatDate(getVal(selectedCustomer, "createdAt", "created_at"))}</div>
-                          
-                          <div className="text-gray-500 text-xs col-span-1">Created By</div>
-                          <div className="col-span-2">{selectedCustomer.creator?.username || "System"}</div>
+                          <div className="text-gray-500 text-xs col-span-1">
+                            Customer ID
+                          </div>
+                          <div className="col-span-2">
+                            {selectedCustomer.id}
+                          </div>
+
+                          <div className="text-gray-500 text-xs col-span-1">
+                            Created On
+                          </div>
+                          <div className="col-span-2">
+                            {formatDate(
+                              getVal(
+                                selectedCustomer,
+                                "createdAt",
+                                "created_at",
+                              ),
+                            )}
+                          </div>
+
+                          <div className="text-gray-500 text-xs col-span-1">
+                            Created By
+                          </div>
+                          <div className="col-span-2">
+                            {selectedCustomer.creator?.username || "System"}
+                          </div>
                         </div>
                       </div>
                     </div>
@@ -1080,9 +1399,15 @@ const CustomersPage = () => {
                   <div className="max-w-2xl mx-auto">
                     <div className="border border-gray-200 dark:border-gray-700 rounded-lg overflow-hidden bg-white dark:bg-gray-800 mb-6">
                       <div className="flex items-center gap-1 px-3 py-2 border-b border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-700/30">
-                        <button className="p-1 text-gray-500 hover:text-gray-800 dark:hover:text-gray-200 rounded font-bold text-xs">B</button>
-                        <button className="p-1 text-gray-500 hover:text-gray-800 dark:hover:text-gray-200 rounded italic font-serif text-xs">I</button>
-                        <button className="p-1 text-gray-500 hover:text-gray-800 dark:hover:text-gray-200 rounded underline text-xs">U</button>
+                        <button className="p-1 text-gray-500 hover:text-gray-800 dark:hover:text-gray-200 rounded font-bold text-xs">
+                          B
+                        </button>
+                        <button className="p-1 text-gray-500 hover:text-gray-800 dark:hover:text-gray-200 rounded italic font-serif text-xs">
+                          I
+                        </button>
+                        <button className="p-1 text-gray-500 hover:text-gray-800 dark:hover:text-gray-200 rounded underline text-xs">
+                          U
+                        </button>
                       </div>
                       <textarea
                         className="w-full p-3 text-sm bg-white dark:bg-gray-800 text-gray-800 dark:text-gray-200 placeholder:text-gray-400 focus:outline-none resize-none"
@@ -1110,7 +1435,9 @@ const CustomersPage = () => {
                 {activeTab === "transactions" && (
                   <div className="flex flex-col items-center justify-center h-64 text-gray-400 dark:text-gray-500 border-2 border-dashed border-gray-200 dark:border-gray-700 rounded-xl bg-white dark:bg-gray-800">
                     <FileText size={32} className="mb-3 text-gray-300" />
-                    <p className="text-sm">Transactions timeline will be implemented soon.</p>
+                    <p className="text-sm">
+                      Transactions timeline will be implemented soon.
+                    </p>
                   </div>
                 )}
 
@@ -1118,7 +1445,9 @@ const CustomersPage = () => {
                 {activeTab === "mails" && (
                   <div className="flex flex-col items-center justify-center h-64 text-gray-400 dark:text-gray-500 border-2 border-dashed border-gray-200 dark:border-gray-700 rounded-xl bg-white dark:bg-gray-800">
                     <Mail size={32} className="mb-3 text-gray-300" />
-                    <p className="text-sm">Email communication history will be implemented soon.</p>
+                    <p className="text-sm">
+                      Email communication history will be implemented soon.
+                    </p>
                   </div>
                 )}
 
@@ -1138,8 +1467,12 @@ const CustomersPage = () => {
                         </select>
                       </div>
                       <div className="flex items-center gap-2">
-                        <button className="p-1.5 text-gray-500 hover:text-gray-800 bg-gray-50 border border-gray-300 rounded dark:bg-gray-700 dark:text-gray-300 dark:border-gray-600"><Printer size={14} /></button>
-                        <button className="p-1.5 text-gray-500 hover:text-gray-800 bg-gray-50 border border-gray-300 rounded dark:bg-gray-700 dark:text-gray-300 dark:border-gray-600"><Download size={14} /></button>
+                        <button className="p-1.5 text-gray-500 hover:text-gray-800 bg-gray-50 border border-gray-300 rounded dark:bg-gray-700 dark:text-gray-300 dark:border-gray-600">
+                          <Printer size={14} />
+                        </button>
+                        <button className="p-1.5 text-gray-500 hover:text-gray-800 bg-gray-50 border border-gray-300 rounded dark:bg-gray-700 dark:text-gray-300 dark:border-gray-600">
+                          <Download size={14} />
+                        </button>
                         <button className="px-3 py-1.5 text-xs font-medium text-white bg-blue-500 hover:bg-blue-600 rounded flex items-center gap-1">
                           <Mail size={14} /> Send Email
                         </button>
@@ -1150,24 +1483,101 @@ const CustomersPage = () => {
                     <div className="bg-white dark:bg-gray-800 p-8 border border-gray-200 dark:border-gray-700 shadow-sm mx-auto max-w-3xl relative">
                       <div className="text-center mb-8 pt-4">
                         <h2 className="text-xl font-semibold text-gray-800 dark:text-gray-100">
-                          Customer Statement for {getVal(selectedCustomer, "displayName", "display_name")}
+                          Customer Statement for{" "}
+                          {getVal(
+                            selectedCustomer,
+                            "displayName",
+                            "display_name",
+                          )}
                         </h2>
                         <p className="text-sm text-gray-500 mt-1">
-                          From {formatDate(new Date(new Date().getFullYear(), new Date().getMonth(), 1))} To {formatDate(new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0))}
+                          From{" "}
+                          {formatDate(
+                            new Date(
+                              new Date().getFullYear(),
+                              new Date().getMonth(),
+                              1,
+                            ),
+                          )}{" "}
+                          To{" "}
+                          {formatDate(
+                            new Date(
+                              new Date().getFullYear(),
+                              new Date().getMonth() + 1,
+                              0,
+                            ),
+                          )}
                         </p>
                       </div>
 
                       <div className="flex justify-between items-start mb-10">
                         <div>
-                          <p className="text-xs font-semibold text-gray-500 mb-1">To</p>
-                          <p className="text-sm font-bold text-blue-600 dark:text-blue-400">{getVal(selectedCustomer, "displayName", "display_name")}</p>
+                          <p className="text-xs font-semibold text-gray-500 mb-1">
+                            To
+                          </p>
+                          <p className="text-sm font-bold text-blue-600 dark:text-blue-400">
+                            {getVal(
+                              selectedCustomer,
+                              "displayName",
+                              "display_name",
+                            )}
+                          </p>
                           <div className="text-xs text-gray-600 dark:text-gray-400 mt-1 leading-relaxed">
-                            {getVal(selectedCustomer, "billingAddress", "billing_address")?.street1 && <p>{getVal(selectedCustomer, "billingAddress", "billing_address")?.street1}</p>}
-                            {getVal(selectedCustomer, "billingAddress", "billing_address")?.street2 && <p>{getVal(selectedCustomer, "billingAddress", "billing_address")?.street2}</p>}
+                            {getVal(
+                              selectedCustomer,
+                              "billingAddress",
+                              "billing_address",
+                            )?.street1 && (
+                              <p>
+                                {
+                                  getVal(
+                                    selectedCustomer,
+                                    "billingAddress",
+                                    "billing_address",
+                                  )?.street1
+                                }
+                              </p>
+                            )}
+                            {getVal(
+                              selectedCustomer,
+                              "billingAddress",
+                              "billing_address",
+                            )?.street2 && (
+                              <p>
+                                {
+                                  getVal(
+                                    selectedCustomer,
+                                    "billingAddress",
+                                    "billing_address",
+                                  )?.street2
+                                }
+                              </p>
+                            )}
                             <p>
-                              {getVal(selectedCustomer, "billingAddress", "billing_address")?.city} {getVal(selectedCustomer, "billingAddress", "billing_address")?.state}
+                              {
+                                getVal(
+                                  selectedCustomer,
+                                  "billingAddress",
+                                  "billing_address",
+                                )?.city
+                              }{" "}
+                              {
+                                getVal(
+                                  selectedCustomer,
+                                  "billingAddress",
+                                  "billing_address",
+                                )?.state
+                              }
                             </p>
-                            <p>{getVal(selectedCustomer, "billingAddress", "billing_address")?.country}</p>
+                            <p>
+                              {
+                                getVal(
+                                  selectedCustomer,
+                                  "billingAddress",
+                                  "billing_address",
+                                )?.country
+                              }
+                            </p>
                           </div>
                         </div>
                         <div className="text-right">
@@ -1175,10 +1585,14 @@ const CustomersPage = () => {
                             {user?.name || user?.employee?.name || "User Name"}
                           </p>
                           <p className="text-xs text-gray-600 dark:text-gray-400">
-                            {user?.employee?.department?.name || user?.department || "Organization"}
+                            {user?.employee?.department?.name ||
+                              user?.department ||
+                              "Organization"}
                           </p>
                           <p className="text-xs text-gray-600 dark:text-gray-400">
-                            {user?.employee?.designation?.name || user?.designation || "Location"}
+                            {user?.employee?.designation?.name ||
+                              user?.designation ||
+                              "Location"}
                           </p>
                           <p className="text-xs text-gray-600 dark:text-gray-400 mt-1">
                             {user?.email || "email@example.com"}
@@ -1187,10 +1601,26 @@ const CustomersPage = () => {
                       </div>
 
                       <div className="text-right mb-6">
-                        <h3 className="text-lg font-serif font-bold text-gray-800 dark:text-gray-100">Statement of Accounts</h3>
+                        <h3 className="text-lg font-serif font-bold text-gray-800 dark:text-gray-100">
+                          Statement of Accounts
+                        </h3>
                         <div className="border-b border-gray-300 dark:border-gray-600 w-full mt-1 mb-2"></div>
                         <p className="text-xs text-gray-500">
-                          {formatDate(new Date(new Date().getFullYear(), new Date().getMonth(), 1))} To {formatDate(new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0))}
+                          {formatDate(
+                            new Date(
+                              new Date().getFullYear(),
+                              new Date().getMonth(),
+                              1,
+                            ),
+                          )}{" "}
+                          To{" "}
+                          {formatDate(
+                            new Date(
+                              new Date().getFullYear(),
+                              new Date().getMonth() + 1,
+                              0,
+                            ),
+                          )}
                         </p>
                       </div>
 
@@ -1201,23 +1631,75 @@ const CustomersPage = () => {
                         </div>
                         <div className="divide-y divide-gray-100 dark:divide-gray-700 text-sm">
                           <div className="flex justify-between px-3 py-2">
-                            <span className="text-gray-600 dark:text-gray-400">Opening Balance</span>
+                            <span className="text-gray-600 dark:text-gray-400">
+                              Opening Balance
+                            </span>
                             <span className="text-gray-800 dark:text-gray-200">
-                              {getCurrencySymbol(getVal(selectedCustomer, "baseCurrency", "base_currency"))} {(getVal(selectedCustomer, "openingBalance", "opening_balance") || 0).toFixed(2)}
+                              {getCurrencySymbol(
+                                getVal(
+                                  selectedCustomer,
+                                  "baseCurrency",
+                                  "base_currency",
+                                ),
+                              )}{" "}
+                              {(
+                                getVal(
+                                  selectedCustomer,
+                                  "openingBalance",
+                                  "opening_balance",
+                                ) || 0
+                              ).toFixed(2)}
                             </span>
                           </div>
                           <div className="flex justify-between px-3 py-2">
-                            <span className="text-gray-600 dark:text-gray-400">Invoiced Amount</span>
-                            <span className="text-gray-800 dark:text-gray-200">{getCurrencySymbol(getVal(selectedCustomer, "baseCurrency", "base_currency"))} 0.00</span>
+                            <span className="text-gray-600 dark:text-gray-400">
+                              Invoiced Amount
+                            </span>
+                            <span className="text-gray-800 dark:text-gray-200">
+                              {getCurrencySymbol(
+                                getVal(
+                                  selectedCustomer,
+                                  "baseCurrency",
+                                  "base_currency",
+                                ),
+                              )}{" "}
+                              0.00
+                            </span>
                           </div>
                           <div className="flex justify-between px-3 py-2">
-                            <span className="text-gray-600 dark:text-gray-400">Amount Received</span>
-                            <span className="text-gray-800 dark:text-gray-200">{getCurrencySymbol(getVal(selectedCustomer, "baseCurrency", "base_currency"))} 0.00</span>
+                            <span className="text-gray-600 dark:text-gray-400">
+                              Amount Received
+                            </span>
+                            <span className="text-gray-800 dark:text-gray-200">
+                              {getCurrencySymbol(
+                                getVal(
+                                  selectedCustomer,
+                                  "baseCurrency",
+                                  "base_currency",
+                                ),
+                              )}{" "}
+                              0.00
+                            </span>
                           </div>
                           <div className="flex justify-between px-3 py-2 font-medium bg-gray-50 dark:bg-gray-800/50">
-                            <span className="text-gray-700 dark:text-gray-300">Balance Due</span>
+                            <span className="text-gray-700 dark:text-gray-300">
+                              Balance Due
+                            </span>
                             <span className="text-gray-900 dark:text-gray-100">
-                              {getCurrencySymbol(getVal(selectedCustomer, "baseCurrency", "base_currency"))} {(getVal(selectedCustomer, "openingBalance", "opening_balance") || 0).toFixed(2)}
+                              {getCurrencySymbol(
+                                getVal(
+                                  selectedCustomer,
+                                  "baseCurrency",
+                                  "base_currency",
+                                ),
+                              )}{" "}
+                              {(
+                                getVal(
+                                  selectedCustomer,
+                                  "openingBalance",
+                                  "opening_balance",
+                                ) || 0
+                              ).toFixed(2)}
                             </span>
                           </div>
                         </div>
@@ -1228,26 +1710,54 @@ const CustomersPage = () => {
                         <thead>
                           <tr className="bg-[#4a4a4a] text-white">
                             <th className="px-3 py-2 font-medium">Date</th>
-                            <th className="px-3 py-2 font-medium">Transactions</th>
+                            <th className="px-3 py-2 font-medium">
+                              Transactions
+                            </th>
                             <th className="px-3 py-2 font-medium">Details</th>
-                            <th className="px-3 py-2 font-medium text-right">Amount</th>
-                            <th className="px-3 py-2 font-medium text-right">Payments</th>
-                            <th className="px-3 py-2 font-medium text-right">Balance</th>
+                            <th className="px-3 py-2 font-medium text-right">
+                              Amount
+                            </th>
+                            <th className="px-3 py-2 font-medium text-right">
+                              Payments
+                            </th>
+                            <th className="px-3 py-2 font-medium text-right">
+                              Balance
+                            </th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-gray-100 dark:divide-gray-700">
                           <tr>
                             <td className="px-3 py-3 text-gray-600 dark:text-gray-400">
-                              {formatDate(getVal(selectedCustomer, "createdAt", "created_at") || new Date().toISOString())}
+                              {formatDate(
+                                getVal(
+                                  selectedCustomer,
+                                  "createdAt",
+                                  "created_at",
+                                ) || new Date().toISOString(),
+                              )}
                             </td>
-                            <td className="px-3 py-3 text-gray-800 dark:text-gray-200">***Opening Balance***</td>
+                            <td className="px-3 py-3 text-gray-800 dark:text-gray-200">
+                              ***Opening Balance***
+                            </td>
                             <td className="px-3 py-3 text-gray-600 dark:text-gray-400"></td>
                             <td className="px-3 py-3 text-right text-gray-800 dark:text-gray-200">
-                              {(getVal(selectedCustomer, "openingBalance", "opening_balance") || 0).toFixed(2)}
+                              {(
+                                getVal(
+                                  selectedCustomer,
+                                  "openingBalance",
+                                  "opening_balance",
+                                ) || 0
+                              ).toFixed(2)}
                             </td>
                             <td className="px-3 py-3 text-right text-gray-600 dark:text-gray-400"></td>
                             <td className="px-3 py-3 text-right text-gray-800 dark:text-gray-200 font-medium">
-                              {(getVal(selectedCustomer, "openingBalance", "opening_balance") || 0).toFixed(2)}
+                              {(
+                                getVal(
+                                  selectedCustomer,
+                                  "openingBalance",
+                                  "opening_balance",
+                                ) || 0
+                              ).toFixed(2)}
                             </td>
                           </tr>
                         </tbody>
@@ -1255,9 +1765,24 @@ const CustomersPage = () => {
 
                       <div className="mt-8 flex justify-end">
                         <div className="flex items-center gap-8 border-t border-gray-300 dark:border-gray-600 pt-2 w-64">
-                          <span className="text-xs font-semibold text-gray-700 dark:text-gray-300">Balance Due</span>
+                          <span className="text-xs font-semibold text-gray-700 dark:text-gray-300">
+                            Balance Due
+                          </span>
                           <span className="text-sm font-bold text-gray-900 dark:text-gray-100">
-                            {getCurrencySymbol(getVal(selectedCustomer, "baseCurrency", "base_currency"))} {(getVal(selectedCustomer, "openingBalance", "opening_balance") || 0).toFixed(2)}
+                            {getCurrencySymbol(
+                              getVal(
+                                selectedCustomer,
+                                "baseCurrency",
+                                "base_currency",
+                              ),
+                            )}{" "}
+                            {(
+                              getVal(
+                                selectedCustomer,
+                                "openingBalance",
+                                "opening_balance",
+                              ) || 0
+                            ).toFixed(2)}
                           </span>
                         </div>
                       </div>
@@ -1280,16 +1805,15 @@ const CustomersPage = () => {
       />
 
       {/* IMPORT MODAL */}
-      <ImportModal 
-        isOpen={isImportModalOpen} 
-        onClose={() => setIsImportModalOpen(false)} 
+      <ImportModal
+        isOpen={isImportModalOpen}
+        onClose={() => setIsImportModalOpen(false)}
         onImport={handleImportSubmit}
         title="Import Customers"
         subtitle="Upload a spreadsheet to bulk-import customers."
         expectedColumns={CUSTOMER_IMPORT_COLUMNS}
         onSuccess={() => {
-           // Refresh the list after successful import
-           dispatch(fetchCustomers({ page, per_page: pageSize }));
+          dispatch(fetchCustomers({ page, per_page: pageSize }));
         }}
       />
 

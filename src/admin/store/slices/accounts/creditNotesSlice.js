@@ -13,6 +13,7 @@ const toBool = (v) => Boolean(v);
 /* ---- camelCase formData → snake_case payload ---- */
 
 const buildItemPayload = (item) => ({
+  item_id: item.itemId ?? null,   // ✅
   item_name: item.name ?? item.itemName ?? null,
   description: item.description ?? null,
   account: item.account ?? null,
@@ -34,7 +35,7 @@ const buildCreditNotePayload = (d) => ({
   salesperson: d.salesperson ?? null,
   items: (d.items || []).map(buildItemPayload),
   discount: toNumber(d.discount),
-  discount_type: d.discountType || "percentage",
+  discount_type: d.discountType === "percentage" ? "percent" : "amount",
   adjustment: toNumber(d.adjustment),
   subtotal: toNumber(d.subtotal),
   tax_total: toNumber(d.taxTotal),
@@ -47,22 +48,29 @@ const buildCreditNotePayload = (d) => ({
 
 const fromBackendItem = (item, idx) => ({
   id: item.id ?? `item-${idx}`,
+  itemId: item.item_id ?? item.itemId ?? null,          // ✅ add
   name: item.item_name ?? item.itemName ?? item.name ?? "",
   description: item.description ?? "",
   account: item.account ?? item.account_name ?? "Sales",
   qty: toNumber(item.qty ?? item.quantity),
   rate: toNumber(item.rate),
   currency: item.currency ?? "INR",
-  tax: toNumber(item.tax ?? item.tax_rate),
+  tax: toNumber(item.tax ?? item.tax_rate ?? item.gst_percent),  // ✅ gst_percent
 });
 
 const fromBackendCreditNote = (n) => {
   if (!n) return n;
+
   const items = (n.items || []).map(fromBackendItem);
-  const subtotal = toNumber(n.subtotal) || items.reduce((a, i) => a + i.qty * i.rate, 0);
+  const subtotal =
+    toNumber(n.subtotal) || items.reduce((a, i) => a + i.qty * i.rate, 0);
   const taxTotal =
+    toNumber(n.gst_total) ||                                        // ✅
     toNumber(n.tax_total) ||
     items.reduce((a, i) => a + i.qty * i.rate * (i.tax / 100), 0);
+
+  const apiDiscountType = n.discount_type ?? n.discountType;
+
   return {
     id: n.id,
     creditNoteNumber: n.credit_note_number ?? n.creditNoteNumber ?? "",
@@ -81,17 +89,38 @@ const fromBackendCreditNote = (n) => {
       : "Draft",
     currency: n.currency ?? "INR",
     subject: n.subject ?? "",
-    salesperson: n.salesperson ?? "",
+
+    // ✅ salesperson — API sends name/id, not a string in `salesperson`
+    salesperson:
+      n.salesperson_name ??
+      n.salesperson?.name ??
+      (n.salesperson_id != null ? String(n.salesperson_id) : "") ??
+      "",
+    salespersonId: n.salesperson_id ?? n.salesperson?.id ?? null,
+
     items,
-    discount: toNumber(n.discount),
-    discountType: n.discount_type ?? n.discountType ?? "percentage",
+
+    // ✅ discount — value lives in discount_value
+    discount: toNumber(n.discount_value ?? n.discount),
+    // ✅ normalize "percent" → "percentage" for the UI toggle
+    discountType:
+      apiDiscountType === "percent" || apiDiscountType === "percentage"
+        ? "percentage"
+        : apiDiscountType === "fixed" || apiDiscountType === "amount"
+          ? "amount"
+          : "percentage",
     adjustment: toNumber(n.adjustment),
     subtotal,
     taxTotal,
     total: toNumber(n.total) || subtotal + taxTotal,
-    creditsRemaining: toNumber(n.credits_remaining ?? n.creditsRemaining ?? n.total),
-    notes: n.notes ?? "",
-    terms: n.terms ?? "",
+
+    // ✅ notes / terms — API returns customer_notes / terms_and_conditions
+    notes: n.customer_notes ?? n.notes ?? "",
+    terms: n.terms_and_conditions ?? n.terms ?? "",
+
+    creditsRemaining: toNumber(
+      n.credits_remaining ?? n.creditsRemaining ?? n.total
+    ),
     appliedInvoices: n.applied_invoices ?? n.appliedInvoices ?? [],
     createdAt: n.created_at ?? null,
     updatedAt: n.updated_at ?? null,
@@ -203,9 +232,24 @@ export const fetchCreditNoteFormOptions = createAsyncThunk(
         next_credit_note_number: p.next_credit_note_number ?? "",
         currencies: Array.isArray(p.currencies) ? p.currencies : ["INR"],
         accounts: Array.isArray(p.accounts) ? p.accounts : [],
-        default_notes: p.default_notes ?? "",
-        default_terms: p.default_terms ?? "",
-        default_currency: p.default_currency ?? "INR",
+        // ✅ ADD items (this was missing entirely)
+        items: (p.items || []).map((it) =>
+          typeof it === "string"
+            ? { value: it, label: it }
+            : {
+                value: it.id ?? it.value,
+                label: it.name ?? it.label ?? "",
+                rate: Number(it.selling_price ?? it.rate ?? 0),
+                description: it.sales_description ?? it.description ?? "",
+                currency: it.selling_currency ?? it.currency ?? "INR",
+                account: it.sales_account ?? it.account ?? "",
+                tax: Number(it.tax ?? 0),
+              }
+        ),
+        default_notes: p.default_notes ?? p.defaults?.customer_notes ?? "",
+        default_terms: p.default_terms ?? p.defaults?.terms_and_conditions ?? "",
+        default_currency:
+          p.default_currency ?? p.defaults?.currency ?? "INR",
         salespersons: Array.isArray(p.salespersons) ? p.salespersons : [],
         customers: (p.customers || []).map((c) =>
           typeof c === "string"
@@ -217,6 +261,8 @@ export const fetchCreditNoteFormOptions = createAsyncThunk(
                 baseCurrency: c.base_currency ?? c.baseCurrency ?? "INR",
               }
         ),
+        // also carry over account defaults so we can seed the first row
+        defaults: p.defaults ?? null,
       };
     } catch (err) {
       return rejectWithValue(apiError(err, "Failed to fetch form options"));
@@ -343,6 +389,72 @@ export const downloadCreditNotePdf = createAsyncThunk(
   }
 );
 
+/* ---------- email preview / send email ---------- */
+
+export const fetchCreditNoteEmailPreview = createAsyncThunk(
+  "creditNotes/fetchCreditNoteEmailPreview",
+  async (id, { rejectWithValue }) => {
+    try {
+      const { data } = await apiClient.get(`${BASE}/${id}/email-preview`);
+      return data?.data ?? data ?? {};
+    } catch (err) {
+      return rejectWithValue(apiError(err, "Failed to load email preview"));
+    }
+  }
+);
+
+export const sendCreditNoteEmail = createAsyncThunk(
+  "creditNotes/sendCreditNoteEmail",
+  async (
+    { id, to, cc, subject, message, attach_pdf = true },
+    { rejectWithValue }
+  ) => {
+    try {
+      // Normalise cc into an array of non-empty strings (same shape as quotes)
+      const ccList = Array.isArray(cc)
+        ? cc.map((s) => String(s).trim()).filter(Boolean)
+        : typeof cc === "string"
+          ? cc
+              .split(",")
+              .map((s) => s.trim())
+              .filter(Boolean)
+          : [];
+
+      const payload = { attach_pdf: Boolean(attach_pdf) };
+      if (to && String(to).trim()) payload.to = String(to).trim();
+      if (ccList.length > 0) payload.cc = ccList;
+      if (subject && String(subject).trim())
+        payload.subject = String(subject).trim();
+      if (message && String(message).trim())
+        payload.message = String(message).trim();
+
+      const { data } = await apiClient.post(
+        `${BASE}/${id}/send-email`,
+        payload
+      );
+
+      // Same resilient shape as the quotes version:
+      // the API may return { quote }, { credit_note }, { data: {...} }, or just { id }
+      const rawNote =
+        data?.data?.credit_note ??
+        data?.credit_note ??
+        (data?.data?.id ? data.data : null) ??
+        (data?.credit_note?.id ? data.credit_note : null) ??
+        (data?.id ? data : null);
+
+      return {
+        id,
+        creditNote: rawNote ? fromBackendCreditNote(rawNote) : null,
+        message: data?.message || "Credit note sent via email",
+      };
+    } catch (err) {
+      return rejectWithValue(
+        apiError(err, "Failed to send credit note email")
+      );
+    }
+  }
+);
+
 /* ---------- slice ---------- */
 
 const initialState = {
@@ -354,11 +466,13 @@ const initialState = {
     next_credit_note_number: "",
     currencies: ["INR"],
     accounts: [],
+    items: [],  
     default_notes: "",
     default_terms: "",
     default_currency: "INR",
     salespersons: [],
     customers: [],
+    defaults: null,
     loaded: false,
   },
   customerDetails: null,
@@ -369,6 +483,10 @@ const initialState = {
     restartFiscalYear: false,
     loaded: false,
   },
+  emailPreview: null,
+  emailPreviewLoading: false,
+  emailPreviewError: null,
+  sendingEmail: false,
   loading: false,
   submitting: false,
   optionsLoading: false,
@@ -388,6 +506,11 @@ const creditNotesSlice = createSlice({
     },
     clearCustomerDetails: (s) => {
       s.customerDetails = null;
+    },
+        clearEmailPreview: (s) => {
+      s.emailPreview = null;
+      s.emailPreviewError = null;
+      s.emailPreviewLoading = false;
     },
   },
   extraReducers: (builder) => {
@@ -553,9 +676,56 @@ const creditNotesSlice = createSlice({
         s.submitting = false;
         s.error = a.payload;
       });
+          /* email preview */
+    builder
+      .addCase(fetchCreditNoteEmailPreview.pending, (s) => {
+        s.emailPreviewLoading = true;
+        s.emailPreviewError = null;
+      })
+      .addCase(fetchCreditNoteEmailPreview.fulfilled, (s, a) => {
+        s.emailPreviewLoading = false;
+        s.emailPreview = a.payload;
+      })
+      .addCase(fetchCreditNoteEmailPreview.rejected, (s, a) => {
+        s.emailPreviewLoading = false;
+        s.emailPreviewError = a.payload;
+      });
+
+    /* send email */
+    builder
+      .addCase(sendCreditNoteEmail.pending, (s) => {
+        s.sendingEmail = true;
+        s.error = null;
+      })
+      .addCase(sendCreditNoteEmail.fulfilled, (s, a) => {
+        s.sendingEmail = false;
+        const { id, creditNote } = a.payload;
+        if (creditNote) {
+          const idx = s.creditNotes.findIndex((n) => n.id === creditNote.id);
+          if (idx !== -1) s.creditNotes[idx] = creditNote;
+          if (s.selectedNote?.id === creditNote.id) {
+            s.selectedNote = creditNote;
+          }
+        } else {
+          // Optimistic fallback: mark Draft → Open (mirrors quotes Draft → Sent)
+          const markOpenIfDraft = (target) => {
+            if (!target) return;
+            if (String(target.status).toLowerCase() === "draft") {
+              target.status = "Open";
+            }
+          };
+          const idx = s.creditNotes.findIndex((n) => n.id === id);
+          if (idx !== -1) markOpenIfDraft(s.creditNotes[idx]);
+          if (s.selectedNote?.id === id) markOpenIfDraft(s.selectedNote);
+        }
+      })
+      .addCase(sendCreditNoteEmail.rejected, (s, a) => {
+        s.sendingEmail = false;
+        s.error = a.payload;
+      });
   },
 });
 
-export const { clearError, clearSelectedNote, clearCustomerDetails } =
+export const { clearError, clearSelectedNote, clearCustomerDetails, clearEmailPreview, } =
   creditNotesSlice.actions;
 export default creditNotesSlice.reducer;

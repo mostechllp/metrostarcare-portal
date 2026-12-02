@@ -1,4 +1,3 @@
-// src/context/MenuVisibilityContext.jsx
 import { createContext, useContext, useState, useEffect } from "react";
 
 const MenuVisibilityContext = createContext();
