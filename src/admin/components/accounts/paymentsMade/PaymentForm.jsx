@@ -315,21 +315,6 @@ const PaymentForm = () => {
             </Field>
           </div>
 
-          <div className="mt-5 pt-5 border-t border-gray-200 dark:border-gray-700 flex items-start gap-2.5 px-4 py-3 rounded-xl bg-amber-50 dark:bg-amber-900/20 border border-amber-200/80 dark:border-amber-800/60">
-            <Lightbulb size={14} className="text-amber-600 dark:text-amber-400 mt-0.5 shrink-0" />
-            <div className="min-w-0">
-              <p className="text-[11.5px] text-gray-600 dark:text-gray-300 leading-relaxed">
-                Initiate payments for your bills directly by integrating with a
-                partner bank.
-              </p>
-              <a
-                href="#"
-                className="text-[11.5px] font-medium text-green-600 dark:text-green-400 underline underline-offset-2 hover:no-underline"
-              >
-                Set up now
-              </a>
-            </div>
-          </div>
         </Card>
 
         {/* ---- Applied bills (Bill Payment only) ---- */}
@@ -491,14 +476,6 @@ const PaymentForm = () => {
           )}
         </div>
 
-        {/* ---- Additional fields ---- */}
-        <p className="text-[11.5px] text-gray-500 px-1">
-          Additional fields: manage custom fields for payments under{" "}
-          <span className="font-medium text-gray-700 dark:text-gray-300">
-            Settings → Purchases → Payments made
-          </span>
-          .
-        </p>
 
         {/* ---- Footer ---- */}
         <div className="sticky bottom-0 -mx-4 sm:-mx-6 lg:-mx-8 px-4 sm:px-6 lg:px-8 py-3 bg-gradient-to-t from-gray-50 dark:from-gray-900 via-gray-50/95 dark:via-gray-900/95 to-transparent">
