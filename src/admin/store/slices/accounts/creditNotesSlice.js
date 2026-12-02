@@ -13,7 +13,7 @@ const toBool = (v) => Boolean(v);
 /* ---- camelCase formData → snake_case payload ---- */
 
 const buildItemPayload = (item) => ({
-  name: item.name ?? null,
+  item_name: item.name ?? item.itemName ?? null,
   description: item.description ?? null,
   account: item.account ?? null,
   qty: toNumber(item.qty),
@@ -47,7 +47,7 @@ const buildCreditNotePayload = (d) => ({
 
 const fromBackendItem = (item, idx) => ({
   id: item.id ?? `item-${idx}`,
-  name: item.name ?? "",
+  name: item.item_name ?? item.itemName ?? item.name ?? "",
   description: item.description ?? "",
   account: item.account ?? item.account_name ?? "Sales",
   qty: toNumber(item.qty ?? item.quantity),

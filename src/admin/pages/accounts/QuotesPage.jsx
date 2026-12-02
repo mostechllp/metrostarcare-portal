@@ -11,6 +11,8 @@ import {
   exportQuotes,
   importQuotes,
   downloadQuotePdf,
+  sendQuoteEmail,
+  convertQuoteToSalesOrder,
 } from "../../store/slices/accounts/quotesSlice";
 import {
   Plus,
@@ -39,6 +41,7 @@ import ConfirmModal from "../../components/common/ConfirmModal";
 import CustomizeColumnsModal from "../../../components/common/CustomizeColumnsModal";
 import ExportModal from "../../../components/common/ExportModal";
 import ImportModal from "../../../components/common/ImportModal";
+import SendQuoteModal from "../../components/accounts/quotes/SendQuoteModal";
 import { showToast } from "../../components/common/Toast";
 
 /* ---------- constants ---------- */
@@ -133,18 +136,21 @@ const IconAction = ({ icon: Icon, label, onClick, tone = "default" }) => {
 
 const StatusPill = ({ status }) => {
   const styles = {
-    Draft: "bg-gray-100 text-gray-600 dark:bg-gray-700 dark:text-gray-300",
-    Sent: "bg-blue-100 text-blue-600 dark:bg-blue-900/30 dark:text-blue-400",
-    Accepted:
+    draft: "bg-gray-100 text-gray-600 dark:bg-gray-700 dark:text-gray-300",
+    sent: "bg-blue-100 text-blue-600 dark:bg-blue-900/30 dark:text-blue-400",
+    accepted:
       "bg-green-100 text-green-600 dark:bg-green-900/30 dark:text-green-400",
-    Declined: "bg-red-100 text-red-600 dark:bg-red-900/30 dark:text-red-400",
-    Expired:
+    declined: "bg-red-100 text-red-600 dark:bg-red-900/30 dark:text-red-400",
+    expired:
       "bg-amber-100 text-amber-600 dark:bg-amber-900/30 dark:text-amber-400",
+    converted:
+      "bg-violet-100 text-violet-600 dark:bg-violet-900/30 dark:text-violet-400",
   };
+  const key = String(status || "draft").toLowerCase();
   return (
     <span
       className={`inline-block px-2 md:px-3 py-0.5 md:py-1 rounded-full text-[9px] md:text-xs font-semibold whitespace-nowrap capitalize ${
-        styles[status] || styles.Draft
+        styles[key] || styles.draft
       }`}
     >
       {status}
@@ -168,6 +174,8 @@ const QuotesPage = () => {
   const quotes = useSelector((s) => s.quotes.quotes) || [];
   const loading = useSelector((s) => s.quotes.loading);
   const selectedQuote = useSelector((s) => s.quotes.selectedQuote);
+  const sendingEmail = useSelector((s) => s.quotes.sendingEmail);
+  const converting = useSelector((s) => s.quotes.converting);
   const detailLoading = useSelector(
     (s) => s.quotes.loading && !!s.quotes.selectedQuote,
   );
@@ -176,6 +184,8 @@ const QuotesPage = () => {
   const [searchQuery, setSearchQuery] = useState("");
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [showConvertMenu, setShowConvertMenu] = useState(false);
+  const [isSendModalOpen, setIsSendModalOpen] = useState(false);
+  const [convertConfirmTarget, setConvertConfirmTarget] = useState(null);
   const [exporting, setExporting] = useState(false);
   // ✅ PDF download state
   const [pdfDownloading, setPdfDownloading] = useState(false);
@@ -217,26 +227,28 @@ const debouncedSearch = useDebounced(searchQuery, 400);
 
   const convertMenuRef = useRef(null);
 
+  const listParams = useMemo(() => {
+    const params = {
+      page,
+      per_page: perPage,
+    };
+
+    if (debouncedSearch.trim()) params.search = debouncedSearch.trim();
+    if (statusFilter !== "all") params.status = statusFilter.toLowerCase();
+
+    const sort = SORT_MAP[sortBy];
+    if (sort) {
+      params.sort_by = sort.sort_by;
+      params.sort_dir = sort.sort_dir;
+    }
+
+    return params;
+  }, [debouncedSearch, statusFilter, sortBy, page, perPage]);
+
   // ✅ Fetch from server whenever filters/sort/page change
-useEffect(() => {
-  const params = {
-    page,
-    per_page: perPage,
-  };
-
-  if (debouncedSearch.trim()) params.search = debouncedSearch.trim();
-  if (statusFilter !== "all") params.status = statusFilter.toLowerCase();
-
-  const sort = SORT_MAP[sortBy];
-  if (sort) {
-    params.sort_by = sort.sort_by;
-    params.sort_dir = sort.sort_dir;
-    // if your backend expects a single "sort=date_desc" string, use:
-    // params.sort = sortBy;
-  }
-
-  dispatch(fetchQuotes(params));
-}, [dispatch, debouncedSearch, statusFilter, sortBy, page, perPage]);
+  useEffect(() => {
+    dispatch(fetchQuotes(listParams));
+  }, [dispatch, listParams]);
 
 // ✅ Reset to page 1 whenever a filter changes (avoids "empty page 3" bugs)
 useEffect(() => {
@@ -254,10 +266,17 @@ useEffect(() => {
 
   const openQuote = (quote) => {
     if (!quote?.id) return;
+    setShowConvertMenu(false);
     dispatch(fetchQuoteById(quote.id));
   };
 
-  const closeQuote = () => dispatch(clearSelectedQuote());
+  const closeQuote = () => {
+    if (sendingEmail || converting) return;
+    setShowConvertMenu(false);
+    setConvertConfirmTarget(null);
+    setIsSendModalOpen(false);
+    dispatch(clearSelectedQuote());
+  };
 
  const processedQuotes = useMemo(() => {
   const result = [...quotes];
@@ -284,11 +303,49 @@ useEffect(() => {
     }
   };
 
-  const handleConvert = (type) => {
+  const handleSendQuoteEmail = async (payload) => {
+    const res = await dispatch(sendQuoteEmail(payload));
+    if (sendQuoteEmail.fulfilled.match(res)) {
+      setIsSendModalOpen(false);
+      showToast(res.payload?.message || "Quote sent via email", "success");
+      dispatch(fetchQuotes(listParams));
+    } else {
+      showToast(res.payload || "Failed to send quote email", "error");
+    }
+  };
+
+  const handleConvertRequest = (type) => {
     setShowConvertMenu(false);
-    alert(
-      `Success! Quote ${selectedQuote.quoteNumber} has been converted to a ${type}.`,
+    if (!selectedQuote?.id) return;
+    if (type === "Sales Order") {
+      setConvertConfirmTarget(selectedQuote);
+    }
+  };
+
+  const handleConvertConfirm = async () => {
+    if (!convertConfirmTarget?.id || converting) return;
+    const res = await dispatch(
+      convertQuoteToSalesOrder(convertConfirmTarget.id),
     );
+    if (convertQuoteToSalesOrder.fulfilled.match(res)) {
+      setConvertConfirmTarget(null);
+      showToast(
+        res.payload?.message || "Quote converted to Sales Order",
+        "success",
+      );
+      dispatch(fetchQuotes(listParams));
+      if (res.payload?.salesOrderId) {
+        dispatch(clearSelectedQuote());
+        navigate(
+          `/admin/accounts/sales/orders/edit/${res.payload.salesOrderId}`,
+        );
+      }
+    } else {
+      showToast(
+        res.payload || "Failed to convert quote to sales order",
+        "error",
+      );
+    }
   };
 
   /* ---------- ✅ EXPORT HANDLER ---------- */
@@ -363,9 +420,21 @@ useEffect(() => {
   };
 
   const total = quotes.length;
-  const accepted = quotes.filter((q) => q.status === "Accepted").length;
-  const pending = quotes.filter((q) => q.status === "Sent").length;
-  const drafts = quotes.filter((q) => q.status === "Draft").length;
+  const accepted = quotes.filter(
+    (q) => String(q.status).toLowerCase() === "accepted",
+  ).length;
+  const pending = quotes.filter(
+    (q) => String(q.status).toLowerCase() === "sent",
+  ).length;
+  const drafts = quotes.filter(
+    (q) => String(q.status).toLowerCase() === "draft",
+  ).length;
+  const isSelectedDraft =
+    String(selectedQuote?.status || "").toLowerCase() === "draft";
+  const isAlreadyConverted = Boolean(
+    selectedQuote?.salesOrderId ||
+      String(selectedQuote?.status || "").toLowerCase() === "converted",
+  );
   const hasActiveFilters = statusFilter !== "all";
 
   return (
@@ -748,7 +817,12 @@ useEffect(() => {
                 >
                   <Edit2 size={13} /> Edit
                 </button>
-                <GhostAction icon={Mail} label="Send" />
+                <GhostAction
+                  icon={Mail}
+                  label="Send"
+                  onClick={() => setIsSendModalOpen(true)}
+                  disabled={converting || sendingEmail}
+                />
                 <GhostAction
                   icon={pdfDownloading ? Loader2 : FileText}
                   label={pdfDownloading ? "Preparing…" : "PDF / Print"}
@@ -759,26 +833,44 @@ useEffect(() => {
                 <div className="relative" ref={convertMenuRef}>
                   <button
                     onClick={() => setShowConvertMenu((v) => !v)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs md:text-sm font-medium text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-full hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors"
+                    disabled={converting}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs md:text-sm font-medium text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-full hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
                   >
-                    <Receipt size={13} /> Convert
+                    {converting ? (
+                      <Loader2 size={13} className="animate-spin" />
+                    ) : (
+                      <Receipt size={13} />
+                    )}
+                    {converting ? "Converting…" : "Convert"}
                   </button>
 
                   {showConvertMenu && (
-                    <div className="absolute left-0 top-full mt-2 w-48 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl shadow-lg z-50 py-1.5 overflow-hidden animate-fadeIn">
+                    <div className="absolute left-0 top-full mt-2 w-56 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl shadow-lg z-50 py-1.5 overflow-hidden animate-fadeIn">
                       <button
-                        onClick={() => handleConvert("Sales Order")}
-                        className="w-full flex items-center gap-2.5 px-4 py-2 text-xs md:text-[12.5px] text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700/50 transition-colors"
+                        type="button"
+                        disabled={converting || isAlreadyConverted}
+                        onClick={() => handleConvertRequest("Sales Order")}
+                        className="w-full flex items-center gap-2.5 px-4 py-2 text-xs md:text-[12.5px] text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700/50 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                       >
                         <ShoppingCart size={14} className="text-gray-400" />
                         <span className="flex-1 text-left">Sales Order</span>
+                        {isAlreadyConverted && (
+                          <span className="text-[10px] font-medium text-violet-600 dark:text-violet-400">
+                            Converted
+                          </span>
+                        )}
                       </button>
                       <button
-                        onClick={() => handleConvert("Invoice")}
-                        className="w-full flex items-center gap-2.5 px-4 py-2 text-xs md:text-[12.5px] text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700/50 transition-colors"
+                        type="button"
+                        disabled
+                        title="Invoice conversion coming soon"
+                        className="w-full flex items-center gap-2.5 px-4 py-2 text-xs md:text-[12.5px] text-gray-400 dark:text-gray-500 cursor-not-allowed"
                       >
                         <FileCheck size={14} className="text-gray-400" />
                         <span className="flex-1 text-left">Invoice</span>
+                        <span className="text-[10px] font-medium uppercase tracking-wide">
+                          Soon
+                        </span>
                       </button>
                     </div>
                   )}
@@ -786,7 +878,7 @@ useEffect(() => {
               </div>
 
               {/* Draft banner */}
-              {selectedQuote.status === "Draft" && (
+              {isSelectedDraft && (
                 <Card className="p-4 bg-green-50 dark:bg-green-900/20 !border-green-200/80 dark:!border-green-800/60">
                   <div className="flex items-start gap-2">
                     <Sparkles
@@ -803,7 +895,7 @@ useEffect(() => {
                       </p>
                       <div className="flex flex-wrap items-center gap-2 mt-3">
                         <button
-                          onClick={() => handleStatusChange("Sent")}
+                          onClick={() => setIsSendModalOpen(true)}
                           className="inline-flex items-center gap-1.5 px-3 py-1 text-[11.5px] font-semibold text-white bg-green-500 hover:bg-green-600 rounded-full transition-colors"
                         >
                           <Send size={12} /> Send quote
@@ -992,6 +1084,24 @@ useEffect(() => {
         message={`Are you sure you want to delete quote "${deleteTarget?.quoteNumber}"? This action cannot be undone.`}
         confirmText="Delete"
         variant="danger"
+      />
+
+      <ConfirmModal
+        isOpen={!!convertConfirmTarget}
+        onClose={() => !converting && setConvertConfirmTarget(null)}
+        onConfirm={handleConvertConfirm}
+        title="Convert to Sales Order"
+        message={`Convert quote "${convertConfirmTarget?.quoteNumber}" into a Sales Order?`}
+        confirmText="Convert"
+        loading={converting}
+        variant="success"
+      />
+
+      <SendQuoteModal
+        isOpen={isSendModalOpen}
+        onClose={() => !sendingEmail && setIsSendModalOpen(false)}
+        quote={selectedQuote}
+        onSubmit={handleSendQuoteEmail}
       />
 
       {/* ✅ IMPORT MODAL */}
