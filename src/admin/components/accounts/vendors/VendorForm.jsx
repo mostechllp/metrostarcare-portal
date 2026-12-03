@@ -6,6 +6,7 @@ import {
   createVendor,
   updateVendor,
   fetchVendorById,
+  fetchVendorFormOptions,
   clearSelectedVendor,
   clearError,
 } from "../../../store/slices/accounts/vendorsSlice";
@@ -277,7 +278,9 @@ const VendorForm = ({ embedded = false, onSaved, onCancel }) => {
   const error = vendorsSlice.error;
 
   const countryOptions =
-    vendorsSlice.formOptions?.countries || DEFAULT_COUNTRIES;
+    vendorsSlice.formOptions?.countries?.length
+      ? vendorsSlice.formOptions.countries
+      : DEFAULT_COUNTRIES;
 
   const [formData, setFormData] = useState(() => toFormState(null));
   const [hydrated, setHydrated] = useState(false);
@@ -286,6 +289,12 @@ const VendorForm = ({ embedded = false, onSaved, onCancel }) => {
     () => getCountryConfig(resolveCountryCode(formData.country)),
     [formData.country],
   );
+
+  useEffect(() => {
+    if (!vendorsSlice.formOptions?.loaded) {
+      dispatch(fetchVendorFormOptions());
+    }
+  }, [dispatch, vendorsSlice.formOptions?.loaded]);
 
   useEffect(() => {
     setHydrated(false);

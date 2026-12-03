@@ -8,17 +8,49 @@ import {
   deleteRecurringBill,
   updateRecurringBillStatus,
   generateRecurringBillNow,
+  exportRecurringBills,
+  importRecurringBills,
+  downloadRecurringBillImportTemplate,
   clearError,
 } from "../../store/slices/accounts/recurringBillsSlice";
 import {
   Plus, ChevronDown, CheckCircle2, FileText,
   Edit2, X, ArrowRight, RefreshCw, Eye, Trash2,
   Search, ArrowUpDown, Repeat, Columns, AlertCircle,
+  Download, Upload,
 } from "lucide-react";
 import ConfirmModal from "../../components/common/ConfirmModal";
 import CustomizeColumnsModal from "../../../components/common/CustomizeColumnsModal";
+import ExportModal from "../../../components/common/ExportModal";
+import ImportModal from "../../../components/common/ImportModal";
+import { showToast } from "../../../components/common/Toast";
 
 /* ---------- primitives ---------- */
+
+const RECURRING_BILL_IMPORT_COLUMNS = [
+  "Profile Name",
+  "Vendor",
+  "Repeat Every",
+  "Start Date",
+  "End Date",
+  "Never Expires",
+  "Accounts Payable",
+  "Payment Terms",
+  "Currency",
+  "Status",
+  "Notes",
+];
+
+const downloadBlob = (blob, filename) => {
+  const url = window.URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => window.URL.revokeObjectURL(url), 1000);
+};
 
 const ALL_COLUMNS = [
   { id: "profileName", label: "Profile name", locked: true },
@@ -141,8 +173,10 @@ const RecurringBillsPage = () => {
   const [statusFilter, setStatusFilter] = useState("all");
   const [sortBy, setSortBy] = useState("name_asc");
 
-  // Column Customization State
+  // Column & Modal State
   const [isColumnModalOpen, setIsColumnModalOpen] = useState(false);
+  const [isExportModalOpen, setIsExportModalOpen] = useState(false);
+  const [isImportModalOpen, setIsImportModalOpen] = useState(false);
   const [visibleColumns, setVisibleColumns] = useState(
     ALL_COLUMNS.reduce((acc, col) => ({ ...acc, [col.id]: true }), {})
   );
@@ -240,6 +274,52 @@ const RecurringBillsPage = () => {
     );
   };
 
+  const handleExport = async (format) => {
+    const result = await dispatch(
+      exportRecurringBills({
+        search: searchQuery.trim() || undefined,
+        status: statusFilter !== "all" ? statusFilter : undefined,
+        sort: sortBy,
+        format: format === "excel" ? "xlsx" : format,
+      })
+    );
+
+    if (exportRecurringBills.fulfilled.match(result)) {
+      const { blob, filename } = result.payload;
+      downloadBlob(blob, filename);
+      showToast("Export downloaded successfully", "success");
+    } else {
+      throw new Error(result.payload || "Export failed");
+    }
+  };
+
+  const handleImport = async (formData) => {
+    const file = formData?.get?.("file") ?? formData;
+    if (!file) throw new Error("No file provided");
+
+    const result = await dispatch(importRecurringBills(file));
+    if (importRecurringBills.fulfilled.match(result)) {
+      dispatch(fetchRecurringBills({ page: pagination.currentPage }));
+      showToast("Recurring bills imported successfully", "success");
+    } else {
+      throw new Error(result.payload || "Import failed");
+    }
+  };
+
+  const handleDownloadTemplate = async (format = "csv") => {
+    try {
+      const res = await dispatch(
+        downloadRecurringBillImportTemplate(format)
+      ).unwrap();
+      downloadBlob(res.blob, res.filename);
+    } catch (err) {
+      showToast(
+        typeof err === "string" ? err : "Could not download the template",
+        "error"
+      );
+    }
+  };
+
   // Use backend summary when available, fall back to computed counts
   const total = summary?.total ?? pagination.total ?? bills.length;
   const active = summary?.active ?? bills.filter((b) => b.status === "Active").length;
@@ -276,6 +356,22 @@ const RecurringBillsPage = () => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setIsImportModalOpen(true)}
+            className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 text-xs md:text-sm font-medium text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-full hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors"
+          >
+            <Upload size={14} /> Import
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setIsExportModalOpen(true)}
+            className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 text-xs md:text-sm font-medium text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-full hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors"
+          >
+            <Download size={14} /> Export
+          </button>
+
           <button
             onClick={() => navigate("/admin/accounts/purchases/recurring-bills/new")}
             className="inline-flex items-center gap-1.5 px-4 py-1.5 text-xs md:text-sm font-semibold text-white bg-green-500 hover:bg-green-600 rounded-full shadow-md hover:shadow-lg transition-all"
@@ -807,6 +903,24 @@ const RecurringBillsPage = () => {
         confirmText={isDeleting ? "Deleting…" : "Delete"}
         variant="danger"
         isLoading={isDeleting}
+      />
+
+      <ExportModal
+        isOpen={isExportModalOpen}
+        onClose={() => setIsExportModalOpen(false)}
+        onExport={handleExport}
+        title="Export recurring bills"
+        totalRecords={total}
+        formats={["csv", "excel", "pdf"]}
+      />
+
+      <ImportModal
+        isOpen={isImportModalOpen}
+        onClose={() => setIsImportModalOpen(false)}
+        onImport={handleImport}
+        onDownloadTemplate={handleDownloadTemplate}
+        title="Import recurring bills"
+        columns={RECURRING_BILL_IMPORT_COLUMNS}
       />
     </div>
   );
