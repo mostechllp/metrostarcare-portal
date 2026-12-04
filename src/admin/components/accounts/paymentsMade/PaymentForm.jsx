@@ -24,6 +24,9 @@ import {
   Paperclip,
 } from "lucide-react";
 import { inputCls } from "../ui";
+import DateInput from "../../common/DateInput";
+import SearchableSelect from "../../../../components/common/SearchableSelect";
+import TransactionNumberSettingsModal from "../common/TransactionNumberSettingsModal";
 
 /* ---------- primitives ---------- */
 
@@ -78,18 +81,14 @@ const CurrencyInput = ({
 }) => (
   <div className="flex">
     {currencies.length > 1 && onCurrencyChange ? (
-      <select
-        value={currency}
-        onChange={(e) => onCurrencyChange(e.target.value)}
-        aria-label="Currency"
-        className="px-2.5 text-xs font-medium text-gray-600 dark:text-gray-200 bg-gray-50 dark:bg-gray-700/50 border border-r-0 border-gray-200 dark:border-gray-700 rounded-l-lg focus:outline-none"
-      >
-        {currencies.map((c) => (
-          <option key={c} value={c}>
-            {c}
-          </option>
-        ))}
-      </select>
+      <div className="w-24 shrink-0">
+        <SearchableSelect
+          value={currency}
+          onChange={onCurrencyChange}
+          options={currencies.map((c) => ({ value: c, label: c }))}
+          clearable={false}
+        />
+      </div>
     ) : (
       <span className="inline-flex items-center px-3 text-xs font-medium text-gray-500 bg-gray-50 dark:bg-gray-700/50 border border-r-0 border-gray-200 dark:border-gray-700 rounded-l-lg">
         {currency}
@@ -138,7 +137,7 @@ const PaymentForm = () => {
     detailLoading,
     optionsLoading,
     billsLoading,
-    numberSettings,
+    numberSettings: storeNumberSettings,
   } = useSelector((state) => state.paymentsMade);
 
   const existingPayment = useMemo(() => {
@@ -154,13 +153,13 @@ const PaymentForm = () => {
   const [activeTab, setActiveTab] = useState("Bill Payment");
   const [payFullAmount, setPayFullAmount] = useState(false);
   const [newAttachments, setNewAttachments] = useState([]);
-  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
-  const [settingsForm, setSettingsForm] = useState({
+  const [isNumberSettingsOpen, setIsNumberSettingsOpen] = useState(false);
+  const [numberSettings, setNumberSettings] = useState({
+    autoGenerate: true,
     prefix: "PM-",
-    next_number: "0001",
-    auto_generate: true,
+    nextNumber: "0001",
+    restartFiscalYear: false,
   });
-  const [savingSettings, setSavingSettings] = useState(false);
 
   const [formData, setFormData] = useState({
     paymentNumber: "",
@@ -181,12 +180,29 @@ const PaymentForm = () => {
     attachments: [],
   });
 
-  // Load form options on mount
+  // Load form options & number settings on mount
   useEffect(() => {
     if (!formOptions.loaded) {
       dispatch(fetchPaymentFormOptions());
     }
-  }, [dispatch, formOptions.loaded]);
+    if (!id) {
+      dispatch(fetchPaymentNumberSettings());
+    }
+  }, [dispatch, formOptions.loaded, id]);
+
+  useEffect(() => {
+    const src = storeNumberSettings || formOptions.numberSettings;
+    if (src && !id) {
+      setNumberSettings({
+        autoGenerate: src.auto_generate ?? src.autoGenerate ?? true,
+        prefix: src.prefix ?? "PM-",
+        nextNumber: src.next_number ?? src.nextNumber ?? "0001",
+        restartFiscalYear: Boolean(
+          src.restart_fiscal_year ?? src.restartFiscalYear
+        ),
+      });
+    }
+  }, [storeNumberSettings, formOptions.numberSettings, id]);
 
   // Load full payment details in edit mode & clean up on unmount
   useEffect(() => {
@@ -289,6 +305,20 @@ const PaymentForm = () => {
 
   const setField = (key, value) =>
     setFormData((prev) => ({ ...prev, [key]: value }));
+
+  const computedPaymentNumber = useMemo(() => {
+    if (!numberSettings.autoGenerate) return "";
+    const prefix = numberSettings.prefix || "";
+    const n = numberSettings.nextNumber || "";
+    return `${prefix}${n}`;
+  }, [numberSettings]);
+
+  useEffect(() => {
+    if (id) return;
+    if (numberSettings.autoGenerate && computedPaymentNumber) {
+      setField("paymentNumber", computedPaymentNumber);
+    }
+  }, [computedPaymentNumber, numberSettings.autoGenerate, id]);
 
   const handleVendorChange = (vendorId) => {
     const selected = formOptions.vendors.find(
@@ -394,39 +424,37 @@ const PaymentForm = () => {
   };
 
   const openNumberSettings = async () => {
-    setIsSettingsOpen(true);
+    setIsNumberSettingsOpen(true);
     try {
       const res = await dispatch(fetchPaymentNumberSettings()).unwrap();
       if (res) {
-        setSettingsForm({
+        setNumberSettings({
+          autoGenerate: res.auto_generate ?? res.autoGenerate ?? true,
           prefix: res.prefix ?? "PM-",
-          next_number: res.next_number ?? "0001",
-          auto_generate: res.auto_generate ?? true,
+          nextNumber: res.next_number ?? res.nextNumber ?? "0001",
+          restartFiscalYear: Boolean(
+            res.restart_fiscal_year ?? res.restartFiscalYear
+          ),
         });
       }
     } catch {
-      if (numberSettings) {
-        setSettingsForm({
-          prefix: numberSettings.prefix ?? "PM-",
-          next_number: numberSettings.next_number ?? "0001",
-          auto_generate: numberSettings.auto_generate ?? true,
+      if (storeNumberSettings) {
+        setNumberSettings({
+          autoGenerate:
+            storeNumberSettings.auto_generate ??
+            storeNumberSettings.autoGenerate ??
+            true,
+          prefix: storeNumberSettings.prefix ?? "PM-",
+          nextNumber:
+            storeNumberSettings.next_number ??
+            storeNumberSettings.nextNumber ??
+            "0001",
+          restartFiscalYear: Boolean(
+            storeNumberSettings.restart_fiscal_year ??
+              storeNumberSettings.restartFiscalYear
+          ),
         });
       }
-    }
-  };
-
-  const handleSaveNumberSettings = async () => {
-    setSavingSettings(true);
-    try {
-      await dispatch(updatePaymentNumberSettings(settingsForm)).unwrap();
-      dispatch(fetchPaymentFormOptions());
-      setIsSettingsOpen(false);
-    } catch (err) {
-      setSubmitError(
-        typeof err === "string" ? err : err?.message || "Failed to update number settings."
-      );
-    } finally {
-      setSavingSettings(false);
     }
   };
 
@@ -602,21 +630,13 @@ const PaymentForm = () => {
           >
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-x-6 gap-y-5">
               <Field label="Vendor" required className="lg:col-span-3">
-                <select
-                  className={inputCls}
+                <SearchableSelect
                   value={formData.vendorId}
-                  onChange={(e) => handleVendorChange(e.target.value)}
-                  disabled={optionsLoading}
-                >
-                  <option value="">
-                    {optionsLoading ? "Loading vendors…" : "Select a vendor…"}
-                  </option>
-                  {formOptions.vendors.map((v) => (
-                    <option key={v.value} value={v.value}>
-                      {v.label}
-                    </option>
-                  ))}
-                </select>
+                  onChange={handleVendorChange}
+                  options={formOptions.vendors}
+                  placeholder={optionsLoading ? "Loading vendors…" : "Select a vendor…"}
+                  loading={optionsLoading}
+                />
               </Field>
 
               <Field label="Payment #" required>
@@ -641,11 +661,9 @@ const PaymentForm = () => {
               </Field>
 
               <Field label="Payment date" required>
-                <input
-                  type="date"
-                  className={inputCls}
+                <DateInput
                   value={formData.date}
-                  onChange={(e) => setField("date", e.target.value)}
+                  onChange={(val) => setField("date", val)}
                 />
               </Field>
 
@@ -700,18 +718,12 @@ const PaymentForm = () => {
             {activeTab === "Vendor Advance" && (
               <div className="mt-5 pt-5 border-t border-gray-200 dark:border-gray-700 grid grid-cols-1 md:grid-cols-3 gap-x-6 gap-y-5">
                 <Field label="TDS">
-                  <select
-                    className={inputCls}
+                  <SearchableSelect
                     value={formData.tdsId}
-                    onChange={(e) => handleTdsChange(e.target.value)}
-                  >
-                    <option value="">Select a tax</option>
-                    {formOptions.tdsTaxes.map((t) => (
-                      <option key={t.value} value={t.value}>
-                        {t.label}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={handleTdsChange}
+                    options={formOptions.tdsTaxes}
+                    placeholder="Select a tax"
+                  />
                 </Field>
                 <Field label="TDS amount">
                   <input
@@ -724,47 +736,32 @@ const PaymentForm = () => {
                   />
                 </Field>
                 <Field label="Deposit to">
-                  <select
-                    className={inputCls}
+                  <SearchableSelect
                     value={formData.depositTo}
-                    onChange={(e) => setField("depositTo", e.target.value)}
-                  >
-                    {depositToAccounts.map((acc) => (
-                      <option key={acc.value} value={acc.value}>
-                        {acc.label}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={(val) => setField("depositTo", val)}
+                    options={depositToAccounts}
+                    clearable={false}
+                  />
                 </Field>
               </div>
             )}
 
             <div className="mt-5 pt-5 border-t border-gray-200 dark:border-gray-700 grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-5">
               <Field label="Payment mode">
-                <select
-                  className={inputCls}
+                <SearchableSelect
                   value={formData.paymentMode}
-                  onChange={(e) => setField("paymentMode", e.target.value)}
-                >
-                  {paymentModes.map((m) => (
-                    <option key={m.value} value={m.value}>
-                      {m.label}
-                    </option>
-                  ))}
-                </select>
+                  onChange={(val) => setField("paymentMode", val)}
+                  options={paymentModes}
+                  clearable={false}
+                />
               </Field>
               <Field label="Paid through" required>
-                <select
-                  className={inputCls}
+                <SearchableSelect
                   value={formData.paidThrough}
-                  onChange={(e) => setField("paidThrough", e.target.value)}
-                >
-                  {paidThroughAccounts.map((acc) => (
-                    <option key={acc.value} value={acc.value}>
-                      {acc.label}
-                    </option>
-                  ))}
-                </select>
+                  onChange={(val) => setField("paidThrough", val)}
+                  options={paidThroughAccounts}
+                  clearable={false}
+                />
               </Field>
             </div>
           </Card>
@@ -855,14 +852,12 @@ const PaymentForm = () => {
                             <td className="py-3 px-3 text-right tabular-nums text-gray-800 dark:text-gray-200">
                               {due.toFixed(2)}
                             </td>
-                            <td className="py-3 px-3">
-                              <input
-                                type="date"
-                                className="w-full px-2 py-1.5 text-[12px] bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-md focus:outline-none focus:ring-2 focus:ring-green-500/30 focus:border-green-400"
+                            <td className="py-3 px-3 min-w-[140px]">
+                              <DateInput
                                 value={bill.paymentMadeOn || formData.date}
-                                onChange={(e) =>
+                                onChange={(val) =>
                                   updateBillRow(idx, {
-                                    paymentMadeOn: e.target.value,
+                                    paymentMadeOn: val,
                                   })
                                 }
                               />
@@ -1072,80 +1067,37 @@ const PaymentForm = () => {
         </form>
       )}
 
-      {/* ---- Payment # Settings Modal ---- */}
-      {isSettingsOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-          <div className="w-full max-w-md bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl shadow-xl p-5 space-y-4">
-            <div className="flex items-center justify-between">
-              <h3 className="text-sm font-semibold text-gray-800 dark:text-gray-100">
-                Payment # Auto-Number Settings
-              </h3>
-              <button
-                type="button"
-                onClick={() => setIsSettingsOpen(false)}
-                className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-200"
-              >
-                <X size={16} />
-              </button>
-            </div>
-            <div className="space-y-3">
-              <label className="flex items-center gap-2 text-xs text-gray-700 dark:text-gray-200">
-                <input
-                  type="checkbox"
-                  checked={Boolean(settingsForm.auto_generate)}
-                  onChange={(e) =>
-                    setSettingsForm((s) => ({
-                      ...s,
-                      auto_generate: e.target.checked,
-                    }))
-                  }
-                />
-                Auto-generate Payment #
-              </label>
-              <Field label="Prefix">
-                <input
-                  type="text"
-                  className={inputCls}
-                  value={settingsForm.prefix}
-                  onChange={(e) =>
-                    setSettingsForm((s) => ({ ...s, prefix: e.target.value }))
-                  }
-                />
-              </Field>
-              <Field label="Next number">
-                <input
-                  type="text"
-                  className={inputCls}
-                  value={settingsForm.next_number}
-                  onChange={(e) =>
-                    setSettingsForm((s) => ({
-                      ...s,
-                      next_number: e.target.value,
-                    }))
-                  }
-                />
-              </Field>
-            </div>
-            <div className="flex justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => setIsSettingsOpen(false)}
-                className="px-4 py-1.5 text-xs font-medium text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-full"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                disabled={savingSettings}
-                onClick={handleSaveNumberSettings}
-                className="px-4 py-1.5 text-xs font-semibold text-white bg-green-500 hover:bg-green-600 rounded-full disabled:opacity-50"
-              >
-                {savingSettings ? "Saving…" : "Save"}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <TransactionNumberSettingsModal
+        isOpen={isNumberSettingsOpen}
+        onClose={() => setIsNumberSettingsOpen(false)}
+        title="Configure Payment Number Preferences"
+        initialData={numberSettings}
+        onSave={async (data) => {
+          setNumberSettings(data);
+          try {
+            await dispatch(
+              updatePaymentNumberSettings({
+                auto_generate: data.autoGenerate,
+                prefix: data.prefix,
+                next_number: data.nextNumber,
+              })
+            ).unwrap();
+            dispatch(fetchPaymentFormOptions());
+          } catch (err) {
+            setSubmitError(
+              typeof err === "string"
+                ? err
+                : err?.message || "Failed to update number settings."
+            );
+          }
+          if (data.autoGenerate) {
+            const generated = `${data.prefix || ""}${data.nextNumber || ""}`;
+            setField("paymentNumber", generated);
+          } else {
+            setField("paymentNumber", "");
+          }
+        }}
+      />
     </div>
   );
 };

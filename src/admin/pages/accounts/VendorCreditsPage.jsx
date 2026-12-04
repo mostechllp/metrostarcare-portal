@@ -43,6 +43,10 @@ import {
 } from "lucide-react";
 import ConfirmModal from "../../components/common/ConfirmModal";
 import CustomizeColumnsModal from "../../../components/common/CustomizeColumnsModal";
+import DateInput from "../../components/common/DateInput";
+import SearchableSelect from "../../../components/common/SearchableSelect";
+import ImportModal from "../../../components/common/ImportModal";
+import ExportModal from "../../../components/common/ExportModal";
 import { showToast } from "../../../components/common/Toast";
 
 /* ---------- primitives ---------- */
@@ -60,6 +64,13 @@ const SORT_OPTIONS = [
   { value: "oldest", label: "Oldest First" },
   { value: "highest_amount", label: "Highest Amount" },
   { value: "lowest_amount", label: "Lowest Amount" },
+];
+
+const STATUS_OPTIONS = [
+  { value: "all", label: "Status: Any" },
+  { value: "Open", label: "Open" },
+  { value: "Draft", label: "Draft" },
+  { value: "Closed", label: "Closed" },
 ];
 
 const Card = ({ children, className = "" }) => (
@@ -158,7 +169,6 @@ const downloadBlob = (blob, filename) => {
 const VendorCreditsPage = () => {
   const navigate = useNavigate();
   const dispatch = useDispatch();
-  const fileInputRef = useRef(null);
   const isFirstFetchRef = useRef(true);
 
   const {
@@ -174,7 +184,6 @@ const VendorCreditsPage = () => {
     billsLoading,
     submitting,
     exporting,
-    importing,
     error,
   } = useSelector((s) => s.vendorCredits);
 
@@ -192,7 +201,8 @@ const VendorCreditsPage = () => {
   const [dateTo, setDateTo] = useState("");
   const [sortBy, setSortBy] = useState("newest");
   const [currentPage, setCurrentPage] = useState(1);
-  const [exportFormat, setExportFormat] = useState("csv");
+  const [isImportModalOpen, setIsImportModalOpen] = useState(false);
+  const [isExportModalOpen, setIsExportModalOpen] = useState(false);
 
   // Apply-to-bills Modal State
   const [isApplyModalOpen, setIsApplyModalOpen] = useState(false);
@@ -356,27 +366,24 @@ const VendorCreditsPage = () => {
     }
   };
 
-  const handleExport = async (format = exportFormat) => {
+  const handleExport = async (format = "csv") => {
     const activeCols = Object.entries(visibleColumns)
       .filter(([, v]) => v)
       .map(([k]) => EXPORT_COLUMN_MAP[k] || k);
-    try {
-      const res = await dispatch(
-        exportVendorCredits({
-          format,
-          columns: activeCols,
-          search: searchQuery || undefined,
-          status: statusFilter === "all" ? undefined : statusFilter,
-          vendor_id: vendorFilter === "all" ? undefined : vendorFilter,
-          date_from: dateFrom || undefined,
-          date_to: dateTo || undefined,
-          sort: sortBy,
-        })
-      ).unwrap();
-      downloadBlob(res.blob, res.filename);
-    } catch {
-      /* stored in slice */
-    }
+    const res = await dispatch(
+      exportVendorCredits({
+        format,
+        columns: activeCols,
+        search: searchQuery || undefined,
+        status: statusFilter === "all" ? undefined : statusFilter,
+        vendor_id: vendorFilter === "all" ? undefined : vendorFilter,
+        date_from: dateFrom || undefined,
+        date_to: dateTo || undefined,
+        sort: sortBy,
+      })
+    ).unwrap();
+    downloadBlob(res.blob, res.filename);
+    showToast("Export downloaded successfully", "success");
   };
 
   const handleDownloadTemplate = async () => {
@@ -390,18 +397,10 @@ const VendorCreditsPage = () => {
     }
   };
 
-  const handleImportFile = async (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    try {
-      await dispatch(importVendorCredits(file)).unwrap();
-      setCurrentPage(1);
-      dispatch(fetchVendorCredits(buildListQuery(1)));
-    } catch {
-      /* stored in slice */
-    } finally {
-      e.target.value = "";
-    }
+  const handleImportSubmit = async (formData) => {
+    const file = formData.get("file");
+    await dispatch(importVendorCredits(file)).unwrap();
+    showToast("Vendor credits imported successfully", "success");
   };
 
   const openApplyModal = () => {
@@ -541,39 +540,19 @@ const VendorCreditsPage = () => {
           </button>
 
           <button
-            onClick={() => fileInputRef.current?.click()}
-            disabled={importing}
+            onClick={() => setIsImportModalOpen(true)}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs md:text-sm font-medium text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-full hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors"
+          >
+            <Download size={14} /> Import
+          </button>
+
+          <button
+            onClick={() => setIsExportModalOpen(true)}
+            disabled={exporting}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs md:text-sm font-medium text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-full hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors disabled:opacity-60"
           >
-            {importing ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />} Import
+            {exporting ? <Loader2 size={14} className="animate-spin" /> : <Upload size={14} />} Export
           </button>
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept=".csv,.xlsx,.xls,.txt"
-            className="hidden"
-            onChange={handleImportFile}
-          />
-
-          <div className="inline-flex items-center rounded-full border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 overflow-hidden">
-            <select
-              value={exportFormat}
-              onChange={(e) => setExportFormat(e.target.value)}
-              aria-label="Export format"
-              className="pl-3 pr-1 py-1.5 text-xs md:text-sm bg-transparent text-gray-700 dark:text-gray-200 outline-none cursor-pointer"
-            >
-              <option value="csv">CSV</option>
-              <option value="xlsx">Excel</option>
-              <option value="pdf">PDF</option>
-            </select>
-            <button
-              onClick={() => handleExport(exportFormat)}
-              disabled={exporting}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs md:text-sm font-medium text-gray-700 dark:text-gray-200 border-l border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors disabled:opacity-60"
-            >
-              {exporting ? <Loader2 size={14} className="animate-spin" /> : <Upload size={14} />} Export
-            </button>
-          </div>
 
           <button
             onClick={() => navigate("/admin/accounts/purchases/vendor-credits/new")}
@@ -621,75 +600,67 @@ const VendorCreditsPage = () => {
             <div className="h-5 w-px bg-gray-200 dark:bg-gray-700 hidden sm:block" />
 
             <div className="flex flex-wrap items-center gap-2 flex-1">
-              <select
-                value={sortBy}
-                onChange={(e) => {
-                  setSortBy(e.target.value);
-                  setCurrentPage(1);
-                }}
-                className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-600 rounded-full px-3 py-1 text-xs text-gray-700 dark:text-gray-200 outline-none focus:border-green-400 cursor-pointer font-medium"
-              >
-                {SORT_OPTIONS.map((opt) => (
-                  <option key={opt.value} value={opt.value}>
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
-
-              <select
-                value={statusFilter}
-                onChange={(e) => {
-                  setStatusFilter(e.target.value);
-                  setCurrentPage(1);
-                }}
-                className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-600 rounded-full px-3 py-1 text-xs text-gray-700 dark:text-gray-200 outline-none focus:border-green-400 cursor-pointer"
-              >
-                <option value="all">Status: Any</option>
-                <option value="Open">Open</option>
-                <option value="Draft">Draft</option>
-                <option value="Closed">Closed</option>
-              </select>
-
-              {formOptions.vendors.length > 0 && (
-                <select
-                  value={vendorFilter}
-                  onChange={(e) => {
-                    setVendorFilter(e.target.value);
+              <div className="w-40">
+                <SearchableSelect
+                  value={sortBy}
+                  onChange={(val) => {
+                    setSortBy(val);
                     setCurrentPage(1);
                   }}
-                  className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-600 rounded-full px-3 py-1 text-xs text-gray-700 dark:text-gray-200 outline-none focus:border-green-400 cursor-pointer max-w-[180px]"
-                >
-                  <option value="all">Vendor: All</option>
-                  {formOptions.vendors.map((v) => (
-                    <option key={v.value} value={v.value}>
-                      {v.label}
-                    </option>
-                  ))}
-                </select>
+                  options={SORT_OPTIONS}
+                  clearable={false}
+                />
+              </div>
+
+              <div className="w-36">
+                <SearchableSelect
+                  value={statusFilter}
+                  onChange={(val) => {
+                    setStatusFilter(val);
+                    setCurrentPage(1);
+                  }}
+                  options={STATUS_OPTIONS}
+                  clearable={false}
+                />
+              </div>
+
+              {formOptions.vendors.length > 0 && (
+                <div className="w-48">
+                  <SearchableSelect
+                    value={vendorFilter}
+                    onChange={(val) => {
+                      setVendorFilter(val);
+                      setCurrentPage(1);
+                    }}
+                    options={[
+                      { value: "all", label: "Vendor: All" },
+                      ...formOptions.vendors,
+                    ]}
+                    clearable={false}
+                  />
+                </div>
               )}
 
-              <input
-                type="date"
-                value={dateFrom}
-                onChange={(e) => {
-                  setDateFrom(e.target.value);
-                  setCurrentPage(1);
-                }}
-                title="From date"
-                aria-label="From date"
-                className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-600 rounded-full px-2.5 py-1 text-xs text-gray-700 dark:text-gray-200 outline-none focus:border-green-400"
-              />
-              <input
-                type="date"
-                value={dateTo}
-                onChange={(e) => {
-                  setDateTo(e.target.value);
-                  setCurrentPage(1);
-                }}
-                title="To date"
-                aria-label="To date"
-                className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-600 rounded-full px-2.5 py-1 text-xs text-gray-700 dark:text-gray-200 outline-none focus:border-green-400"
-              />
+              <div className="w-36">
+                <DateInput
+                  value={dateFrom}
+                  onChange={(val) => {
+                    setDateFrom(val);
+                    setCurrentPage(1);
+                  }}
+                  placeholder="From date"
+                />
+              </div>
+              <div className="w-36">
+                <DateInput
+                  value={dateTo}
+                  onChange={(val) => {
+                    setDateTo(val);
+                    setCurrentPage(1);
+                  }}
+                  placeholder="To date"
+                />
+              </div>
 
               {hasActiveFilters && (
                 <button
@@ -879,6 +850,29 @@ const VendorCreditsPage = () => {
         columns={ALL_COLUMNS}
         visibleColumns={visibleColumns}
         onToggleColumn={toggleColumn}
+      />
+
+      <ImportModal
+        isOpen={isImportModalOpen}
+        onClose={() => setIsImportModalOpen(false)}
+        onImport={handleImportSubmit}
+        title="Import Vendor Credits"
+        subtitle="Upload a spreadsheet to bulk-import vendor credits."
+        onSuccess={() => {
+          setCurrentPage(1);
+          dispatch(fetchVendorCredits(buildListQuery(1)));
+        }}
+      />
+
+      <ExportModal
+        isOpen={isExportModalOpen}
+        onClose={() => setIsExportModalOpen(false)}
+        onExport={handleExport}
+        title="Export Vendor Credits"
+        subtitle="Download your vendor credits list"
+        totalRecords={totalCredits}
+        formats={["csv", "xlsx", "pdf"]}
+        defaultFormat="csv"
       />
 
       {/* ---- Drawer ---- */}
@@ -1149,15 +1143,15 @@ const VendorCreditsPage = () => {
             )}
 
             <div className="flex items-center gap-3 text-xs">
-              <label className="text-gray-600 dark:text-gray-300">
+              <label className="text-gray-600 dark:text-gray-300 shrink-0">
                 Applied date:
               </label>
-              <input
-                type="date"
-                value={applyDate}
-                onChange={(e) => setApplyDate(e.target.value)}
-                className="px-2 py-1 border border-gray-200 dark:border-gray-700 rounded-md bg-white dark:bg-gray-900 text-gray-800 dark:text-gray-100"
-              />
+              <div className="w-44">
+                <DateInput
+                  value={applyDate}
+                  onChange={(val) => setApplyDate(val)}
+                />
+              </div>
             </div>
 
             <div className="max-h-64 overflow-y-auto border border-gray-200 dark:border-gray-700 rounded-lg">

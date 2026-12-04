@@ -16,7 +16,6 @@ import {
   X,
   Plus,
   Trash2,
-  GripVertical,
   Info,
   Upload,
   Settings,
@@ -26,6 +25,9 @@ import {
   Paperclip,
 } from "lucide-react";
 import { inputCls } from "../ui";
+import DateInput from "../../common/DateInput";
+import SearchableSelect from "../../../../components/common/SearchableSelect";
+import TransactionNumberSettingsModal from "../common/TransactionNumberSettingsModal";
 
 /* ---------- primitives ---------- */
 
@@ -126,7 +128,7 @@ const VendorCreditForm = () => {
     formOptions,
     detailLoading,
     optionsLoading,
-    numberSettings,
+    numberSettings: storeNumberSettings,
   } = useSelector((state) => state.vendorCredits);
 
   const existingCredit = useMemo(() => {
@@ -140,14 +142,13 @@ const VendorCreditForm = () => {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState(null);
   const [newAttachments, setNewAttachments] = useState([]);
-  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
-  const [settingsForm, setSettingsForm] = useState({
-    auto_generate: true,
+  const [isNumberSettingsOpen, setIsNumberSettingsOpen] = useState(false);
+  const [numberSettings, setNumberSettings] = useState({
+    autoGenerate: true,
     prefix: "VC-",
-    next_number: "000001",
-    restart_fiscal_year: false,
+    nextNumber: "000001",
+    restartFiscalYear: false,
   });
-  const [savingSettings, setSavingSettings] = useState(false);
 
   const [formData, setFormData] = useState({
     vendorId: "",
@@ -187,7 +188,24 @@ const VendorCreditForm = () => {
     if (!formOptions.loaded) {
       dispatch(fetchVendorCreditFormOptions());
     }
-  }, [dispatch, formOptions.loaded]);
+    if (!id) {
+      dispatch(fetchVendorCreditNumberSettings());
+    }
+  }, [dispatch, formOptions.loaded, id]);
+
+  useEffect(() => {
+    const src = storeNumberSettings || formOptions.numberSettings;
+    if (src && !id) {
+      setNumberSettings({
+        autoGenerate: src.auto_generate ?? src.autoGenerate ?? true,
+        prefix: src.prefix ?? "VC-",
+        nextNumber: src.next_number ?? src.nextNumber ?? "000001",
+        restartFiscalYear: Boolean(
+          src.restart_fiscal_year ?? src.restartFiscalYear
+        ),
+      });
+    }
+  }, [storeNumberSettings, formOptions.numberSettings, id]);
 
   useEffect(() => {
     if (id) {
@@ -213,6 +231,30 @@ const VendorCreditForm = () => {
 
   useEffect(() => {
     if (!existingCredit) return;
+    const hydratedItems = existingCredit.items?.length
+      ? existingCredit.items.map((it, idx) => {
+          const matchedCatalogItem = (formOptions.items || []).find(
+            (c) => c.label === it.name || c.name === it.name
+          );
+          return {
+            ...it,
+            id: it.id ?? `item-${idx}`,
+            itemId: it.itemId || matchedCatalogItem?.value || null,
+          };
+        })
+      : [
+          {
+            id: Date.now().toString(),
+            itemId: null,
+            name: "",
+            description: "",
+            account: "",
+            quantity: 1,
+            rate: 0,
+            amount: 0,
+          },
+        ];
+
     setFormData({
       vendorId: existingCredit.vendorId ?? "",
       vendor: existingCredit.vendor || "",
@@ -222,20 +264,7 @@ const VendorCreditForm = () => {
       subject: existingCredit.subject || "",
       accountsPayable: existingCredit.accountsPayable || "Accounts Payable",
       currency: existingCredit.currency || "INR",
-      items: existingCredit.items?.length
-        ? existingCredit.items
-        : [
-            {
-              id: Date.now().toString(),
-              itemId: null,
-              name: "",
-              description: "",
-              account: "",
-              quantity: 1,
-              rate: 0,
-              amount: 0,
-            },
-          ],
+      items: hydratedItems,
       subTotal: existingCredit.subTotal ?? 0,
       discount: existingCredit.discount ?? 0,
       discountAmount: existingCredit.discountAmount ?? 0,
@@ -248,7 +277,7 @@ const VendorCreditForm = () => {
       status: existingCredit.status || "Draft",
       attachments: existingCredit.attachments || [],
     });
-  }, [existingCredit]);
+  }, [existingCredit, formOptions.items]);
 
   const recalcAndSet = (updater) => {
     setFormData((prev) => {
@@ -272,6 +301,20 @@ const VendorCreditForm = () => {
   };
 
   const setField = (key, value) => setFormData((prev) => ({ ...prev, [key]: value }));
+
+  const computedCreditNumber = useMemo(() => {
+    if (!numberSettings.autoGenerate) return "";
+    const prefix = numberSettings.prefix || "";
+    const n = numberSettings.nextNumber || "";
+    return `${prefix}${n}`;
+  }, [numberSettings]);
+
+  useEffect(() => {
+    if (id) return;
+    if (numberSettings.autoGenerate && computedCreditNumber) {
+      setField("creditNoteNumber", computedCreditNumber);
+    }
+  }, [computedCreditNumber, numberSettings.autoGenerate, id]);
 
   const handleVendorChange = (vendorId) => {
     const v = formOptions.vendors.find((x) => String(x.value) === String(vendorId));
@@ -308,6 +351,33 @@ const VendorCreditForm = () => {
             Math.max(0, Number(updated.rate) || 0);
         }
         return updated;
+      });
+      return { ...prev, items: next };
+    });
+  };
+
+  const handleItemSelect = (index, val) => {
+    const match = (formOptions.items || []).find(
+      (it) => String(it.value) === String(val)
+    );
+    recalcAndSet((prev) => {
+      const next = prev.items.map((item, idx) => {
+        if (idx !== index) return item;
+        if (match) {
+          const updated = {
+            ...item,
+            itemId: match.value,
+            name: match.label,
+            description: match.description || item.description || "",
+            account: match.account || item.account || "",
+            rate: Number(match.rate) || 0,
+          };
+          updated.amount =
+            Math.max(0, Number(updated.quantity) || 0) *
+            Math.max(0, Number(updated.rate) || 0);
+          return updated;
+        }
+        return { ...item, itemId: null, name: "" };
       });
       return { ...prev, items: next };
     });
@@ -368,41 +438,37 @@ const VendorCreditForm = () => {
   };
 
   const openNumberSettings = async () => {
-    setIsSettingsOpen(true);
+    setIsNumberSettingsOpen(true);
     try {
       const res = await dispatch(fetchVendorCreditNumberSettings()).unwrap();
       if (res) {
-        setSettingsForm({
-          auto_generate: res.auto_generate ?? true,
+        setNumberSettings({
+          autoGenerate: res.auto_generate ?? res.autoGenerate ?? true,
           prefix: res.prefix ?? "VC-",
-          next_number: res.next_number ?? "000001",
-          restart_fiscal_year: Boolean(res.restart_fiscal_year),
+          nextNumber: res.next_number ?? res.nextNumber ?? "000001",
+          restartFiscalYear: Boolean(
+            res.restart_fiscal_year ?? res.restartFiscalYear
+          ),
         });
       }
     } catch {
-      if (numberSettings) {
-        setSettingsForm({
-          auto_generate: numberSettings.auto_generate ?? true,
-          prefix: numberSettings.prefix ?? "VC-",
-          next_number: numberSettings.next_number ?? "000001",
-          restart_fiscal_year: Boolean(numberSettings.restart_fiscal_year),
+      if (storeNumberSettings) {
+        setNumberSettings({
+          autoGenerate:
+            storeNumberSettings.auto_generate ??
+            storeNumberSettings.autoGenerate ??
+            true,
+          prefix: storeNumberSettings.prefix ?? "VC-",
+          nextNumber:
+            storeNumberSettings.next_number ??
+            storeNumberSettings.nextNumber ??
+            "000001",
+          restartFiscalYear: Boolean(
+            storeNumberSettings.restart_fiscal_year ??
+              storeNumberSettings.restartFiscalYear
+          ),
         });
       }
-    }
-  };
-
-  const handleSaveNumberSettings = async () => {
-    setSavingSettings(true);
-    try {
-      await dispatch(updateVendorCreditNumberSettings(settingsForm)).unwrap();
-      dispatch(fetchVendorCreditFormOptions());
-      setIsSettingsOpen(false);
-    } catch (err) {
-      setSubmitError(
-        typeof err === "string" ? err : err?.message || "Failed to update number settings."
-      );
-    } finally {
-      setSavingSettings(false);
     }
   };
 
@@ -541,21 +607,14 @@ const VendorCreditForm = () => {
           <Card title="Vendor & details" description="Who the credit note is from">
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-x-5 gap-y-4">
               <Field label="Vendor" required className="lg:col-span-3">
-                <select
-                  className={inputCls}
+                <SearchableSelect
                   value={formData.vendorId}
-                  onChange={(e) => handleVendorChange(e.target.value)}
-                  disabled={optionsLoading || isClosed}
-                >
-                  <option value="">
-                    {optionsLoading ? "Loading vendors…" : "Select a vendor…"}
-                  </option>
-                  {formOptions.vendors.map((v, idx) => (
-                    <option key={`${v.value ?? v.label}-${idx}`} value={v.value}>
-                      {v.label}
-                    </option>
-                  ))}
-                </select>
+                  onChange={handleVendorChange}
+                  options={formOptions.vendors}
+                  placeholder={optionsLoading ? "Loading vendors…" : "Select a vendor…"}
+                  loading={optionsLoading}
+                  disabled={isClosed}
+                />
               </Field>
 
               <Field label="Credit note #" required>
@@ -590,11 +649,9 @@ const VendorCreditForm = () => {
               </Field>
 
               <Field label="Vendor credit date">
-                <input
-                  type="date"
-                  className={inputCls}
+                <DateInput
                   value={formData.date}
-                  onChange={(e) => setField("date", e.target.value)}
+                  onChange={(val) => setField("date", val)}
                   disabled={isClosed}
                 />
               </Field>
@@ -612,33 +669,34 @@ const VendorCreditForm = () => {
               </Field>
 
               <Field label="Accounts payable">
-                <select
-                  className={inputCls}
+                <SearchableSelect
                   value={formData.accountsPayable}
-                  onChange={(e) => setField("accountsPayable", e.target.value)}
+                  onChange={(val) => setField("accountsPayable", val)}
+                  options={apOptions}
                   disabled={isClosed}
-                >
-                  {apOptions.map((a, idx) => (
-                    <option key={`${a.value ?? a.label}-${idx}`} value={a.value}>
-                      {a.label}
-                    </option>
-                  ))}
-                </select>
+                  clearable={false}
+                />
               </Field>
             </div>
           </Card>
 
           {/* ---- Line items ---- */}
-          <Card title="Line items" description="Items being credited">
+          <Card
+            title="Line items"
+            description="Items being credited"
+            className="!py-0"
+          >
             <div className="overflow-x-auto -mx-5 sm:-mx-6 px-5 sm:px-6">
               <table className="w-full min-w-[800px] text-xs md:text-[12.5px] border-collapse">
                 <thead>
                   <tr className="bg-gray-50 dark:bg-gray-700/50 border-y border-gray-200 dark:border-gray-700">
-                    <th className="w-8 py-2.5" />
+                    <th className="text-center text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400 py-2.5 w-10">
+                      #
+                    </th>
                     <th className="text-left text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400 py-2.5 px-3">
                       Item
                     </th>
-                    <th className="text-left text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400 py-2.5 px-3 w-40">
+                    <th className="text-left text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400 py-2.5 px-3 w-48">
                       Account
                     </th>
                     <th className="text-right text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400 py-2.5 px-3 w-24">
@@ -650,7 +708,7 @@ const VendorCreditForm = () => {
                     <th className="text-right text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400 py-2.5 px-3 w-28">
                       Amount
                     </th>
-                    <th className="w-8 py-2.5" />
+                    <th className="w-10 py-2.5" />
                   </tr>
                 </thead>
 
@@ -660,42 +718,22 @@ const VendorCreditForm = () => {
                       key={item.id ?? index}
                       className="align-top group border-b border-gray-200 dark:border-gray-700"
                     >
-                      <td className="py-3 text-gray-300 dark:text-gray-600">
-                        <GripVertical size={12} className="mx-auto" />
+                      <td className="text-center py-3 text-gray-400 tabular-nums">
+                        {index + 1}
                       </td>
 
                       <td className="py-3 px-3">
-                        {formOptions.items.length > 0 && (
-                          <select
-                            className="w-full mb-1 px-2 py-1 text-[11.5px] bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-md text-gray-700 dark:text-gray-200"
-                            value={item.itemId || ""}
-                            onChange={(e) =>
-                              handleItemChange(index, "itemId", e.target.value)
-                            }
-                            disabled={isClosed}
-                          >
-                            <option value="">Select preset item (optional)…</option>
-                            {formOptions.items.map((it, idx) => (
-                              <option key={`${it.value ?? it.label}-${idx}`} value={it.value}>
-                                {it.label}
-                              </option>
-                            ))}
-                          </select>
-                        )}
-                        <input
-                          type="text"
-                          placeholder="Item name"
-                          className="w-full px-2 py-1.5 text-xs md:text-[12.5px] bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-md text-gray-800 dark:text-gray-100 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-green-500/20 focus:border-green-400 transition font-medium"
-                          value={item.name}
-                          onChange={(e) =>
-                            handleItemChange(index, "name", e.target.value)
-                          }
+                        <SearchableSelect
+                          value={item.itemId ?? ""}
+                          onChange={(val) => handleItemSelect(index, val)}
+                          options={formOptions.items}
+                          placeholder="Select item…"
                           disabled={isClosed}
                         />
                         <input
                           type="text"
                           placeholder="Description (optional)"
-                          className="w-full mt-1 px-2 py-1 text-[11.5px] bg-transparent border border-transparent hover:border-gray-200 dark:hover:border-gray-700 focus:border-green-400 focus:bg-white dark:focus:bg-gray-900 rounded-md text-gray-600 dark:text-gray-300 placeholder:text-gray-400 focus:outline-none transition"
+                          className="w-full mt-1 px-2 py-1 text-[11.5px] bg-transparent border border-transparent hover:border-gray-200 dark:hover:border-gray-600 focus:border-green-400 focus:bg-white dark:focus:bg-gray-900 rounded-md text-gray-600 dark:text-gray-300 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-green-500/20 transition"
                           value={item.description}
                           onChange={(e) =>
                             handleItemChange(index, "description", e.target.value)
@@ -705,21 +743,15 @@ const VendorCreditForm = () => {
                       </td>
 
                       <td className="py-3 px-3">
-                        <select
-                          className="w-full px-2 py-1.5 text-xs md:text-[12.5px] bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-md text-gray-800 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-green-500/20 focus:border-green-400 transition"
+                        <SearchableSelect
                           value={item.account}
-                          onChange={(e) =>
-                            handleItemChange(index, "account", e.target.value)
+                          onChange={(val) =>
+                            handleItemChange(index, "account", val)
                           }
+                          options={formOptions.itemAccounts}
+                          placeholder="Select account…"
                           disabled={isClosed}
-                        >
-                          <option value="">Select</option>
-                          {formOptions.itemAccounts.map((acc, idx) => (
-                            <option key={`${acc.value ?? acc.label}-${idx}`} value={acc.value}>
-                              {acc.label}
-                            </option>
-                          ))}
-                        </select>
+                        />
                       </td>
 
                       {["quantity", "rate"].map((key) => (
@@ -762,7 +794,7 @@ const VendorCreditForm = () => {
             </div>
 
             {!isClosed && (
-              <div className="pt-3 flex flex-wrap items-center gap-2">
+              <div className="pt-3 pb-4 flex flex-wrap items-center gap-2">
                 <button
                   type="button"
                   onClick={addItemRow}
@@ -916,19 +948,15 @@ const VendorCreditForm = () => {
                         {t}
                       </label>
                     ))}
-                    <select
-                      value={formData.taxId}
-                      onChange={(e) => recalcAndSet({ taxId: e.target.value })}
-                      disabled={isClosed}
-                      className="text-[11.5px] px-1.5 py-1 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-md text-gray-700 dark:text-gray-200 focus:outline-none focus:ring-2 focus:ring-green-500/20"
-                    >
-                      <option value="">Select tax</option>
-                      {taxOptions.map((t, idx) => (
-                        <option key={`${t.value ?? t.label}-${idx}`} value={t.value}>
-                          {t.label}
-                        </option>
-                      ))}
-                    </select>
+                    <div className="w-40">
+                      <SearchableSelect
+                        value={formData.taxId}
+                        onChange={(val) => recalcAndSet({ taxId: val })}
+                        options={taxOptions}
+                        placeholder="Select tax"
+                        disabled={isClosed}
+                      />
+                    </div>
                   </div>
                   <span className="font-medium text-gray-700 dark:text-gray-300 tabular-nums">
                     {formData.taxType === "TDS" && Number(formData.taxAmount) > 0 ? "-" : ""}
@@ -963,19 +991,18 @@ const VendorCreditForm = () => {
                       Total
                     </span>
                     {formOptions.currencies?.length > 1 && (
-                      <select
-                        value={formData.currency}
-                        onChange={(e) => setField("currency", e.target.value)}
-                        disabled={isClosed}
-                        aria-label="Currency"
-                        className="text-[11px] px-1.5 py-0.5 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded text-gray-700 dark:text-gray-200"
-                      >
-                        {formOptions.currencies.map((c) => (
-                          <option key={c} value={c}>
-                            {c}
-                          </option>
-                        ))}
-                      </select>
+                      <div className="w-24">
+                        <SearchableSelect
+                          value={formData.currency}
+                          onChange={(val) => setField("currency", val)}
+                          options={formOptions.currencies.map((c) => ({
+                            value: c,
+                            label: c,
+                          }))}
+                          disabled={isClosed}
+                          clearable={false}
+                        />
+                      </div>
                     )}
                   </div>
                   <span className="text-lg font-bold text-green-600 dark:text-green-400 tabular-nums">
@@ -1030,93 +1057,38 @@ const VendorCreditForm = () => {
         </form>
       )}
 
-      {/* ---- Number Settings Modal ---- */}
-      {isSettingsOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-          <div className="w-full max-w-md bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl shadow-xl p-5 space-y-4">
-            <div className="flex items-center justify-between">
-              <h3 className="text-sm font-semibold text-gray-800 dark:text-gray-100">
-                Credit Note # Auto-Number Settings
-              </h3>
-              <button
-                type="button"
-                onClick={() => setIsSettingsOpen(false)}
-                className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-200"
-              >
-                <X size={16} />
-              </button>
-            </div>
-            <div className="space-y-3">
-              <label className="flex items-center gap-2 text-xs text-gray-700 dark:text-gray-200">
-                <input
-                  type="checkbox"
-                  checked={Boolean(settingsForm.auto_generate)}
-                  onChange={(e) =>
-                    setSettingsForm((s) => ({
-                      ...s,
-                      auto_generate: e.target.checked,
-                    }))
-                  }
-                />
-                Auto-generate Credit Note #
-              </label>
-              <Field label="Prefix">
-                <input
-                  type="text"
-                  className={inputCls}
-                  value={settingsForm.prefix}
-                  onChange={(e) =>
-                    setSettingsForm((s) => ({ ...s, prefix: e.target.value }))
-                  }
-                />
-              </Field>
-              <Field label="Next number">
-                <input
-                  type="text"
-                  className={inputCls}
-                  value={settingsForm.next_number}
-                  onChange={(e) =>
-                    setSettingsForm((s) => ({
-                      ...s,
-                      next_number: e.target.value,
-                    }))
-                  }
-                />
-              </Field>
-              <label className="flex items-center gap-2 text-xs text-gray-700 dark:text-gray-200">
-                <input
-                  type="checkbox"
-                  checked={Boolean(settingsForm.restart_fiscal_year)}
-                  onChange={(e) =>
-                    setSettingsForm((s) => ({
-                      ...s,
-                      restart_fiscal_year: e.target.checked,
-                    }))
-                  }
-                />
-                Restart numbering every fiscal year
-              </label>
-            </div>
-            <div className="flex justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => setIsSettingsOpen(false)}
-                className="px-4 py-1.5 text-xs font-medium text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-full"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                disabled={savingSettings}
-                onClick={handleSaveNumberSettings}
-                className="px-4 py-1.5 text-xs font-semibold text-white bg-green-500 hover:bg-green-600 rounded-full disabled:opacity-50"
-              >
-                {savingSettings ? "Saving…" : "Save"}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <TransactionNumberSettingsModal
+        isOpen={isNumberSettingsOpen}
+        onClose={() => setIsNumberSettingsOpen(false)}
+        title="Configure Credit Note Number Preferences"
+        initialData={numberSettings}
+        onSave={async (data) => {
+          setNumberSettings(data);
+          try {
+            await dispatch(
+              updateVendorCreditNumberSettings({
+                auto_generate: data.autoGenerate,
+                prefix: data.prefix,
+                next_number: data.nextNumber,
+                restart_fiscal_year: data.restartFiscalYear,
+              })
+            ).unwrap();
+            dispatch(fetchVendorCreditFormOptions());
+          } catch (err) {
+            setSubmitError(
+              typeof err === "string"
+                ? err
+                : err?.message || "Failed to update number settings."
+            );
+          }
+          if (data.autoGenerate) {
+            const generated = `${data.prefix || ""}${data.nextNumber || ""}`;
+            setField("creditNoteNumber", generated);
+          } else {
+            setField("creditNoteNumber", "");
+          }
+        }}
+      />
     </div>
   );
 };
