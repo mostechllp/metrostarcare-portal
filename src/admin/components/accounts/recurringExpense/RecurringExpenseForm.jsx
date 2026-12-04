@@ -424,23 +424,13 @@ const RecurringExpenseForm = () => {
               </Field>
 
               <Field label="Vendor">
-                <div className="flex gap-2">
-                  <div className="flex-1">
-                    <SearchableSelect
-                      options={vendors || []}
-                      value={formData.vendorId}
-                      onChange={handleVendorSelect}
-                      placeholder="Select vendor"
-                      searchPlaceholder="Search vendors…"
-                    />
-                  </div>
-                  <button
-                    type="button"
-                    className="px-3 py-2 text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-full hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors"
-                  >
-                    <Search size={14} />
-                  </button>
-                </div>
+                <SearchableSelect
+                  options={vendors || []}
+                  value={formData.vendorId}
+                  onChange={handleVendorSelect}
+                  placeholder="Select vendor"
+                  searchPlaceholder="Search vendors…"
+                />
               </Field>
             </div>
           </Card>

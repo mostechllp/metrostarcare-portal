@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { inputCls } from "../ui";
 import SearchableSelect from "../../../../components/common/SearchableSelect";
+import DateInput from "../../common/DateInput";
 
 /* ---------- helpers ---------- */
 
@@ -576,11 +577,11 @@ const ExpenseForm = () => {
                 <div className="space-y-4">
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-x-5 gap-y-4">
                     <Field label="Date" required>
-                      <input
-                        type="date"
-                        className={inputCls}
+                      <DateInput
                         value={formData.date}
-                        onChange={(e) => setField("date", e.target.value)}
+                        onChange={(val) => setField("date", val)}
+                        placeholder="dd/mm/yyyy"
+                        className="!py-2 !text-sm"
                       />
                     </Field>
                     <Field label="Amount" required>
@@ -707,30 +708,20 @@ const ExpenseForm = () => {
                 <div className="space-y-4">
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-x-5 gap-y-4">
                     <Field label="Date" required>
-                      <input
-                        type="date"
-                        className={inputCls}
+                      <DateInput
                         value={mileageData.date}
-                        onChange={(e) =>
-                          setMileageField("date", e.target.value)
-                        }
+                        onChange={(val) => setMileageField("date", val)}
+                        placeholder="dd/mm/yyyy"
+                        className="!py-2 !text-sm"
                       />
                     </Field>
                     <Field label="Employee">
-                      <select
-                        className={inputCls}
+                      <SearchableSelect
                         value={mileageData.employee}
-                        onChange={(e) =>
-                          setMileageField("employee", e.target.value)
-                        }
-                      >
-                        <option value="">Select employee</option>
-                        {(employees || []).map((emp) => (
-                          <option key={emp.value} value={emp.value}>
-                            {emp.label}
-                          </option>
-                        ))}
-                      </select>
+                        onChange={(val) => setMileageField("employee", val)}
+                        options={employees || []}
+                        placeholder="Select employee"
+                      />
                     </Field>
                   </div>
 
@@ -955,34 +946,23 @@ const ExpenseForm = () => {
                           </button>
                         </td>
                         <td className="py-2 px-2">
-                          <input
-                            type="date"
-                            className="w-full px-2 py-1.5 text-[12px] bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-md focus:outline-none focus:ring-2 focus:ring-green-500/30"
+                          <DateInput
                             value={row.date}
-                            onChange={(e) =>
-                              handleBulkRowChange(row.id, "date", e.target.value)
+                            onChange={(val) =>
+                              handleBulkRowChange(row.id, "date", val)
                             }
+                            placeholder="dd/mm/yyyy"
                           />
                         </td>
                         <td className="py-2 px-2">
-                          <select
-                            className="w-full px-2 py-1.5 text-[12px] bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-md focus:outline-none focus:ring-2 focus:ring-green-500/30"
+                          <SearchableSelect
                             value={row.expenseAccount}
-                            onChange={(e) =>
-                              handleBulkRowChange(
-                                row.id,
-                                "expenseAccount",
-                                e.target.value
-                              )
+                            onChange={(val) =>
+                              handleBulkRowChange(row.id, "expenseAccount", val)
                             }
-                          >
-                            <option value="">Select</option>
-                            {expenseAccountOptions.map((a) => (
-                              <option key={a.value} value={a.value}>
-                                {a.label}
-                              </option>
-                            ))}
-                          </select>
+                            options={expenseAccountOptions}
+                            placeholder="Select"
+                          />
                         </td>
                         <td className="py-2 px-2">
                           <div className="flex">
@@ -1004,61 +984,40 @@ const ExpenseForm = () => {
                           </div>
                         </td>
                         <td className="py-2 px-2">
-                          <select
-                            className="w-full px-2 py-1.5 text-[12px] bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-md focus:outline-none focus:ring-2 focus:ring-green-500/30"
+                          <SearchableSelect
                             value={row.paidThrough}
-                            onChange={(e) =>
-                              handleBulkRowChange(
-                                row.id,
-                                "paidThrough",
-                                e.target.value
-                              )
+                            onChange={(val) =>
+                              handleBulkRowChange(row.id, "paidThrough", val)
                             }
-                          >
-                            <option value="">Select</option>
-                            {paidThroughOptions.map((a) => (
-                              <option key={a.value} value={a.value}>
-                                {a.label}
-                              </option>
-                            ))}
-                          </select>
+                            options={paidThroughOptions}
+                            placeholder="Select"
+                          />
                         </td>
                         <td className="py-2 px-2">
-                          <select
-                            className="w-full px-2 py-1.5 text-[12px] bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-md focus:outline-none focus:ring-2 focus:ring-green-500/30"
+                          <SearchableSelect
                             value={row.vendor}
-                            onChange={(e) => {
-                              const v = e.target.value;
-                              handleBulkRowChange(row.id, "vendor", v);
-                            }}
-                          >
-                            <option value="">Select</option>
-                            {vendorOptions.map((v) => (
-                              <option key={v.value} value={v.label}>
-                                {v.label}
-                              </option>
-                            ))}
-                          </select>
+                            onChange={(val) =>
+                              handleBulkRowChange(row.id, "vendor", val)
+                            }
+                            options={vendorOptions.map((v) => ({
+                              value: v.label,
+                              label: v.label,
+                            }))}
+                            placeholder="Select"
+                          />
                         </td>
                         <td className="py-2 px-2">
-                          <select
-                            className="w-full px-2 py-1.5 text-[12px] bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-md focus:outline-none focus:ring-2 focus:ring-green-500/30"
+                          <SearchableSelect
                             value={row.customerName}
-                            onChange={(e) =>
-                              handleBulkRowChange(
-                                row.id,
-                                "customerName",
-                                e.target.value
-                              )
+                            onChange={(val) =>
+                              handleBulkRowChange(row.id, "customerName", val)
                             }
-                          >
-                            <option value="">Select</option>
-                            {customerOptions.map((c) => (
-                              <option key={c.value} value={c.label}>
-                                {c.label}
-                              </option>
-                            ))}
-                          </select>
+                            options={customerOptions.map((c) => ({
+                              value: c.label,
+                              label: c.label,
+                            }))}
+                            placeholder="Select"
+                          />
                         </td>
                         <td className="py-2 px-2 text-center">
                           <input

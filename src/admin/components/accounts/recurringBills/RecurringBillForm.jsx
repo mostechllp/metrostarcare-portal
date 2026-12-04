@@ -13,6 +13,7 @@ import {
 import { X, Plus, Trash2, Search, GripVertical, Info, Loader2 } from "lucide-react";
 import { inputCls } from "../ui";
 import SearchableSelect from "../../../../components/common/SearchableSelect";
+import DateInput from "../../common/DateInput";
 
 const toOptions = (arr = []) =>
   (arr || []).map((v) =>
@@ -111,7 +112,7 @@ const RecurringBillForm = () => {
     status: "Active",
     currency: defaultCurrency || "INR",
     items: [
-      { id: "item-0", name: "", account: "", quantity: 1, rate: 0, amount: 0 },
+      { id: "item-0", itemId: null, name: "", account: "", quantity: 1, rate: 0, amount: 0 },
     ],
     subTotal: 0,
     total: 0,
@@ -147,16 +148,22 @@ const RecurringBillForm = () => {
   useEffect(() => {
     if (!isEdit || !existingBill) return;
     const hydratedItems = existingBill.items?.length
-      ? existingBill.items.map((it, idx) => ({
-          id: it.id ?? `item-${idx}`,
-          name: it.name || "",
-          account: it.account || "",
-          quantity: Number(it.quantity) || 0,
-          rate: Number(it.rate) || 0,
-          amount: Number(it.amount) || 0,
-        }))
+      ? existingBill.items.map((it, idx) => {
+          const catalogMatch = itemCatalog.find(
+            (c) => String(c.label).toLowerCase() === String(it.name || "").toLowerCase()
+          );
+          return {
+            id: it.id ?? `item-${idx}`,
+            itemId: it.itemId ?? catalogMatch?.value ?? null,
+            name: it.name || "",
+            account: it.account || "",
+            quantity: Number(it.quantity) || 0,
+            rate: Number(it.rate) || 0,
+            amount: Number(it.amount) || 0,
+          };
+        })
       : [
-          { id: Date.now().toString(), name: "", account: "", quantity: 1, rate: 0, amount: 0 },
+          { id: Date.now().toString(), itemId: null, name: "", account: "", quantity: 1, rate: 0, amount: 0 },
         ];
     const calcTotal = hydratedItems.reduce((s, i) => s + (Number(i.amount) || 0), 0);
 
@@ -186,6 +193,7 @@ const RecurringBillForm = () => {
   }, [sliceError, dispatch]);
 
   const vendorOptions = useMemo(() => toOptions(vendors), [vendors]);
+  const itemOptions = useMemo(() => (itemCatalog || []).map((it) => ({ ...it })), [itemCatalog]);
   const accountOptions = useMemo(() => toOptions(accounts), [accounts]);
   const accountsPayableOptions = useMemo(() => {
     const opts = toOptions(accountsPayable);
@@ -231,17 +239,7 @@ const RecurringBillForm = () => {
     const next = formData.items.map((item, i) => (i === index ? { ...item } : item));
     next[index][field] = value;
 
-    if (field === "name") {
-      const catalogMatch = itemCatalog.find(
-        (it) => String(it.label).toLowerCase() === String(value).toLowerCase()
-      );
-      if (catalogMatch) {
-        if (!next[index].rate && catalogMatch.rate) next[index].rate = catalogMatch.rate;
-        if (!next[index].account && catalogMatch.account) next[index].account = catalogMatch.account;
-      }
-    }
-
-    if (["quantity", "rate", "name"].includes(field)) {
+    if (["quantity", "rate"].includes(field)) {
       const qty = Number(next[index].quantity) || 0;
       const rate = Number(next[index].rate) || 0;
       next[index].amount = qty * rate;
@@ -256,12 +254,35 @@ const RecurringBillForm = () => {
     }));
   };
 
+  const handleItemSelect = (index, val) => {
+    const match = itemOptions.find((it) => String(it.value) === String(val));
+    setFormData((prev) => {
+      const items = [...prev.items];
+      if (match) {
+        const qty = Number(items[index].quantity) || 1;
+        const rate = Number(match.rate) || 0;
+        items[index] = {
+          ...items[index],
+          itemId: match.value,
+          name: match.label,
+          rate,
+          account: match.account || items[index].account || "",
+          amount: qty * rate,
+        };
+      } else {
+        items[index] = { ...items[index], itemId: null, name: "" };
+      }
+      const newTotal = items.reduce((s, i) => s + (Number(i.amount) || 0), 0);
+      return { ...prev, items, subTotal: newTotal, total: newTotal };
+    });
+  };
+
   const addItemRow = () =>
     setFormData((prev) => ({
       ...prev,
       items: [
         ...prev.items,
-        { id: Date.now().toString(), name: "", account: "", quantity: 1, rate: 0, amount: 0 },
+        { id: Date.now().toString(), itemId: null, name: "", account: "", quantity: 1, rate: 0, amount: 0 },
       ],
     }));
 
@@ -392,37 +413,35 @@ const RecurringBillForm = () => {
             </Field>
 
             <Field label="Repeat every" required>
-              <select
-                className={inputCls}
+              <SearchableSelect
+                options={repeatOptions}
                 value={formData.repeatEvery}
-                onChange={(e) => setField("repeatEvery", e.target.value)}
-              >
-                {repeatOptions.map((opt) => (
-                  <option key={opt.value} value={opt.value}>
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
+                onChange={(val) => setField("repeatEvery", val)}
+                placeholder="Select frequency"
+                clearable={false}
+              />
             </Field>
 
             <Field label="Start on" required>
-              <input
-                type="date"
-                className={inputCls}
+              <DateInput
                 value={formData.startOn}
-                onChange={(e) => setField("startOn", e.target.value)}
+                onChange={(val) => setField("startOn", val)}
+                placeholder="dd/mm/yyyy"
+                className="!py-2 !text-sm"
               />
             </Field>
 
             <Field label="Ends on">
               <div className="flex items-center gap-2">
-                <input
-                  type="date"
-                  className={`${inputCls} flex-1`}
-                  value={formData.endsOn}
-                  onChange={(e) => setField("endsOn", e.target.value)}
-                  disabled={formData.neverExpires}
-                />
+                <div className="flex-1">
+                  <DateInput
+                    value={formData.endsOn}
+                    onChange={(val) => setField("endsOn", val)}
+                    disabled={formData.neverExpires}
+                    placeholder="dd/mm/yyyy"
+                    className="!py-2 !text-sm"
+                  />
+                </div>
                 <label className="flex items-center gap-1.5 text-xs text-gray-600 dark:text-gray-300 cursor-pointer whitespace-nowrap">
                   <input
                     type="checkbox"
@@ -436,31 +455,21 @@ const RecurringBillForm = () => {
             </Field>
 
             <Field label="Accounts payable">
-              <select
-                className={inputCls}
+              <SearchableSelect
+                options={accountsPayableOptions}
                 value={formData.accountsPayable}
-                onChange={(e) => setField("accountsPayable", e.target.value)}
-              >
-                {accountsPayableOptions.map((opt) => (
-                  <option key={opt.value} value={opt.value}>
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
+                onChange={(val) => setField("accountsPayable", val)}
+                placeholder="Select account"
+              />
             </Field>
 
             <Field label="Payment terms">
-              <select
-                className={inputCls}
+              <SearchableSelect
+                options={paymentTermOptions}
                 value={formData.paymentTerms}
-                onChange={(e) => setField("paymentTerms", e.target.value)}
-              >
-                {paymentTermOptions.map((opt) => (
-                  <option key={opt.value} value={opt.value}>
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
+                onChange={(val) => setField("paymentTerms", val)}
+                placeholder="Select payment terms"
+              />
             </Field>
           </div>
         </Card>
@@ -506,33 +515,23 @@ const RecurringBillForm = () => {
                     </td>
 
                     <td className="py-3 px-3">
-                      <input
-                        type="text"
-                        list="recurring-bill-item-catalog"
-                        placeholder="Item name"
-                        className="w-full px-2 py-1.5 text-xs md:text-[12.5px] bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-md text-gray-800 dark:text-gray-100 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-green-500/30 focus:border-green-400 transition font-medium"
-                        value={item.name}
-                        onChange={(e) =>
-                          handleItemChange(index, "name", e.target.value)
-                        }
+                      <SearchableSelect
+                        value={item.itemId ?? ""}
+                        onChange={(val) => handleItemSelect(index, val)}
+                        options={itemOptions}
+                        placeholder="Select item…"
                       />
                     </td>
 
                     <td className="py-3 px-3">
-                      <select
-                        className="w-full px-2 py-1.5 text-xs md:text-[12.5px] bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-md text-gray-800 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-green-500/30 focus:border-green-400 transition"
+                      <SearchableSelect
                         value={item.account}
-                        onChange={(e) =>
-                          handleItemChange(index, "account", e.target.value)
+                        onChange={(val) =>
+                          handleItemChange(index, "account", val)
                         }
-                      >
-                        <option value="">Select</option>
-                        {accountOptions.map((opt) => (
-                          <option key={opt.value} value={opt.value}>
-                            {opt.label}
-                          </option>
-                        ))}
-                      </select>
+                        options={accountOptions}
+                        placeholder="Select account…"
+                      />
                     </td>
 
                     {["quantity", "rate"].map((key) => (
@@ -630,13 +629,6 @@ const RecurringBillForm = () => {
           </div>
         </div>
 
-        {itemCatalog.length > 0 && (
-          <datalist id="recurring-bill-item-catalog">
-            {itemCatalog.map((it) => (
-              <option key={it.value ?? it.label} value={it.label} />
-            ))}
-          </datalist>
-        )}
       </form>
       )}
     </div>

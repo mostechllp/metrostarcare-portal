@@ -263,8 +263,12 @@ export const updateRecurringBillStatus = createAsyncThunk(
   "recurringBills/updateRecurringBillStatus",
   async ({ id, status }, { rejectWithValue }) => {
     try {
+      const normalizedStatus = status
+        ? String(status).charAt(0).toUpperCase() +
+          String(status).slice(1).toLowerCase()
+        : status;
       const { data } = await apiClient.patch(`${BASE}/${id}/status`, {
-        status: String(status).toLowerCase(),
+        status: normalizedStatus,
       });
       return fromBackendRecurringBill(data.data ?? data);
     } catch (err) {
