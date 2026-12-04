@@ -44,13 +44,59 @@ const todayStr = () => new Date().toISOString().split("T")[0];
 
 // Which fields each convert target needs. Adjust keys to match your backend FormRequests.
 const CONVERT_TYPES = {
-  bill: { label: "Bill", partyKey: "vendor_name", partyLabel: "Vendor name", dateKey: "bill_date", hasItems: true },
-  expense: { label: "Expense", partyKey: "vendor_name", partyLabel: "Vendor name", dateKey: "expense_date", hasItems: false },
-  purchase_order: { label: "Purchase Order", partyKey: "vendor_name", partyLabel: "Vendor name", dateKey: "order_date", hasItems: true },
-  vendor_credit: { label: "Vendor Credit", partyKey: "vendor_name", partyLabel: "Vendor name", dateKey: "credit_date", hasItems: true },
-  quote: { label: "Quote", partyKey: "customer_name", partyLabel: "Customer name", dateKey: "quote_date", hasItems: true },
-  sales_order: { label: "Sales Order", partyKey: "customer_name", partyLabel: "Customer name", dateKey: "order_date", hasItems: true },
-  invoice: { label: "Invoice", partyKey: "customer_name", partyLabel: "Customer name", dateKey: "invoice_date", hasItems: true },
+  bill: {
+    label: "Bill",
+    partyKey: "vendor_name",
+    partyLabel: "Vendor name",
+    dateKey: "bill_date",
+    hasItems: true,
+  },
+  expense: {
+    label: "Expense",
+    partyKey: "vendor_name",
+    partyLabel: "Vendor name (optional)",
+    partyRequired: false,
+    dateKey: "expense_date",
+    hasItems: false,
+    extraFields: [
+      { key: "expense_account", label: "Expense account", required: true },
+    ],
+  },
+  purchase_order: {
+    label: "Purchase Order",
+    partyKey: "vendor_name",
+    partyLabel: "Vendor name",
+    dateKey: "order_date",
+    hasItems: true,
+  },
+  vendor_credit: {
+    label: "Vendor Credit",
+    partyKey: "vendor_name",
+    partyLabel: "Vendor name",
+    dateKey: "credit_date",
+    hasItems: true,
+  },
+  quote: {
+    label: "Quote",
+    partyKey: "customer_name",
+    partyLabel: "Customer name",
+    dateKey: "quote_date",
+    hasItems: true,
+  },
+  sales_order: {
+    label: "Sales Order",
+    partyKey: "customer_name",
+    partyLabel: "Customer name",
+    dateKey: "order_date",
+    hasItems: true,
+  },
+  invoice: {
+    label: "Invoice",
+    partyKey: "customer_name",
+    partyLabel: "Customer name",
+    dateKey: "invoice_date",
+    hasItems: true,
+  },
 };
 
 const inputCls =
@@ -127,7 +173,9 @@ const NavItem = ({ icon: Icon, label, active, onClick, badge }) => (
     <span className="inline-flex items-center gap-2.5 min-w-0">
       <Icon
         size={14}
-        className={active ? "text-green-600 dark:text-green-400" : "text-gray-400"}
+        className={
+          active ? "text-green-600 dark:text-green-400" : "text-gray-400"
+        }
       />
       <span className="truncate">{label}</span>
     </span>
@@ -148,7 +196,10 @@ const FileRow = ({ doc, isSelected, onSelect, showFolder }) => (
         : "hover:bg-gray-50 dark:hover:bg-gray-700/50"
     }`}
   >
-    <td className="px-3 md:px-4 py-2 md:py-3" onClick={(e) => e.stopPropagation()}>
+    <td
+      className="px-3 md:px-4 py-2 md:py-3"
+      onClick={(e) => e.stopPropagation()}
+    >
       <input
         type="checkbox"
         checked={isSelected}
@@ -225,7 +276,10 @@ const DocumentsTable = ({
             {loading ? (
               <tr>
                 <td colSpan={cols} className="px-6 py-16 text-center">
-                  <Loader2 size={24} className="animate-spin text-blue-500 mx-auto" />
+                  <Loader2
+                    size={24}
+                    className="animate-spin text-blue-500 mx-auto"
+                  />
                 </td>
               </tr>
             ) : documents.length === 0 ? (
@@ -262,7 +316,14 @@ const DocumentsTable = ({
   );
 };
 
-const Dropzone = ({ isDragging, uploading, onDragOver, onDragLeave, onDrop, onBrowse }) => (
+const Dropzone = ({
+  isDragging,
+  uploading,
+  onDragOver,
+  onDragLeave,
+  onDrop,
+  onBrowse,
+}) => (
   <Card
     className={`py-10 sm:py-14 px-4 transition-colors ${
       isDragging ? "border-green-400 bg-green-50/40 dark:bg-green-900/10" : ""
@@ -334,6 +395,7 @@ const DocumentsPage = () => {
     date: todayStr(),
     amount: "",
     description: "",
+    extra: {},
   });
   const [convertErrors, setConvertErrors] = useState([]);
   const [converting, setConverting] = useState(false);
@@ -420,7 +482,7 @@ const DocumentsPage = () => {
     if (!folderName.trim()) return;
     try {
       await dispatch(
-        createFolder({ name: folderName, permission_type: "all_users" })
+        createFolder({ name: folderName, permission_type: "all_users" }),
       ).unwrap();
       setFolderName("");
       setIsFolderModalOpen(false);
@@ -500,7 +562,7 @@ const DocumentsPage = () => {
           document_ids: [selectedDoc.id],
           folder_id: folderId,
           inbox_type: "folder",
-        })
+        }),
       ).unwrap();
       setOpenMenu(null);
       setFolderFilter("");
@@ -518,7 +580,7 @@ const DocumentsPage = () => {
     if (!selectedDoc || !renameValue.trim()) return;
     try {
       const updated = await dispatch(
-        updateDocument({ id: selectedDoc.id, file_name: renameValue })
+        updateDocument({ id: selectedDoc.id, file_name: renameValue }),
       ).unwrap();
       setSelectedDoc(updated);
       setIsRenameModalOpen(false);
@@ -532,7 +594,13 @@ const DocumentsPage = () => {
 
   const openConvert = (type) => {
     setConvertTarget(type);
-    setConvertForm({ party: "", date: todayStr(), amount: "", description: "" });
+    setConvertForm({
+      party: "",
+      date: todayStr(),
+      amount: "",
+      description: "",
+      extra: {},
+    });
     setConvertErrors([]);
     setOpenMenu(null);
   };
@@ -550,24 +618,26 @@ const DocumentsPage = () => {
     const amt = Number(convertForm.amount) || 0;
 
     const payload = {
-      [cfg.partyKey]: convertForm.party,
       [cfg.dateKey]: convertForm.date,
       amount: amt,
       notes: convertForm.description,
+      ...convertForm.extra,
     };
+    if (convertForm.party.trim())
+      payload[cfg.partyKey] = convertForm.party.trim();
 
     if (cfg.hasItems) {
-  const itemLabel = convertForm.description || selectedDoc.name;
-  payload.items = [
-    {
-      item_name: itemLabel,      // required by backend
-      description: itemLabel,
-      quantity: 1,
-      rate: amt,
-      amount: amt,
-    },
-  ];
-}
+      const itemLabel = convertForm.description || selectedDoc.name;
+      payload.items = [
+        {
+          item_name: itemLabel, // required by backend
+          description: itemLabel,
+          quantity: 1,
+          rate: amt,
+          amount: amt,
+        },
+      ];
+    }
 
     setConverting(true);
     setConvertErrors([]);
@@ -577,7 +647,7 @@ const DocumentsPage = () => {
           id: selectedDoc.id,
           target_type: convertTarget,
           ...payload,
-        })
+        }),
       ).unwrap();
 
       setToast(`Converted to ${cfg.label}`);
@@ -589,7 +659,9 @@ const DocumentsPage = () => {
         setConvertErrors([err]);
       } else {
         const msgs = Object.values(err?.errors || {}).flat();
-        setConvertErrors(msgs.length ? msgs : [err?.message || "Conversion failed"]);
+        setConvertErrors(
+          msgs.length ? msgs : [err?.message || "Conversion failed"],
+        );
       }
     } finally {
       setConverting(false);
@@ -608,8 +680,17 @@ const DocumentsPage = () => {
           : activeFolder?.name || "Folder";
 
   const visibleFolders = folders.filter((f) =>
-    f.name.toLowerCase().includes(folderFilter.trim().toLowerCase())
+    f.name.toLowerCase().includes(folderFilter.trim().toLowerCase()),
   );
+
+  const convertCfg = convertTarget ? CONVERT_TYPES[convertTarget] : null;
+  const canSubmitConvert =
+    !!convertCfg &&
+    (convertCfg.partyRequired === false || convertForm.party.trim()) &&
+    !!convertForm.date &&
+    (convertCfg.extraFields || []).every(
+      (f) => !f.required || (convertForm.extra[f.key] || "").trim(),
+    );
 
   /* ----- render ----- */
 
@@ -631,7 +712,10 @@ const DocumentsPage = () => {
           <div className="fixed top-4 right-4 z-[100] max-w-md bg-red-50 text-red-700 px-4 py-3 rounded-xl shadow-lg border border-red-200 flex items-start gap-2 animate-fade-in">
             <Info size={16} className="mt-0.5 shrink-0" />
             <p className="text-sm flex-1">{String(error)}</p>
-            <button onClick={() => dispatch(clearError())} className="hover:text-red-900">
+            <button
+              onClick={() => dispatch(clearError())}
+              className="hover:text-red-900"
+            >
               <X size={14} />
             </button>
           </div>
@@ -750,7 +834,9 @@ const DocumentsPage = () => {
                       <Folder
                         size={14}
                         className={
-                          active ? "text-green-600 dark:text-green-400" : "text-gray-400"
+                          active
+                            ? "text-green-600 dark:text-green-400"
+                            : "text-gray-400"
                         }
                       />
                       <span className="truncate">{folder.name}</span>
@@ -801,7 +887,9 @@ const DocumentsPage = () => {
                     disabled={uploading}
                     className="inline-flex items-center gap-1.5 px-4 py-1.5 text-xs md:text-sm font-semibold text-white bg-blue-500 hover:bg-blue-600 rounded-full shadow-md hover:shadow-lg transition-all disabled:opacity-70"
                   >
-                    {uploading && <Loader2 size={14} className="animate-spin" />}
+                    {uploading && (
+                      <Loader2 size={14} className="animate-spin" />
+                    )}
                     {uploading ? "Uploading..." : "Upload File"}
                   </button>
                 </div>
@@ -898,8 +986,8 @@ const DocumentsPage = () => {
                           </h3>
                           <p className="text-xs text-gray-500 mt-0.5">
                             Along with expenses, your plan now includes autoscan
-                            credits for bills, documents, and email forwarding. Need
-                            more? Purchase additional credits anytime.
+                            credits for bills, documents, and email forwarding.
+                            Need more? Purchase additional credits anytime.
                           </p>
                         </div>
                         <button
@@ -936,10 +1024,26 @@ const DocumentsPage = () => {
                       <SectionLabel>Key features</SectionLabel>
                       <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mt-2">
                         {[
-                          { icon: ScanLine, title: "Auto scan", body: "Automatically capture data from documents" },
-                          { icon: Mail, title: "Mail-in", body: "Clients can mail documents directly to your account" },
-                          { icon: FilePlus, title: "Convert", body: "Turn scanned documents into transactions" },
-                          { icon: FolderPlus, title: "Organize", body: "Create folders to manage your files" },
+                          {
+                            icon: ScanLine,
+                            title: "Auto scan",
+                            body: "Automatically capture data from documents",
+                          },
+                          {
+                            icon: Mail,
+                            title: "Mail-in",
+                            body: "Clients can mail documents directly to your account",
+                          },
+                          {
+                            icon: FilePlus,
+                            title: "Convert",
+                            body: "Turn scanned documents into transactions",
+                          },
+                          {
+                            icon: FolderPlus,
+                            title: "Organize",
+                            body: "Create folders to manage your files",
+                          },
                         ].map((f) => (
                           <div
                             key={f.title}
@@ -999,7 +1103,9 @@ const DocumentsPage = () => {
                     {/* Move To */}
                     <div className="relative">
                       <button
-                        onClick={() => setOpenMenu(openMenu === "move" ? null : "move")}
+                        onClick={() =>
+                          setOpenMenu(openMenu === "move" ? null : "move")
+                        }
                         className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-gray-700 bg-gray-100 hover:bg-gray-200 dark:bg-gray-700 dark:text-gray-200 dark:hover:bg-gray-600 rounded-md transition-colors"
                       >
                         Move To <ChevronDown size={12} />
@@ -1019,7 +1125,9 @@ const DocumentsPage = () => {
                         </div>
                         {visibleFolders.length === 0 ? (
                           <div className="px-3 py-2 text-xs text-gray-500 italic">
-                            {folders.length === 0 ? "No folders available" : "No match"}
+                            {folders.length === 0
+                              ? "No folders available"
+                              : "No match"}
                           </div>
                         ) : (
                           visibleFolders.map((folder) => (
@@ -1049,24 +1157,52 @@ const DocumentsPage = () => {
                     {/* Add to */}
                     <div className="relative">
                       <button
-                        onClick={() => setOpenMenu(openMenu === "add" ? null : "add")}
+                        onClick={() =>
+                          setOpenMenu(openMenu === "add" ? null : "add")
+                        }
                         className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-white bg-blue-500 hover:bg-blue-600 rounded-md transition-colors"
                       >
                         Add to <ChevronDown size={12} />
                       </button>
                       <Dropdown isOpen={openMenu === "add"} align="left">
-                        <DropdownItem onClick={() => openConvert("bill")}>New Bill</DropdownItem>
-                        <DropdownItem onClick={() => openConvert("expense")}>New Expense</DropdownItem>
-                        <DropdownItem onClick={() => openConvert("purchase_order")}>New Purchase Order</DropdownItem>
-                        <DropdownItem onClick={() => openConvert("vendor_credit")}>New Vendor Credits</DropdownItem>
+                        <DropdownItem onClick={() => openConvert("bill")}>
+                          New Bill
+                        </DropdownItem>
+                        <DropdownItem onClick={() => openConvert("expense")}>
+                          New Expense
+                        </DropdownItem>
+                        <DropdownItem
+                          onClick={() => openConvert("purchase_order")}
+                        >
+                          New Purchase Order
+                        </DropdownItem>
+                        <DropdownItem
+                          onClick={() => openConvert("vendor_credit")}
+                        >
+                          New Vendor Credits
+                        </DropdownItem>
                         <div className="border-t border-gray-100 dark:border-gray-700 my-1"></div>
-                        <DropdownItem onClick={() => setOpenMenu(null)}>Customer</DropdownItem>
-                        <DropdownItem onClick={() => setOpenMenu(null)}>Vendor</DropdownItem>
-                        <DropdownItem onClick={() => setOpenMenu(null)}>Account</DropdownItem>
+                        <DropdownItem onClick={() => setOpenMenu(null)}>
+                          Customer
+                        </DropdownItem>
+                        <DropdownItem onClick={() => setOpenMenu(null)}>
+                          Vendor
+                        </DropdownItem>
+                        <DropdownItem onClick={() => setOpenMenu(null)}>
+                          Account
+                        </DropdownItem>
                         <div className="border-t border-gray-100 dark:border-gray-700 my-1"></div>
-                        <DropdownItem onClick={() => openConvert("quote")}>New Quote</DropdownItem>
-                        <DropdownItem onClick={() => openConvert("sales_order")}>New Sales Order</DropdownItem>
-                        <DropdownItem onClick={() => openConvert("invoice")}>New Invoice</DropdownItem>
+                        <DropdownItem onClick={() => openConvert("quote")}>
+                          New Quote
+                        </DropdownItem>
+                        <DropdownItem
+                          onClick={() => openConvert("sales_order")}
+                        >
+                          New Sales Order
+                        </DropdownItem>
+                        <DropdownItem onClick={() => openConvert("invoice")}>
+                          New Invoice
+                        </DropdownItem>
                       </Dropdown>
                     </div>
                   </div>
@@ -1075,7 +1211,9 @@ const DocumentsPage = () => {
                     {/* Three dots */}
                     <div className="relative">
                       <button
-                        onClick={() => setOpenMenu(openMenu === "options" ? null : "options")}
+                        onClick={() =>
+                          setOpenMenu(openMenu === "options" ? null : "options")
+                        }
                         className="p-1.5 text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-md transition-colors"
                         aria-label="More options"
                       >
@@ -1085,7 +1223,12 @@ const DocumentsPage = () => {
                         <DropdownItem
                           icon={Download}
                           onClick={() => {
-                            dispatch(downloadDocument({ id: selectedDoc.id, name: selectedDoc.name }));
+                            dispatch(
+                              downloadDocument({
+                                id: selectedDoc.id,
+                                name: selectedDoc.name,
+                              }),
+                            );
                             setOpenMenu(null);
                           }}
                         >
@@ -1094,7 +1237,8 @@ const DocumentsPage = () => {
                         <DropdownItem
                           icon={ExternalLink}
                           onClick={() => {
-                            if (selectedDoc.url) window.open(selectedDoc.url, "_blank");
+                            if (selectedDoc.url)
+                              window.open(selectedDoc.url, "_blank");
                             setOpenMenu(null);
                           }}
                         >
@@ -1153,7 +1297,9 @@ const DocumentsPage = () => {
                         />
                         <div className="absolute bottom-4 right-4 opacity-0 group-hover:opacity-100 transition-opacity">
                           <button
-                            onClick={() => window.open(selectedDoc.url, "_blank")}
+                            onClick={() =>
+                              window.open(selectedDoc.url, "_blank")
+                            }
                             className="bg-white/90 dark:bg-gray-800/90 p-2 rounded-full shadow-lg text-gray-700 dark:text-gray-200 hover:text-blue-600 backdrop-blur-sm border border-gray-200 dark:border-gray-700"
                             title="Zoom / Open Full"
                           >
@@ -1169,7 +1315,9 @@ const DocumentsPage = () => {
                         <p className="text-sm font-medium text-gray-800 dark:text-gray-200">
                           {selectedDoc.name}
                         </p>
-                        <p className="text-xs text-gray-500 mt-2">Preview not available</p>
+                        <p className="text-xs text-gray-500 mt-2">
+                          Preview not available
+                        </p>
                       </div>
                     )}
                   </div>
@@ -1179,7 +1327,8 @@ const DocumentsPage = () => {
                       Associated To :
                     </h4>
                     <p className="text-xs text-gray-600 dark:text-gray-400 italic">
-                      {selectedDoc.associatedTo || "There are no associated transactions"}
+                      {selectedDoc.associatedTo ||
+                        "There are no associated transactions"}
                     </p>
                   </div>
                 </div>
@@ -1221,15 +1370,41 @@ const DocumentsPage = () => {
                   </div>
                 )}
 
-                <Field label={CONVERT_TYPES[convertTarget].partyLabel} required>
+                <Field
+                  label={CONVERT_TYPES[convertTarget].partyLabel}
+                  required={
+                    CONVERT_TYPES[convertTarget].partyRequired !== false
+                  }
+                >
                   <input
                     type="text"
                     className={inputCls}
                     value={convertForm.party}
-                    onChange={(e) => setConvertForm({ ...convertForm, party: e.target.value })}
+                    onChange={(e) =>
+                      setConvertForm({ ...convertForm, party: e.target.value })
+                    }
                     autoFocus
                   />
                 </Field>
+
+                {(CONVERT_TYPES[convertTarget].extraFields || []).map((f) => (
+                  <Field key={f.key} label={f.label} required={f.required}>
+                    <input
+                      type="text"
+                      className={inputCls}
+                      value={convertForm.extra[f.key] || ""}
+                      onChange={(e) =>
+                        setConvertForm({
+                          ...convertForm,
+                          extra: {
+                            ...convertForm.extra,
+                            [f.key]: e.target.value,
+                          },
+                        })
+                      }
+                    />
+                  </Field>
+                ))}
 
                 <div className="grid grid-cols-2 gap-3">
                   <Field label="Date" required>
@@ -1237,7 +1412,9 @@ const DocumentsPage = () => {
                       type="date"
                       className={inputCls}
                       value={convertForm.date}
-                      onChange={(e) => setConvertForm({ ...convertForm, date: e.target.value })}
+                      onChange={(e) =>
+                        setConvertForm({ ...convertForm, date: e.target.value })
+                      }
                     />
                   </Field>
                   <Field label="Amount" required>
@@ -1247,7 +1424,12 @@ const DocumentsPage = () => {
                       step="0.01"
                       className={inputCls}
                       value={convertForm.amount}
-                      onChange={(e) => setConvertForm({ ...convertForm, amount: e.target.value })}
+                      onChange={(e) =>
+                        setConvertForm({
+                          ...convertForm,
+                          amount: e.target.value,
+                        })
+                      }
                     />
                   </Field>
                 </div>
@@ -1258,7 +1440,10 @@ const DocumentsPage = () => {
                     className={inputCls}
                     value={convertForm.description}
                     onChange={(e) =>
-                      setConvertForm({ ...convertForm, description: e.target.value })
+                      setConvertForm({
+                        ...convertForm,
+                        description: e.target.value,
+                      })
                     }
                     placeholder={selectedDoc?.name}
                   />
@@ -1275,7 +1460,7 @@ const DocumentsPage = () => {
                 </button>
                 <button
                   type="submit"
-                  disabled={!convertForm.party.trim() || !convertForm.date || converting}
+                  disabled={!canSubmitConvert || converting}
                   className="px-4 py-1.5 text-xs md:text-sm font-semibold text-white bg-blue-500 hover:bg-blue-600 rounded-full shadow-md hover:shadow-lg transition-all disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center gap-1.5"
                 >
                   {converting && <Loader2 size={14} className="animate-spin" />}
@@ -1372,29 +1557,31 @@ const DocumentsPage = () => {
 
                 <Field label="Folder permissions" required>
                   <div className="space-y-2 pt-1">
-                    {["All users with permission to access documents", "Custom"].map(
-                      (label, i) => (
-                        <label
-                          key={label}
-                          className="flex items-start gap-2 text-xs md:text-[12.5px] text-gray-700 dark:text-gray-200 cursor-pointer"
-                        >
-                          <input
-                            type="radio"
-                            name="permission"
-                            defaultChecked={i === 0}
-                            className="mt-0.5 text-green-500 focus:ring-green-400 border-gray-300 dark:border-gray-600"
-                          />
-                          {label}
-                        </label>
-                      )
-                    )}
+                    {[
+                      "All users with permission to access documents",
+                      "Custom",
+                    ].map((label, i) => (
+                      <label
+                        key={label}
+                        className="flex items-start gap-2 text-xs md:text-[12.5px] text-gray-700 dark:text-gray-200 cursor-pointer"
+                      >
+                        <input
+                          type="radio"
+                          name="permission"
+                          defaultChecked={i === 0}
+                          className="mt-0.5 text-green-500 focus:ring-green-400 border-gray-300 dark:border-gray-600"
+                        />
+                        {label}
+                      </label>
+                    ))}
                   </div>
                 </Field>
 
                 <div className="bg-gray-50 dark:bg-gray-700/50 border border-gray-200 dark:border-gray-700 rounded-xl p-3 flex items-start gap-2">
                   <Info size={14} className="text-gray-500 mt-0.5 shrink-0" />
                   <p className="text-[11.5px] text-gray-600 dark:text-gray-300 leading-relaxed">
-                    By default, this folder is visible to all admins in your workspace.
+                    By default, this folder is visible to all admins in your
+                    workspace.
                   </p>
                 </div>
               </div>
