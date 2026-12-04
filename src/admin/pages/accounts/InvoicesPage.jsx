@@ -371,10 +371,19 @@ const InvoicesPage = () => {
   }, [dispatch, selectedInvoice?.id]);
 
   const handleDeleteConfirm = async () => {
-    if (deleteTarget) {
-      await dispatch(deleteInvoice(deleteTarget.id));
+    if (!deleteTarget) return;
+    try {
+      await dispatch(deleteInvoice(deleteTarget.id)).unwrap();
       if (selectedInvoice?.id === deleteTarget.id) setSelectedInvoice(null);
       setDeleteTarget(null);
+      showToast("Invoice deleted successfully", "success");
+    } catch (err) {
+      showToast(
+        typeof err === "string"
+          ? err
+          : err?.message || "Failed to delete invoice",
+        "error"
+      );
     }
   };
 

@@ -15,25 +15,37 @@ const capitalize = (s) =>
 
 /* ---- camelCase formData → snake_case payload ---- */
 
-const buildPaymentPayload = (d) => ({
-  payment_type: d.paymentType ?? "bill_payment",
-  vendor_id: d.vendorId ?? null,
-  date: d.date ?? null,
-  payment_mode: d.paymentMode ?? null,
-  paid_through: d.paidThrough ?? null,
-  deposit_to: d.depositTo ?? null,
-  amount: toNumber(d.amount),
-  currency: d.currency || "INR",
-  reference: d.reference ?? null,
-  notes: d.notes ?? null,
-  tds_id: d.tdsId ?? null,
-  tds_amount: toNumber(d.tdsAmount),
-  status: capitalize(d.status || "Draft"),
-  bills: (d.appliedBills || []).map((b) => ({
-    bill_id: b.billId ?? null,
-    amount: toNumber(b.paymentAmount ?? b.amount),
-  })),
-});
+const buildPaymentPayload = (d) => {
+  const paymentType = d.paymentType ?? "bill_payment";
+  const isAdvance = paymentType === "vendor_advance";
+  return {
+    payment_type: paymentType,
+    ...(d.paymentNumber ? { payment_number: d.paymentNumber } : {}),
+    vendor_id: d.vendorId ?? null,
+    payment_date: d.date ?? null,
+    date: d.date ?? null,
+    payment_mode: d.paymentMode ?? null,
+    paid_through: d.paidThrough ?? null,
+    deposit_to: isAdvance ? (d.depositTo ?? null) : null,
+    amount_paid: toNumber(d.amount),
+    amount: toNumber(d.amount),
+    currency: d.currency || "INR",
+    reference: d.reference ?? null,
+    notes: d.notes ?? null,
+    tds_id: isAdvance ? (d.tdsId || null) : null,
+    tds_amount: isAdvance ? toNumber(d.tdsAmount) : 0,
+    status: capitalize(d.status || "Draft"),
+    bills: isAdvance
+      ? []
+      : (d.appliedBills || [])
+          .filter((b) => toNumber(b.paymentAmount ?? b.amount) > 0)
+          .map((b) => ({
+            bill_id: b.billId ?? b.id ?? null,
+            amount: toNumber(b.paymentAmount ?? b.amount),
+            ...(b.paymentMadeOn ? { payment_date: b.paymentMadeOn } : {}),
+          })),
+  };
+};
 
 /* ---- snake_case → camelCase (UI shape) ---- */
 
@@ -49,7 +61,7 @@ const fromBackendPayment = (p) => {
     paymentMode: p.payment_mode ?? p.paymentMode ?? "",
     paidThrough: p.paid_through ?? p.paidThrough ?? "",
     depositTo: p.deposit_to ?? p.depositTo ?? "",
-    amount: toNumber(p.amount),
+    amount: toNumber(p.amount_paid ?? p.amount),
     currency: p.currency ?? "INR",
     reference: p.reference ?? "",
     notes: p.notes ?? "",
@@ -64,12 +76,20 @@ const fromBackendPayment = (p) => {
         billId: b.bill_id ?? b.billId ?? null,
         billNumber: b.bill_number ?? b.billNumber ?? "",
         billDate: toDate(b.bill_date ?? b.billDate),
+        dueDate: toDate(b.due_date ?? b.dueDate),
+        poNumber: b.po_number ?? b.poNumber ?? "",
         billAmount: toNumber(b.bill_amount ?? b.billAmount),
+        balanceDue: toNumber(b.balance_due ?? b.balanceDue ?? b.bill_amount ?? b.billAmount),
+        paymentMadeOn: toDate(b.payment_date ?? b.payment_made_on ?? b.paymentMadeOn ?? p.date),
         paymentAmount: toNumber(b.amount ?? b.payment_amount ?? b.paymentAmount),
       })
     ),
     attachments: p.attachments ?? [],
-    journalEntries: p.journal_entries ?? p.journalEntries ?? [],
+    journalEntries: (p.journal_entries ?? p.journalEntries ?? []).map((j) => ({
+      account: j.account ?? j.account_name ?? j.accountName ?? "—",
+      debit: toNumber(j.debit),
+      credit: toNumber(j.credit),
+    })),
     createdAt: p.created_at ?? null,
     updatedAt: p.updated_at ?? null,
   };
@@ -181,7 +201,15 @@ export const fetchPaymentFormOptions = createAsyncThunk(
         paymentModes: mapOptions(p.payment_modes),
         paidThroughAccounts: mapOptions(p.paid_through_accounts),
         depositToAccounts: mapOptions(p.deposit_to_accounts),
-        tdsTaxes: mapOptions(p.tds_taxes),
+        tdsTaxes: (p.tds_taxes || []).map((a) =>
+          typeof a === "string"
+            ? { value: a, label: a, rate: 0 }
+            : {
+                value: a.id ?? a.value,
+                label: a.name ?? a.label ?? "",
+                rate: Number(a.rate ?? a.percentage ?? 0),
+              }
+        ),
         currencies: Array.isArray(p.currencies) ? p.currencies : ["INR"],
         nextPaymentNumber: p.next_payment_number ?? null,
         numberSettings: p.number_settings ?? null,
@@ -234,16 +262,15 @@ export const updatePayment = createAsyncThunk(
   async ({ id, attachments, ...formData }, { rejectWithValue }) => {
     try {
       const payload = buildPaymentPayload(formData);
-      let body;
-      const config = {};
       if (attachments?.length) {
-        body = buildFormData(payload, attachments);
+        const body = buildFormData(payload, attachments);
         body.append("_method", "PUT");
-        config.headers = { "Content-Type": "multipart/form-data" };
-      } else {
-        body = payload;
+        const { data } = await apiClient.post(`${BASE}/${id}`, body, {
+          headers: { "Content-Type": "multipart/form-data" },
+        });
+        return fromBackendPayment(data.data ?? data);
       }
-      const { data } = await apiClient.post(`${BASE}/${id}`, body, config);
+      const { data } = await apiClient.put(`${BASE}/${id}`, payload);
       return fromBackendPayment(data.data ?? data);
     } catch (err) {
       return rejectWithValue(apiError(err, "Failed to update payment"));
@@ -304,6 +331,8 @@ export const fetchVendorUnpaidBills = createAsyncThunk(
           billId: b.id ?? b.bill_id ?? null,
           billNumber: b.bill_number ?? b.billNumber ?? "",
           billDate: toDate(b.bill_date ?? b.billDate),
+          dueDate: toDate(b.due_date ?? b.dueDate),
+          poNumber: b.po_number ?? b.poNumber ?? "",
           billAmount: toNumber(b.bill_amount ?? b.billAmount ?? b.total),
           balanceDue: toNumber(b.balance_due ?? b.balanceDue),
         })),
