@@ -164,7 +164,7 @@ const ReportsCenterPage = () => {
   const empty = EMPTY_STATES[activeTab];
 
   return (
-    <div className="w-full overflow-x-hidden flex flex-col">
+    <div className="w-full h-[calc(100vh-6rem)] md:h-[calc(100vh-7rem)] overflow-hidden flex flex-col">
       {/* ---- Header ---- */}
       <header className="bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700 px-4 sm:px-6 lg:px-8 py-4 shrink-0">
         <div className="flex items-center justify-between gap-3">
@@ -243,7 +243,7 @@ const ReportsCenterPage = () => {
       </header>
 
       {/* ---- Body: Sidebar + Main ---- */}
-      <div className="flex flex-1 items-start">
+      <div className="flex flex-1 min-h-0 overflow-hidden">
 
         {/* Mobile overlay */}
         {isMobileSidebarOpen && (
@@ -257,8 +257,8 @@ const ReportsCenterPage = () => {
         <aside
           className={`
             fixed md:static inset-y-0 left-0 z-[50] md:z-auto
-            w-64 md:max-h-[calc(100vh-10rem)] bg-white dark:bg-gray-800 border-r border-gray-200 dark:border-gray-700
-            flex flex-col shrink-0 overflow-y-auto
+            w-64 h-full bg-white dark:bg-gray-800 border-r border-gray-200 dark:border-gray-700
+            flex flex-col shrink-0 overflow-y-auto overscroll-contain
             transform transition-transform duration-300 ease-in-out
             ${isMobileSidebarOpen ? "translate-x-0 shadow-2xl" : "-translate-x-full md:translate-x-0"}
           `}
@@ -354,10 +354,10 @@ const ReportsCenterPage = () => {
         </aside>
 
         {/* Main */}
-        <main className="flex-1 min-w-0 px-4 sm:px-6 lg:px-8 py-6">
+        <main className="flex-1 min-w-0 h-full overflow-hidden flex flex-col px-4 sm:px-6 lg:px-8 py-6">
           {activeTab === "Home" && (
-            <Card className="overflow-hidden">
-              <div className="px-5 py-4 border-b border-gray-200 dark:border-gray-700 flex items-center justify-between">
+            <Card className="flex-1 min-h-0 flex flex-col overflow-hidden">
+              <div className="px-5 py-4 border-b border-gray-200 dark:border-gray-700 flex items-center justify-between shrink-0">
                 <h2 className="text-sm font-semibold text-gray-800 dark:text-gray-100 tracking-tight">
                   {selectedCategory}
                   {selectedCategory === "All Reports" && (
@@ -368,10 +368,10 @@ const ReportsCenterPage = () => {
                 </h2>
               </div>
 
-              <div className="overflow-x-auto">
+              <div className="flex-1 min-h-0 overflow-y-auto overflow-x-auto overscroll-contain">
                 <div className="min-w-[700px] lg:min-w-0">
                   <table className="w-full border-collapse">
-                    <thead>
+                    <thead className="sticky top-0 z-10">
                       <tr className="bg-gray-50 dark:bg-gray-700/50 border-b border-gray-200 dark:border-gray-700">
                         <th className="px-4 sm:px-5 py-2 md:py-3 text-left text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400">Report name</th>
                         <th className="px-3 md:px-4 py-2 md:py-3 text-left text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400">Category</th>
