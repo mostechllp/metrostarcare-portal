@@ -53,14 +53,15 @@ const fromBackendItem = (item, idx = 0) => {
   const disc = toNumber(item.discount);
   return {
     id: item.id ?? `item-${idx}`,
+    itemId: item.item_id ?? item.itemId ?? null, // <-- Add this
     name: item.name ?? item.item_name ?? "",
     description: item.description ?? "",
     account: item.account ?? item.account_name ?? "",
     quantity: qty,
     rate,
     discount: disc,
-    amount:
-      toNumber(item.amount) || qty * rate * (1 - disc / 100),
+    amount: toNumber(item.amount) || qty * rate * (1 - disc / 100),
+    currency: item.currency ?? "INR", // <-- Add this
     customer: item.customer ?? item.customer_name ?? "",
   };
 };
@@ -218,19 +219,24 @@ export const fetchBillFormOptions = createAsyncThunk(
               }
         ),
         items: (p.items || []).map((it) =>
-          typeof it === "string"
-            ? { value: it, label: it }
-            : {
-                value: it.id ?? it.value,
-                label: it.name ?? it.label ?? "",
-                rate: toNumber(it.selling_price ?? it.rate),
-                account: it.account ?? it.purchase_account ?? "",
-              }
-        ),
+  typeof it === "string"
+    ? { value: it, label: it }
+    : {
+        value: it.id ?? it.value,
+        label: it.name ?? it.label ?? "",
+        rate: toNumber(it.cost_price ?? it.selling_price ?? it.rate),
+        currency: it.cost_currency ?? it.currency ?? null,
+        description: it.purchase_description ?? it.description ?? "",
+        account: it.purchase_account ?? it.account ?? "",
+      }
+),
         customers: (p.customers || []).map((c) =>
           typeof c === "string"
             ? { value: c, label: c }
-            : { value: c.id ?? c.value, label: c.name ?? c.label }
+            : { 
+                value: c.id ?? c.value, 
+                label: c.display_name ?? c.name ?? c.label ?? "" // <-- Fixed to include display_name
+              }
         ),
         accounts: (p.accounts || []).map((a) =>
           typeof a === "string" ? { value: a, label: a } : a
