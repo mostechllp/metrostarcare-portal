@@ -947,6 +947,8 @@ const RecurringExpensesPage = () => {
         onClose={() => setIsExportModalOpen(false)}
         onExport={handleExport}
         title="Export recurring expenses"
+        totalRecords={total}
+        formats={["csv", "excel", "pdf"]}
       />
 
       <ImportModal

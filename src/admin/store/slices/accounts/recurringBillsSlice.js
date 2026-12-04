@@ -24,12 +24,12 @@ const buildRecurringBillPayload = (d) => ({
   vendor: d.vendor ?? null,
   profile_name: d.profileName ?? null,
   repeat_every: d.repeatEvery ?? null,
-  start_on: d.startOn ?? null,
-  ends_on: d.endsOn || null,
+  start_date: d.startOn || d.startDate || null,
+  end_date: d.neverExpires ? null : (d.endsOn || d.endDate || null),
   never_expires: toBool(d.neverExpires),
   accounts_payable: d.accountsPayable ?? null,
   payment_terms: d.paymentTerms ?? null,
-  status: (d.status || "Draft").toLowerCase(),
+  status: d.status || "Draft",
   currency: d.currency || "INR",
   notes: d.notes ?? null,
   items: (d.items || []).map(buildItemPayload),
@@ -63,8 +63,8 @@ const fromBackendRecurringBill = (b) => {
     vendorId: b.vendor_id ?? b.vendor?.id ?? null,
     vendor: b.vendor_name ?? b.vendor?.name ?? b.vendor ?? "",
     repeatEvery: b.repeat_every ?? b.repeatEvery ?? "Week",
-    startOn: toDate(b.start_on ?? b.startOn),
-    endsOn: toDate(b.ends_on ?? b.endsOn),
+    startOn: toDate(b.start_date ?? b.start_on ?? b.startOn),
+    endsOn: toDate(b.end_date ?? b.ends_on ?? b.endsOn),
     neverExpires: toBool(b.never_expires ?? b.neverExpires),
     accountsPayable:
       b.accounts_payable ?? b.accountsPayable ?? "Accounts Payable",
@@ -337,11 +337,39 @@ export const exportRecurringBills = createAsyncThunk(
   }
 );
 
+export const downloadRecurringBillImportTemplate = createAsyncThunk(
+  "recurringBills/downloadRecurringBillImportTemplate",
+  async (format = "csv", { rejectWithValue }) => {
+    try {
+      const res = await apiClient.get(`${BASE}/import/template`, {
+        params: { format },
+        responseType: "blob",
+      });
+      return {
+        blob: res.data,
+        filename: extractFilename(
+          res.headers,
+          `recurring-bills-template.${format}`
+        ),
+      };
+    } catch (err) {
+      return rejectWithValue(
+        await extractBlobError(err, "Failed to download import template")
+      );
+    }
+  }
+);
+
 export const importRecurringBills = createAsyncThunk(
   "recurringBills/importRecurringBills",
-  async (formData, { rejectWithValue }) => {
+  async (fileOrFormData, { rejectWithValue }) => {
     try {
-      const { data } = await apiClient.post(`${BASE}/import`, formData, {
+      let body = fileOrFormData;
+      if (!(fileOrFormData instanceof FormData)) {
+        body = new FormData();
+        body.append("file", fileOrFormData);
+      }
+      const { data } = await apiClient.post(`${BASE}/import`, body, {
         headers: { "Content-Type": "multipart/form-data" },
       });
       return data.data ?? data ?? {};
@@ -380,6 +408,7 @@ const initialState = {
   submitting: false,
   generating: false,
   exporting: false,
+  importing: false,
   error: null,
 };
 
@@ -561,16 +590,20 @@ const recurringBillsSlice = createSlice({
     /* import */
     builder
       .addCase(importRecurringBills.pending, (s) => {
-        s.submitting = true;
+        s.importing = true;
         s.error = null;
       })
       .addCase(importRecurringBills.fulfilled, (s) => {
-        s.submitting = false;
+        s.importing = false;
       })
       .addCase(importRecurringBills.rejected, (s, a) => {
-        s.submitting = false;
+        s.importing = false;
         s.error = a.payload;
       });
+
+    builder.addCase(downloadRecurringBillImportTemplate.rejected, (s, a) => {
+      s.error = a.payload;
+    });
   },
 });
 

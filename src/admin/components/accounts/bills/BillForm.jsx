@@ -1,13 +1,35 @@
 // src/admin/pages/accounts/BillForm.jsx
-import React, { useState, useEffect } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { useDispatch, useSelector } from "react-redux";
-import { addBill, updateBill } from "../../../store/slices/accounts/billsSlice";
 import {
-  X, Plus, Trash2, Search, Upload, Settings, Info, GripVertical,
+  addBill,
+  updateBill,
+  fetchBillById,
+  fetchBillFormOptions,
+  deleteBillAttachment,
+  clearError,
+  clearSelectedBill,
+} from "../../../store/slices/accounts/billsSlice";
+import {
+  X, Plus, Trash2, Search, Upload, Settings, Info, GripVertical, Loader2, Paperclip,
 } from "lucide-react";
 import { inputCls } from "../ui";
 import SearchableSelect from "../../../../components/common/SearchableSelect";
+
+const toOptions = (arr = []) =>
+  (arr || []).map((v) =>
+    typeof v === "string" ? { value: v, label: v } : v
+  );
+
+const computeTotals = (items = [], taxType = "TDS", taxRate = 0, adjustment = 0) => {
+  const subTotal = items.reduce((s, i) => s + (Number(i.amount) || 0), 0);
+  const rate = Number(taxRate) || 0;
+  const taxAmount = subTotal * (rate / 100);
+  const signedTax = taxType === "TCS" ? taxAmount : -taxAmount;
+  const total = subTotal + signedTax + (Number(adjustment) || 0);
+  return { subTotal, taxAmount, total };
+};
 
 /* ---------- primitives ---------- */
 
@@ -59,82 +81,236 @@ const BillForm = () => {
   const navigate = useNavigate();
   const dispatch = useDispatch();
   const { id } = useParams();
+  const isEdit = Boolean(id);
+  const fileInputRef = useRef(null);
 
-  const existingBill = useSelector((state) =>
-    state?.bills?.bills?.find((b) => b.id === id)
+  const formOptions = useSelector((state) => state.bills.formOptions);
+  const storeSelected = useSelector((state) => state.bills.selectedBill);
+  const listBill = useSelector((state) =>
+    state.bills.bills?.find((b) => String(b.id) === String(id))
   );
-  const vendors = useSelector(
-    (state) =>
-      state?.vendors?.vendors || [
-        { vendorName: "Acme Corp" },
-        { vendorName: "Global Tech" },
-      ]
-  );
+  const existingBill =
+    isEdit && storeSelected && String(storeSelected.id) === String(id)
+      ? storeSelected
+      : listBill;
 
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [submitError, setSubmitError] = useState(null);
+  const detailLoading = useSelector((state) => state.bills.detailLoading);
+  const submitting = useSelector((state) => state.bills.submitting);
+  const sliceError = useSelector((state) => state.bills.error);
 
-  const [formData, setFormData] = useState({
-    billNumber: existingBill?.billNumber || "",
-    vendor: existingBill?.vendor || "",
-    orderNumber: existingBill?.orderNumber || "",
-    date: existingBill?.date || new Date().toISOString().split("T")[0],
-    dueDate: existingBill?.dueDate || new Date().toISOString().split("T")[0],
-    paymentTerms: existingBill?.paymentTerms || "Due on Receipt",
-    accountsPayable: existingBill?.accountsPayable || "Accounts Payable",
-    subject: existingBill?.subject || "",
-    items: existingBill?.items || [
-      { id: Date.now().toString(), name: "", description: "", account: "", quantity: 1, rate: 0, discount: 0, amount: 0, customer: "" },
+  const {
+    vendors = [],
+    items: itemCatalog = [],
+    customers = [],
+    accounts = [],
+    accountsPayable = [],
+    paymentTerms = [],
+    taxTypes = ["TDS", "TCS"],
+    nextBillNumber = "",
+    defaultCurrency = "INR",
+    defaultAccountsPayable = "Accounts Payable",
+    defaultPaymentTerms = "Due on Receipt",
+    loaded: optionsLoaded = false,
+  } = formOptions || {};
+
+  const [localError, setLocalError] = useState(null);
+  const [newAttachments, setNewAttachments] = useState([]);
+  const [deletingAttachmentId, setDeletingAttachmentId] = useState(null);
+
+  const today = new Date().toISOString().split("T")[0];
+
+  const [formData, setFormData] = useState(() => ({
+    billNumber: "",
+    vendor: "",
+    vendorId: null,
+    orderNumber: "",
+    date: today,
+    dueDate: today,
+    paymentTerms: defaultPaymentTerms || "Due on Receipt",
+    accountsPayable: defaultAccountsPayable || "Accounts Payable",
+    subject: "",
+    currency: defaultCurrency || "INR",
+    items: [
+      { id: "item-0", name: "", description: "", account: "", quantity: 1, rate: 0, discount: 0, amount: 0, customer: "" },
     ],
-    subTotal: existingBill?.subTotal || 0,
-    total: existingBill?.total || 0,
-    balanceDue: existingBill?.balanceDue || 0,
-    notes: existingBill?.notes || "",
-    status: existingBill?.status || "Draft",
-  });
+    subTotal: 0,
+    taxType: "TDS",
+    taxName: "",
+    taxRate: 0,
+    adjustment: 0,
+    total: 0,
+    balanceDue: 0,
+    notes: "",
+    status: "Draft",
+  }));
 
   useEffect(() => {
-    if (existingBill) {
-      setFormData({
-        billNumber: existingBill.billNumber || "",
-        vendor: existingBill.vendor || "",
-        orderNumber: existingBill.orderNumber || "",
-        date: existingBill.date || new Date().toISOString().split("T")[0],
-        dueDate: existingBill.dueDate || new Date().toISOString().split("T")[0],
-        paymentTerms: existingBill.paymentTerms || "Due on Receipt",
-        accountsPayable: existingBill.accountsPayable || "Accounts Payable",
-        subject: existingBill.subject || "",
-        items: existingBill.items || [],
-        subTotal: existingBill.subTotal || 0,
-        total: existingBill.total || 0,
-        balanceDue: existingBill.balanceDue || 0,
-        notes: existingBill.notes || "",
-        status: existingBill.status || "Draft",
-      });
+    if (!optionsLoaded) {
+      dispatch(fetchBillFormOptions());
     }
-  }, [existingBill]);
+  }, [dispatch, optionsLoaded]);
 
-  const setField = (key, value) =>
-    setFormData((prev) => ({ ...prev, [key]: value }));
+  useEffect(() => {
+    if (isEdit) {
+      dispatch(fetchBillById(id));
+    }
+    return () => {
+      dispatch(clearSelectedBill());
+    };
+  }, [dispatch, id, isEdit]);
+
+  useEffect(() => {
+    if (!isEdit && optionsLoaded) {
+      setFormData((prev) => ({
+        ...prev,
+        billNumber: prev.billNumber || nextBillNumber || "",
+        currency: prev.currency || defaultCurrency || "INR",
+        accountsPayable: prev.accountsPayable || defaultAccountsPayable || "Accounts Payable",
+        paymentTerms: prev.paymentTerms || defaultPaymentTerms || "Due on Receipt",
+      }));
+    }
+  }, [isEdit, optionsLoaded, nextBillNumber, defaultCurrency, defaultAccountsPayable, defaultPaymentTerms]);
+
+  useEffect(() => {
+    if (!isEdit || !existingBill) return;
+    const hydratedItems = existingBill.items?.length
+      ? existingBill.items.map((it, idx) => ({
+          id: it.id ?? `item-${idx}`,
+          name: it.name || "",
+          description: it.description || "",
+          account: it.account || "",
+          quantity: Number(it.quantity) || 0,
+          rate: Number(it.rate) || 0,
+          discount: Number(it.discount) || 0,
+          amount: Number(it.amount) || 0,
+          customer: it.customer || "",
+        }))
+      : [
+          { id: Date.now().toString(), name: "", description: "", account: "", quantity: 1, rate: 0, discount: 0, amount: 0, customer: "" },
+        ];
+    const taxType = existingBill.taxType || "TDS";
+    const taxRate = Number(existingBill.taxRate) || 0;
+    const adjustment = Number(existingBill.adjustment) || 0;
+    const { subTotal, total } = computeTotals(hydratedItems, taxType, taxRate, adjustment);
+
+    setFormData({
+      billNumber: existingBill.billNumber || "",
+      vendor: existingBill.vendor || "",
+      vendorId: existingBill.vendorId ?? null,
+      orderNumber: existingBill.orderNumber || "",
+      date: existingBill.date || today,
+      dueDate: existingBill.dueDate || today,
+      paymentTerms: existingBill.paymentTerms || defaultPaymentTerms || "Due on Receipt",
+      accountsPayable: existingBill.accountsPayable || defaultAccountsPayable || "Accounts Payable",
+      subject: existingBill.subject || "",
+      currency: existingBill.currency || defaultCurrency || "INR",
+      items: hydratedItems,
+      subTotal: existingBill.subTotal ?? subTotal,
+      taxType,
+      taxName: existingBill.taxName || "",
+      taxRate,
+      adjustment,
+      total: existingBill.total ?? total,
+      balanceDue: existingBill.balanceDue ?? existingBill.total ?? total,
+      notes: existingBill.notes || "",
+      status: existingBill.status || "Draft",
+    });
+  }, [isEdit, existingBill, today, defaultCurrency, defaultAccountsPayable, defaultPaymentTerms]);
+
+  useEffect(() => {
+    if (!sliceError) return;
+    const t = setTimeout(() => dispatch(clearError()), 5000);
+    return () => clearTimeout(t);
+  }, [sliceError, dispatch]);
+
+  const vendorOptions = useMemo(() => toOptions(vendors), [vendors]);
+  const accountOptions = useMemo(() => {
+    const opts = toOptions(accounts);
+    return opts.length ? opts : [
+      { value: "Inventory", label: "Inventory" },
+      { value: "Office Supplies", label: "Office Supplies" },
+    ];
+  }, [accounts]);
+  const customerOptions = useMemo(() => toOptions(customers), [customers]);
+  const paymentTermOptions = useMemo(() => {
+    const opts = toOptions(paymentTerms);
+    return opts.length ? opts : [
+      { value: "Due on Receipt", label: "Due on receipt" },
+      { value: "Net 15", label: "Net 15" },
+      { value: "Net 30", label: "Net 30" },
+    ];
+  }, [paymentTerms]);
+  const accountsPayableOptions = useMemo(() => {
+    const opts = toOptions(accountsPayable);
+    return opts.length ? opts : [{ value: "Accounts Payable", label: "Accounts Payable" }];
+  }, [accountsPayable]);
+
+  const selectedVendorValue = useMemo(() => {
+    if (formData.vendorId != null) return formData.vendorId;
+    const byLabel = vendorOptions.find((v) => v.label === formData.vendor);
+    return byLabel ? byLabel.value : formData.vendor;
+  }, [formData.vendorId, formData.vendor, vendorOptions]);
+
+  const handleVendorSelect = (val) => {
+    const match = vendorOptions.find((v) => String(v.value) === String(val));
+    setFormData((prev) => ({
+      ...prev,
+      vendorId: match ? match.value : null,
+      vendor: match ? match.label : val || "",
+    }));
+  };
+
+  const setField = (key, value) => {
+    setFormData((prev) => {
+      const next = { ...prev, [key]: value };
+      if (["taxType", "taxRate", "adjustment"].includes(key)) {
+        const { subTotal, total } = computeTotals(
+          next.items,
+          next.taxType,
+          next.taxRate,
+          next.adjustment
+        );
+        next.subTotal = subTotal;
+        next.total = total;
+        next.balanceDue = total;
+      }
+      return next;
+    });
+  };
 
   const handleItemChange = (index, field, value) => {
-    const next = [...formData.items];
+    const next = formData.items.map((item, i) => (i === index ? { ...item } : item));
     next[index][field] = value;
 
-    if (["quantity", "rate", "discount"].includes(field)) {
+    if (field === "name") {
+      const catalogMatch = itemCatalog.find(
+        (it) => String(it.label).toLowerCase() === String(value).toLowerCase()
+      );
+      if (catalogMatch) {
+        if (!next[index].rate && catalogMatch.rate) next[index].rate = catalogMatch.rate;
+        if (!next[index].account && catalogMatch.account) next[index].account = catalogMatch.account;
+      }
+    }
+
+    if (["quantity", "rate", "discount", "name"].includes(field)) {
       const qty = Number(next[index].quantity) || 0;
       const rate = Number(next[index].rate) || 0;
       const disc = Number(next[index].discount) || 0;
       next[index].amount = qty * rate * (1 - disc / 100);
     }
 
-    const newTotal = next.reduce((s, i) => s + (Number(i.amount) || 0), 0);
+    const { subTotal, total } = computeTotals(
+      next,
+      formData.taxType,
+      formData.taxRate,
+      formData.adjustment
+    );
     setFormData((prev) => ({
       ...prev,
       items: next,
-      subTotal: newTotal,
-      total: newTotal,
-      balanceDue: newTotal,
+      subTotal,
+      total,
+      balanceDue: total,
     }));
   };
 
@@ -149,39 +325,77 @@ const BillForm = () => {
 
   const removeItemRow = (index) => {
     const next = formData.items.filter((_, i) => i !== index);
-    const newTotal = next.reduce((s, i) => s + (Number(i.amount) || 0), 0);
+    const { subTotal, total } = computeTotals(
+      next,
+      formData.taxType,
+      formData.taxRate,
+      formData.adjustment
+    );
     setFormData((prev) => ({
       ...prev,
       items: next,
-      subTotal: newTotal,
-      total: newTotal,
-      balanceDue: newTotal,
+      subTotal,
+      total,
+      balanceDue: total,
     }));
+  };
+
+  const handleFilesSelected = (e) => {
+    const files = Array.from(e.target.files || []);
+    if (!files.length) return;
+    setNewAttachments((prev) => [...prev, ...files].slice(0, 5));
+    e.target.value = "";
+  };
+
+  const handleRemoveNewAttachment = (idx) => {
+    setNewAttachments((prev) => prev.filter((_, i) => i !== idx));
+  };
+
+  const handleDeleteExistingAttachment = async (attachmentId) => {
+    if (!id || !attachmentId) return;
+    setDeletingAttachmentId(attachmentId);
+    try {
+      await dispatch(deleteBillAttachment({ billId: id, attachmentId })).unwrap();
+    } catch {
+      /* error stored in slice */
+    } finally {
+      setDeletingAttachmentId(null);
+    }
   };
 
   const handleSubmit = async (e, statusOverride) => {
     e?.preventDefault();
-    if (!formData.vendor.trim()) return;
+    setLocalError(null);
+
+    if (!formData.vendor.trim()) {
+      setLocalError("Vendor is required.");
+      return;
+    }
 
     const finalStatus = statusOverride || formData.status;
-    const finalData = { ...formData, status: finalStatus };
-
-    setIsSubmitting(true);
-    setSubmitError(null);
+    const finalData = {
+      ...formData,
+      status: finalStatus,
+      attachments: newAttachments,
+    };
 
     try {
-      if (id) await dispatch(updateBill({ id, ...finalData })).unwrap();
+      if (isEdit) await dispatch(updateBill({ id, ...finalData })).unwrap();
       else await dispatch(addBill(finalData)).unwrap();
       navigate("/admin/accounts/purchases/bills");
     } catch (err) {
-      console.error("Failed to save bill:", err);
-      setSubmitError(err?.message || "Something went wrong. Please try again.");
-    } finally {
-      setIsSubmitting(false);
+      setLocalError(typeof err === "string" ? err : err?.message || "Something went wrong. Please try again.");
     }
   };
 
-  const title = id ? "Edit bill" : "New bill";
+  const title = isEdit ? "Edit bill" : "New bill";
+  const displayError = localError || sliceError;
+  const { taxAmount } = computeTotals(
+    formData.items,
+    formData.taxType,
+    formData.taxRate,
+    formData.adjustment
+  );
 
   return (
     <div className="w-full overflow-x-hidden pb-24">
@@ -210,12 +424,27 @@ const BillForm = () => {
         </button>
       </div>
 
+      {detailLoading && isEdit && !existingBill ? (
+        <Card className="py-16 px-6 flex items-center justify-center">
+          <Loader2 size={26} className="animate-spin text-green-500" />
+        </Card>
+      ) : (
       <form onSubmit={(e) => handleSubmit(e, "Open")} className="space-y-4">
         {/* ---- Error banner ---- */}
-        {submitError && (
+        {displayError && (
           <div className="flex items-start gap-2 px-4 py-3 rounded-xl bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800/60 text-xs md:text-[12.5px] text-red-700 dark:text-red-300">
             <Info size={14} className="mt-0.5 shrink-0" />
-            <span>{submitError}</span>
+            <span className="flex-1">{String(displayError)}</span>
+            <button
+              type="button"
+              onClick={() => {
+                setLocalError(null);
+                dispatch(clearError());
+              }}
+              aria-label="Dismiss"
+            >
+              <X size={15} />
+            </button>
           </div>
         )}
 
@@ -230,12 +459,9 @@ const BillForm = () => {
                 <div className="flex gap-2">
                   <div className="flex-1">
                     <SearchableSelect
-                      options={vendors.map((v) => ({
-                        value: v.vendorName || v.name,
-                        label: v.vendorName || v.name,
-                      }))}
-                      value={formData.vendor}
-                      onChange={(val) => setField("vendor", val)}
+                      options={vendorOptions}
+                      value={selectedVendorValue}
+                      onChange={handleVendorSelect}
                       placeholder="Select a vendor…"
                     />
                   </div>
@@ -279,9 +505,11 @@ const BillForm = () => {
                 value={formData.paymentTerms}
                 onChange={(e) => setField("paymentTerms", e.target.value)}
               >
-                <option value="Due on Receipt">Due on receipt</option>
-                <option value="Net 15">Net 15</option>
-                <option value="Net 30">Net 30</option>
+                {paymentTermOptions.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
               </select>
             </Field>
             <Field label="Due date">
@@ -298,7 +526,11 @@ const BillForm = () => {
                 value={formData.accountsPayable}
                 onChange={(e) => setField("accountsPayable", e.target.value)}
               >
-                <option value="Accounts Payable">Accounts Payable</option>
+                {accountsPayableOptions.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
               </select>
             </Field>
 
@@ -371,6 +603,7 @@ const BillForm = () => {
                     <td className="py-3 px-3">
                       <input
                         type="text"
+                        list="bill-item-catalog"
                         placeholder="Item name"
                         className="w-full px-2 py-1.5 text-xs md:text-[12.5px] bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-md text-gray-800 dark:text-gray-100 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-green-500/30 focus:border-green-400 transition font-medium"
                         value={item.name}
@@ -398,8 +631,11 @@ const BillForm = () => {
                         }
                       >
                         <option value="">Select</option>
-                        <option value="Inventory">Inventory</option>
-                        <option value="Office Supplies">Office Supplies</option>
+                        {accountOptions.map((opt) => (
+                          <option key={opt.value} value={opt.value}>
+                            {opt.label}
+                          </option>
+                        ))}
                       </select>
                     </td>
 
@@ -425,6 +661,11 @@ const BillForm = () => {
                         }
                       >
                         <option value="">Select</option>
+                        {customerOptions.map((opt) => (
+                          <option key={opt.value} value={opt.label}>
+                            {opt.label}
+                          </option>
+                        ))}
                       </select>
                     </td>
 
@@ -486,8 +727,16 @@ const BillForm = () => {
                 />
               </Field>
               <Field label="Attachments">
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  multiple
+                  className="hidden"
+                  onChange={handleFilesSelected}
+                />
                 <button
                   type="button"
+                  onClick={() => fileInputRef.current?.click()}
                   className="inline-flex items-center gap-1.5 px-4 py-2 text-xs md:text-sm font-medium text-gray-700 dark:text-gray-200 border border-dashed border-gray-300 dark:border-gray-600 rounded-full hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors"
                 >
                   <Upload size={13} /> Upload file
@@ -495,6 +744,56 @@ const BillForm = () => {
                 <p className="text-[11px] text-gray-500 mt-2">
                   Up to 5 files, 10 MB each.
                 </p>
+
+                {(existingBill?.attachments?.length > 0 || newAttachments.length > 0) && (
+                  <ul className="mt-2 space-y-1.5">
+                    {(existingBill?.attachments || []).map((att, idx) => (
+                      <li
+                        key={att.id ?? `att-${idx}`}
+                        className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg bg-gray-50 dark:bg-gray-700/40 text-xs text-gray-700 dark:text-gray-200"
+                      >
+                        <span className="inline-flex items-center gap-1.5 truncate">
+                          <Paperclip size={12} className="shrink-0 text-gray-400" />
+                          <span className="truncate">{att.name || att.file_name || `Attachment ${idx + 1}`}</span>
+                        </span>
+                        {att.id && (
+                          <button
+                            type="button"
+                            disabled={deletingAttachmentId === att.id}
+                            onClick={() => handleDeleteExistingAttachment(att.id)}
+                            className="text-gray-400 hover:text-red-500 p-0.5 disabled:opacity-50"
+                            aria-label="Delete attachment"
+                          >
+                            {deletingAttachmentId === att.id ? (
+                              <Loader2 size={12} className="animate-spin" />
+                            ) : (
+                              <X size={13} />
+                            )}
+                          </button>
+                        )}
+                      </li>
+                    ))}
+                    {newAttachments.map((file, idx) => (
+                      <li
+                        key={`${file.name}-${idx}`}
+                        className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg bg-green-50/70 dark:bg-green-900/20 text-xs text-gray-700 dark:text-gray-200"
+                      >
+                        <span className="inline-flex items-center gap-1.5 truncate">
+                          <Paperclip size={12} className="shrink-0 text-green-600" />
+                          <span className="truncate">{file.name}</span>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveNewAttachment(idx)}
+                          className="text-gray-400 hover:text-red-500 p-0.5"
+                          aria-label="Remove file"
+                        >
+                          <X size={13} />
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
               </Field>
             </div>
           </Card>
@@ -505,29 +804,38 @@ const BillForm = () => {
 
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2 flex-wrap">
-                  <label className="inline-flex items-center gap-1 text-[11.5px] text-gray-600 dark:text-gray-300 cursor-pointer">
+                  {(taxTypes?.length ? taxTypes : ["TDS", "TCS"]).map((t) => (
+                    <label
+                      key={t}
+                      className="inline-flex items-center gap-1 text-[11.5px] text-gray-600 dark:text-gray-300 cursor-pointer"
+                    >
+                      <input
+                        type="radio"
+                        name="taxType"
+                        checked={formData.taxType === t}
+                        onChange={() => setField("taxType", t)}
+                        className="text-green-500 focus:ring-green-400 border-gray-300"
+                      />{" "}
+                      {t}
+                    </label>
+                  ))}
+                  <div className="inline-flex items-center gap-1">
                     <input
-                      type="radio"
-                      name="taxType"
-                      defaultChecked
-                      className="text-green-500 focus:ring-green-400 border-gray-300"
-                    />{" "}
-                    TDS
-                  </label>
-                  <label className="inline-flex items-center gap-1 text-[11.5px] text-gray-600 dark:text-gray-300 cursor-pointer">
-                    <input
-                      type="radio"
-                      name="taxType"
-                      className="text-green-500 focus:ring-green-400 border-gray-300"
-                    />{" "}
-                    TCS
-                  </label>
-                  <select className="text-[11.5px] px-1.5 py-1 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-md text-gray-700 dark:text-gray-200 focus:outline-none focus:ring-2 focus:ring-green-500/30 focus:border-green-400">
-                    <option>Select tax</option>
-                  </select>
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      max="100"
+                      value={formData.taxRate}
+                      onChange={(e) => setField("taxRate", e.target.value)}
+                      placeholder="0"
+                      className="w-16 text-[11.5px] text-right px-1.5 py-1 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-md text-gray-700 dark:text-gray-200 focus:outline-none focus:ring-2 focus:ring-green-500/30 focus:border-green-400 tabular-nums"
+                    />
+                    <span className="text-[11.5px] text-gray-500">%</span>
+                  </div>
                 </div>
                 <span className="font-medium text-gray-700 dark:text-gray-300 tabular-nums">
-                  -0.00
+                  {formData.taxType === "TCS" ? "+" : "-"}
+                  {taxAmount.toFixed(2)}
                 </span>
               </div>
 
@@ -536,12 +844,15 @@ const BillForm = () => {
                   <span className="text-gray-600 dark:text-gray-300">Adjustment</span>
                   <input
                     type="number"
+                    step="0.01"
+                    value={formData.adjustment}
+                    onChange={(e) => setField("adjustment", e.target.value)}
                     className="w-20 px-1.5 py-1 text-[11.5px] text-right bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-md text-gray-800 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-green-500/30 focus:border-green-400 tabular-nums"
                     placeholder="0.00"
                   />
                 </div>
                 <span className="font-medium text-gray-700 dark:text-gray-300 tabular-nums">
-                  {formData.total.toFixed(2)}
+                  {(Number(formData.adjustment) || 0).toFixed(2)}
                 </span>
               </div>
 
@@ -550,7 +861,7 @@ const BillForm = () => {
                   Total
                 </span>
                 <span className="text-lg font-bold text-gray-800 dark:text-gray-50 tabular-nums">
-                  ₹{formData.total.toFixed(2)}
+                  {formData.currency || "INR"} {formData.total.toFixed(2)}
                 </span>
               </div>
             </div>
@@ -571,7 +882,7 @@ const BillForm = () => {
           <div className="flex items-center justify-end gap-2 pt-2 flex-wrap">
             <button
               type="button"
-              disabled={isSubmitting}
+              disabled={submitting}
               onClick={() => navigate("/admin/accounts/purchases/bills")}
               className="px-4 py-1.5 text-xs md:text-sm font-medium text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-full hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors disabled:opacity-50"
             >
@@ -579,22 +890,31 @@ const BillForm = () => {
             </button>
             <button
               type="button"
-              disabled={isSubmitting}
+              disabled={submitting}
               onClick={(e) => handleSubmit(e, "Draft")}
               className="px-4 py-1.5 text-xs md:text-sm font-medium text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-full hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors disabled:opacity-50"
             >
-              {isSubmitting ? "Saving…" : "Save as draft"}
+              {submitting ? "Saving…" : "Save as draft"}
             </button>
             <button
               type="submit"
-              disabled={isSubmitting}
+              disabled={submitting}
               className="px-4 py-1.5 text-xs md:text-sm font-semibold text-white bg-green-500 hover:bg-green-600 rounded-full shadow-md hover:shadow-lg transition-all disabled:opacity-50"
             >
-              {isSubmitting ? "Saving…" : "Save as open"}
+              {submitting ? "Saving…" : "Save as open"}
             </button>
           </div>
         </div>
+
+        {itemCatalog.length > 0 && (
+          <datalist id="bill-item-catalog">
+            {itemCatalog.map((it) => (
+              <option key={it.value ?? it.label} value={it.label} />
+            ))}
+          </datalist>
+        )}
       </form>
+      )}
     </div>
   );
 };

@@ -4,36 +4,83 @@ import apiClient from "../../../../utils/apiClient";
 
 /* ---------- helpers ---------- */
 
+const BASE = "/accounts/vendors";
+
+const apiError = (err, fallback) => {
+  const data = err.response?.data;
+  const firstFieldError =
+    data?.errors && Object.values(data.errors).flat()[0];
+  return firstFieldError || data?.message || err.message || fallback;
+};
+
+const extractBlobError = async (err, fallback) => {
+  const blob = err.response?.data;
+  if (blob instanceof Blob) {
+    try {
+      const text = await blob.text();
+      const json = JSON.parse(text);
+      const firstFieldError =
+        json?.errors && Object.values(json.errors).flat()[0];
+      return firstFieldError || json?.message || fallback;
+    } catch {
+      return fallback;
+    }
+  }
+  return apiError(err, fallback);
+};
+
+const extractFilename = (headers, fallback) => {
+  const disposition = headers?.["content-disposition"] || "";
+  const match = disposition.match(
+    /filename[^;=\n]*=((['"]).*?\2|[^;\n]*)/i
+  );
+  if (match && match[1]) return match[1].replace(/['"]/g, "").trim();
+  return fallback;
+};
+
 // camelCase (form) → snake_case (API body)
 const buildVendorPayload = (v) => {
+  const displayName = v.displayName?.trim() || v.name?.trim() || null;
+  const workPhone = v.workPhone || v.phone || null;
   return {
-    name: v.name?.trim() || v.displayName?.trim() || null,
+    salutation: v.salutation || null,
+    first_name: v.firstName?.trim() || null,
+    last_name: v.lastName?.trim() || null,
     company_name: v.companyName?.trim() || null,
+    display_name: displayName,
+    name: displayName,
     email: v.email || null,
-    phone: v.phone || v.workPhone || null,
+    country: v.country || null,
+    work_phone: workPhone,
+    phone: workPhone,
     mobile: v.mobile || null,
+    vendor_language: v.language || v.vendorLanguage || null,
     gstin_pan: v.gstinPan || v.pan || null,
     currency: v.currency || "INR",
+    status: v.status || "active",
     opening_balance: Number(v.openingBalance) || 0,
     payment_terms: v.paymentTerms || null,
-    status: v.status || "active",
     remarks: v.remarks || null,
   };
 };
 
 // snake_case (API) → camelCase (UI). Safe for both wrapped/unwrapped payloads.
-// Add to fromBackendVendor in vendorsSlice.js
 const fromBackendVendor = (v) => {
   if (!v) return v;
+  const displayName = v.display_name ?? v.name ?? v.displayName ?? "";
+  const workPhone = v.work_phone ?? v.phone ?? v.workPhone ?? "";
   return {
     ...v,
-    displayName: v.name ?? v.displayName ?? "",
-    name: v.name ?? v.displayName ?? "",
+    salutation: v.salutation ?? "",
+    firstName: v.first_name ?? v.firstName ?? "",
+    lastName: v.last_name ?? v.lastName ?? "",
+    displayName,
+    name: displayName,
     companyName: v.company_name ?? v.companyName ?? "",
     email: v.email ?? "",
-    workPhone: v.phone ?? v.workPhone ?? "",
+    workPhone,
+    phone: workPhone,
     mobile: v.mobile ?? "",
-    phone: v.phone ?? "",
     gstinPan: v.gstin_pan ?? v.gstinPan ?? "",
     pan: v.gstin_pan ?? v.pan ?? "",
     currency: v.currency ?? "INR",
@@ -41,8 +88,8 @@ const fromBackendVendor = (v) => {
     paymentTerms: v.payment_terms ?? v.paymentTerms ?? "",
     status: v.status ?? "active",
     remarks: v.remarks ?? "",
-    country: v.country ?? "India", // <-- Add this
-    language: v.language ?? "English", // <-- Add this
+    country: v.country ?? "India",
+    language: v.vendor_language ?? v.language ?? "English",
     createdAt: v.created_at ?? v.createdAt ?? null,
     updatedAt: v.updated_at ?? v.updatedAt ?? null,
   };
@@ -147,11 +194,137 @@ export const deleteVendor = createAsyncThunk(
   "vendors/deleteVendor",
   async (id, { rejectWithValue }) => {
     try {
-      await apiClient.delete(`/accounts/vendors/${id}`);
+      await apiClient.delete(`${BASE}/${id}`);
       return id;
     } catch (err) {
       return rejectWithValue(
-        err.response?.data?.message || err.message || "Failed to delete vendor",
+        apiError(err, "Failed to delete vendor"),
+      );
+    }
+  },
+);
+
+export const patchVendor = createAsyncThunk(
+  "vendors/patchVendor",
+  async ({ id, ...fields }, { rejectWithValue }) => {
+    try {
+      const { data } = await apiClient.patch(`${BASE}/${id}`, fields);
+      return fromBackendVendor(data.data ?? data);
+    } catch (err) {
+      return rejectWithValue(
+        apiError(err, "Failed to update vendor"),
+      );
+    }
+  },
+);
+
+export const fetchVendorFormOptions = createAsyncThunk(
+  "vendors/fetchVendorFormOptions",
+  async (_, { rejectWithValue }) => {
+    try {
+      const { data } = await apiClient.get(`${BASE}/form-options`);
+      const p = data.data ?? data;
+      const toOpts = (arr = []) =>
+        (arr || []).map((x) =>
+          typeof x === "string"
+            ? { value: x, label: x }
+            : { value: x.value ?? x.id ?? x.code ?? x.name, label: x.label ?? x.name ?? "" }
+        );
+      return {
+        salutations: toOpts(p.salutations),
+        countries: toOpts(p.countries),
+        currencies: toOpts(p.currencies),
+        languages: toOpts(p.languages ?? p.vendor_languages),
+        paymentTerms: toOpts(p.payment_terms),
+        statuses: toOpts(p.statuses),
+        defaultCurrency: p.default_currency ?? "INR",
+        defaultPaymentTerms: p.default_payment_terms ?? "Due on receipt",
+        loaded: true,
+      };
+    } catch (err) {
+      return rejectWithValue(
+        apiError(err, "Failed to load vendor form options"),
+      );
+    }
+  },
+);
+
+export const exportVendors = createAsyncThunk(
+  "vendors/exportVendors",
+  async ({ format = "csv", ...params }, { rejectWithValue }) => {
+    try {
+      const endpoint =
+        format === "pdf"
+          ? `${BASE}/export/pdf`
+          : format === "xlsx" || format === "excel"
+            ? `${BASE}/export/excel`
+            : `${BASE}/export`;
+
+      const query = {
+        ...params,
+        ...(format === "pdf"
+          ? {}
+          : { format: format === "excel" ? "xlsx" : format }),
+      };
+
+      const res = await apiClient.get(endpoint, {
+        params: query,
+        responseType: "blob",
+      });
+      const dateStr = new Date().toISOString().split("T")[0];
+      const ext =
+        format === "pdf" ? "pdf" : format === "excel" ? "xlsx" : format;
+      return {
+        blob: res.data,
+        filename: extractFilename(res.headers, `vendors_${dateStr}.${ext}`),
+      };
+    } catch (err) {
+      return rejectWithValue(
+        await extractBlobError(err, "Failed to export vendors"),
+      );
+    }
+  },
+);
+
+export const downloadVendorImportTemplate = createAsyncThunk(
+  "vendors/downloadVendorImportTemplate",
+  async (format = "csv", { rejectWithValue }) => {
+    try {
+      const res = await apiClient.get(`${BASE}/import/template`, {
+        params: { format },
+        responseType: "blob",
+      });
+      return {
+        blob: res.data,
+        filename: extractFilename(
+          res.headers,
+          `vendors-template.${format}`,
+        ),
+      };
+    } catch (err) {
+      return rejectWithValue(
+        await extractBlobError(err, "Failed to download import template"),
+      );
+    }
+  },
+);
+
+export const importVendors = createAsyncThunk(
+  "vendors/importVendors",
+  async (fileOrFormData, { rejectWithValue }) => {
+    try {
+      let body = fileOrFormData;
+      if (!(fileOrFormData instanceof FormData)) {
+        body = new FormData();
+        body.append("file", fileOrFormData);
+      }
+      const { data } = await apiClient.post(`${BASE}/import`, body, {
+        headers: { "Content-Type": "multipart/form-data" },
+      });
+      return data.data ?? data ?? {};
+    } catch (err) {
+      return rejectWithValue(
+        apiError(err, "Failed to import vendors"),
       );
     }
   },
@@ -164,9 +337,22 @@ const initialState = {
   vendorOptions: [],
   selectedVendor: null,
   pagination: { currentPage: 1, perPage: 25, total: 0, lastPage: 1 },
+  formOptions: {
+    salutations: [],
+    countries: [],
+    currencies: [],
+    languages: [],
+    paymentTerms: [],
+    statuses: [],
+    defaultCurrency: "INR",
+    defaultPaymentTerms: "Due on receipt",
+    loaded: false,
+  },
   loading: false,
   submitting: false,
   optionsLoading: false,
+  exporting: false,
+  importing: false,
   error: null,
 };
 
@@ -294,6 +480,67 @@ const vendorsSlice = createSlice({
         s.submitting = false;
         s.error = a.payload;
       });
+
+    /* patch */
+    builder
+      .addCase(patchVendor.pending, (s) => {
+        s.submitting = true;
+        s.error = null;
+      })
+      .addCase(patchVendor.fulfilled, (s, a) => {
+        s.submitting = false;
+        const idx = s.vendors.findIndex((v) => v.id === a.payload.id);
+        if (idx !== -1) s.vendors[idx] = a.payload;
+        if (s.selectedVendor?.id === a.payload.id) s.selectedVendor = a.payload;
+      })
+      .addCase(patchVendor.rejected, (s, a) => {
+        s.submitting = false;
+        s.error = a.payload;
+      });
+
+    /* form options */
+    builder
+      .addCase(fetchVendorFormOptions.pending, (s) => {
+        s.optionsLoading = true;
+      })
+      .addCase(fetchVendorFormOptions.fulfilled, (s, a) => {
+        s.optionsLoading = false;
+        s.formOptions = { ...a.payload, loaded: true };
+      })
+      .addCase(fetchVendorFormOptions.rejected, (s, a) => {
+        s.optionsLoading = false;
+        s.error = a.payload;
+      });
+
+    /* export / import */
+    builder
+      .addCase(exportVendors.pending, (s) => {
+        s.exporting = true;
+      })
+      .addCase(exportVendors.fulfilled, (s) => {
+        s.exporting = false;
+      })
+      .addCase(exportVendors.rejected, (s, a) => {
+        s.exporting = false;
+        s.error = a.payload;
+      });
+
+    builder
+      .addCase(importVendors.pending, (s) => {
+        s.importing = true;
+        s.error = null;
+      })
+      .addCase(importVendors.fulfilled, (s) => {
+        s.importing = false;
+      })
+      .addCase(importVendors.rejected, (s, a) => {
+        s.importing = false;
+        s.error = a.payload;
+      });
+
+    builder.addCase(downloadVendorImportTemplate.rejected, (s, a) => {
+      s.error = a.payload;
+    });
   },
 });
 

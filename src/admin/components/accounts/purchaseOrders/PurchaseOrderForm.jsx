@@ -1,15 +1,49 @@
 // src/admin/pages/accounts/PurchaseOrderForm.jsx
-import React, { useState } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import { useNavigate, useParams, Link } from "react-router-dom";
 import { useDispatch, useSelector } from "react-redux";
 import {
   addPurchaseOrder,
   updatePurchaseOrder,
+  fetchPurchaseOrderById,
+  fetchPurchaseOrderFormOptions,
+  uploadPurchaseOrderAttachments,
+  deletePurchaseOrderAttachment,
+  fetchPurchaseOrderNumberSettings,
+  updatePurchaseOrderNumberSettings,
+  clearError,
+  clearSelectedOrder,
 } from "../../../store/slices/accounts/purchaseOrdersSlice";
-import { X, Plus, Trash2, Search, GripVertical, Upload, Settings, ChevronRight } from "lucide-react";
+import {
+  X, Plus, Trash2, Search, GripVertical, Upload, Settings, ChevronRight,
+  Loader2, Paperclip, Info,
+} from "lucide-react";
 import { inputCls } from "../ui";
 import SearchableSelect from "../../../../components/common/SearchableSelect";
 import TransactionNumberSettingsModal from "../common/TransactionNumberSettingsModal";
+
+const toOptions = (arr = []) =>
+  (arr || []).map((v) => (typeof v === "string" ? { value: v, label: v } : v));
+
+const computeTotals = (
+  items = [],
+  discount = 0,
+  discountType = "percentage",
+  taxType = "TDS",
+  taxRate = 0,
+  adjustment = 0
+) => {
+  const subTotal = items.reduce((s, i) => s + (Number(i.amount) || 0), 0);
+  const discVal = Number(discount) || 0;
+  const discountAmount =
+    discountType === "percentage" ? subTotal * (discVal / 100) : discVal;
+  const afterDiscount = Math.max(0, subTotal - discountAmount);
+  const rate = Number(taxRate) || 0;
+  const taxAmount = afterDiscount * (rate / 100);
+  const signedTax = taxType === "TCS" ? taxAmount : -taxAmount;
+  const total = afterDiscount + signedTax + (Number(adjustment) || 0);
+  return { subTotal, discountAmount, taxAmount, total };
+};
 
 /* ---------- primitives ---------- */
 
@@ -61,76 +95,307 @@ const PurchaseOrderForm = () => {
   const navigate = useNavigate();
   const dispatch = useDispatch();
   const { id } = useParams();
+  const isEdit = Boolean(id);
+  const fileInputRef = useRef(null);
 
-  const existingOrder = useSelector((state) =>
-    state.purchaseOrders.orders.find((o) => o.id === id)
+  const formOptions = useSelector((state) => state.purchaseOrders.formOptions);
+  const storeSelected = useSelector((state) => state.purchaseOrders.selectedOrder);
+  const listOrder = useSelector((state) =>
+    state.purchaseOrders.orders?.find((o) => String(o.id) === String(id))
   );
-  const vendors = useSelector((state) => state.vendors?.vendors || []);
+  const existingOrder =
+    isEdit && storeSelected && String(storeSelected.id) === String(id)
+      ? storeSelected
+      : listOrder;
+
+  const numberSettings = useSelector((state) => state.purchaseOrders.numberSettings);
+  const detailLoading = useSelector((state) => state.purchaseOrders.detailLoading);
+  const submitting = useSelector((state) => state.purchaseOrders.submitting);
+  const sliceError = useSelector((state) => state.purchaseOrders.error);
+
+  const {
+    vendors = [],
+    items: itemCatalog = [],
+    accounts = [],
+    paymentTerms = [],
+    shipmentPreferences = [],
+    taxTypes = ["TDS", "TCS"],
+    nextPoNumber = "",
+    defaultCurrency = "INR",
+    defaultPaymentTerms = "Due on receipt",
+    loaded: optionsLoaded = false,
+  } = formOptions || {};
 
   const [isNumberSettingsOpen, setIsNumberSettingsOpen] = useState(false);
+  const [localError, setLocalError] = useState(null);
+  const [newAttachments, setNewAttachments] = useState([]);
+  const [deletingAttachmentId, setDeletingAttachmentId] = useState(null);
 
-  const [formData, setFormData] = useState({
-    orderNumber:
-      existingOrder?.orderNumber ||
-      `PO-${Math.floor(Math.random() * 100000).toString().padStart(5, "0")}`,
-    vendor: existingOrder?.vendor || "",
-    referenceNumber: existingOrder?.referenceNumber || "",
-    date: existingOrder?.date || new Date().toISOString().split("T")[0],
-    deliveryDate: existingOrder?.deliveryDate || "",
-    paymentTerms: existingOrder?.paymentTerms || "Due on Receipt",
-    deliveryAddress: existingOrder?.deliveryAddress || "",
-    shipmentPreference: existingOrder?.shipmentPreference || "",
-    notes: existingOrder?.notes || "",
-    termsAndConditions:
-      existingOrder?.termsAndConditions || "Payment is due immediately upon receipt.",
-    items: existingOrder?.items || [
-      { id: Date.now().toString(), name: "", account: "", quantity: 1, rate: 0, amount: 0 },
+  const today = new Date().toISOString().split("T")[0];
+
+  const [formData, setFormData] = useState(() => ({
+    orderNumber: "",
+    vendor: "",
+    vendorId: null,
+    referenceNumber: "",
+    date: today,
+    deliveryDate: "",
+    paymentTerms: defaultPaymentTerms || "Due on receipt",
+    deliveryAddress: "",
+    shipmentPreference: "",
+    notes: "",
+    termsAndConditions: "Payment is due immediately upon receipt.",
+    items: [
+      { id: "item-0", itemId: null, name: "", description: "", account: "", quantity: 1, rate: 0, amount: 0 },
     ],
-    status: existingOrder?.status || "Draft",
-    currency: "INR",
-  });
+    discount: 0,
+    discountType: "percentage",
+    taxType: "TDS",
+    taxName: "",
+    taxRate: 0,
+    adjustment: 0,
+    status: "Draft",
+    currency: defaultCurrency || "INR",
+  }));
+
+  useEffect(() => {
+    if (!optionsLoaded) {
+      dispatch(fetchPurchaseOrderFormOptions());
+    }
+    dispatch(fetchPurchaseOrderNumberSettings());
+  }, [dispatch, optionsLoaded]);
+
+  useEffect(() => {
+    if (isEdit) {
+      dispatch(fetchPurchaseOrderById(id));
+    }
+    return () => {
+      dispatch(clearSelectedOrder());
+    };
+  }, [dispatch, id, isEdit]);
+
+  useEffect(() => {
+    if (!isEdit && optionsLoaded) {
+      setFormData((prev) => ({
+        ...prev,
+        orderNumber: prev.orderNumber || nextPoNumber || "",
+        currency: prev.currency || defaultCurrency || "INR",
+        paymentTerms: prev.paymentTerms || defaultPaymentTerms || "Due on receipt",
+      }));
+    }
+  }, [isEdit, optionsLoaded, nextPoNumber, defaultCurrency, defaultPaymentTerms]);
+
+  useEffect(() => {
+    if (!isEdit || !existingOrder) return;
+    const hydratedItems = existingOrder.items?.length
+      ? existingOrder.items.map((it, idx) => ({
+          id: it.id ?? `item-${idx}`,
+          itemId: it.itemId ?? null,
+          name: it.name || "",
+          description: it.description || "",
+          account: it.account || "",
+          quantity: Number(it.quantity) || 0,
+          rate: Number(it.rate) || 0,
+          amount: Number(it.amount) || 0,
+        }))
+      : [
+          { id: "item-0", itemId: null, name: "", description: "", account: "", quantity: 1, rate: 0, amount: 0 },
+        ];
+
+    setFormData({
+      orderNumber: existingOrder.orderNumber || "",
+      vendor: existingOrder.vendor || "",
+      vendorId: existingOrder.vendorId ?? null,
+      referenceNumber: existingOrder.referenceNumber || "",
+      date: existingOrder.date || today,
+      deliveryDate: existingOrder.deliveryDate || "",
+      paymentTerms: existingOrder.paymentTerms || defaultPaymentTerms || "Due on receipt",
+      deliveryAddress: existingOrder.deliveryAddress || "",
+      shipmentPreference: existingOrder.shipmentPreference || "",
+      notes: existingOrder.notes || "",
+      termsAndConditions:
+        existingOrder.termsAndConditions || "Payment is due immediately upon receipt.",
+      items: hydratedItems,
+      discount: Number(existingOrder.discount) || 0,
+      discountType: existingOrder.discountType || "percentage",
+      taxType: existingOrder.taxType || "TDS",
+      taxName: existingOrder.taxName || "",
+      taxRate: Number(existingOrder.taxRate) || 0,
+      adjustment: Number(existingOrder.adjustment) || 0,
+      status: existingOrder.status || "Draft",
+      currency: existingOrder.currency || defaultCurrency || "INR",
+    });
+  }, [isEdit, existingOrder, today, defaultCurrency, defaultPaymentTerms]);
+
+  useEffect(() => {
+    if (!sliceError) return;
+    const t = setTimeout(() => dispatch(clearError()), 5000);
+    return () => clearTimeout(t);
+  }, [sliceError, dispatch]);
+
+  const vendorOptions = useMemo(() => toOptions(vendors), [vendors]);
+  const accountOptions = useMemo(() => {
+    const opts = toOptions(accounts);
+    return opts.length
+      ? opts
+      : [
+          { value: "Inventory", label: "Inventory" },
+          { value: "Office Supplies", label: "Office Supplies" },
+          { value: "Cost of Goods Sold", label: "Cost of Goods Sold" },
+        ];
+  }, [accounts]);
+  const paymentTermOptions = useMemo(() => {
+    const opts = toOptions(paymentTerms);
+    return opts.length
+      ? opts
+      : [
+          { value: "Due on receipt", label: "Due on receipt" },
+          { value: "Net 15", label: "Net 15" },
+          { value: "Net 30", label: "Net 30" },
+        ];
+  }, [paymentTerms]);
+
+  const selectedVendorValue = useMemo(() => {
+    if (formData.vendorId != null) return formData.vendorId;
+    const byLabel = vendorOptions.find((v) => v.label === formData.vendor);
+    return byLabel ? byLabel.value : formData.vendor;
+  }, [formData.vendorId, formData.vendor, vendorOptions]);
+
+  const handleVendorSelect = (val) => {
+    const match = vendorOptions.find((v) => String(v.value) === String(val));
+    setFormData((prev) => ({
+      ...prev,
+      vendorId: match ? match.value : null,
+      vendor: match ? match.label : val || "",
+    }));
+  };
 
   const setField = (key, value) =>
     setFormData((prev) => ({ ...prev, [key]: value }));
 
   const handleItemChange = (index, field, value) => {
-    const next = [...formData.items];
+    const next = formData.items.map((item, i) => (i === index ? { ...item } : item));
     next[index][field] = value;
-    if (field === "quantity" || field === "rate") {
+
+    if (field === "name") {
+      const catalogMatch = itemCatalog.find(
+        (it) => String(it.label).toLowerCase() === String(value).toLowerCase()
+      );
+      if (catalogMatch) {
+        next[index].itemId = catalogMatch.value ?? null;
+        if (!next[index].rate && catalogMatch.rate) next[index].rate = catalogMatch.rate;
+        if (!next[index].account && catalogMatch.account) next[index].account = catalogMatch.account;
+        if (!next[index].description && catalogMatch.description) {
+          next[index].description = catalogMatch.description;
+        }
+      }
+    }
+
+    if (["quantity", "rate", "name"].includes(field)) {
       next[index].amount =
-        Number(next[index].quantity) * Number(next[index].rate);
+        (Number(next[index].quantity) || 0) * (Number(next[index].rate) || 0);
     }
     setField("items", next);
   };
+
   const addItemRow = () =>
     setField("items", [
       ...formData.items,
-      { id: Date.now().toString(), name: "", account: "", quantity: 1, rate: 0, amount: 0 },
+      {
+        id: `item-${formData.items.length}-${Math.random().toString(36).slice(2, 6)}`,
+        itemId: null,
+        name: "",
+        description: "",
+        account: "",
+        quantity: 1,
+        rate: 0,
+        amount: 0,
+      },
     ]);
+
   const removeItemRow = (index) =>
     setField(
       "items",
       formData.items.filter((_, i) => i !== index)
     );
 
-  const calculateTotal = () =>
-    formData.items.reduce((sum, item) => sum + (Number(item.amount) || 0), 0);
+  const { subTotal, discountAmount, taxAmount, total } = computeTotals(
+    formData.items,
+    formData.discount,
+    formData.discountType,
+    formData.taxType,
+    formData.taxRate,
+    formData.adjustment
+  );
 
-  const handleSubmit = (e) => {
+  const handleFilesSelected = (e) => {
+    const files = Array.from(e.target.files || []);
+    if (!files.length) return;
+    setNewAttachments((prev) => [...prev, ...files].slice(0, 10));
+    e.target.value = "";
+  };
+
+  const handleRemoveNewAttachment = (idx) => {
+    setNewAttachments((prev) => prev.filter((_, i) => i !== idx));
+  };
+
+  const handleDeleteExistingAttachment = async (attachmentId) => {
+    if (!id || !attachmentId) return;
+    setDeletingAttachmentId(attachmentId);
+    try {
+      await dispatch(
+        deletePurchaseOrderAttachment({ purchaseOrderId: id, attachmentId })
+      ).unwrap();
+    } catch {
+      /* error stored in slice */
+    } finally {
+      setDeletingAttachmentId(null);
+    }
+  };
+
+  const handleSubmit = async (e, statusOverride) => {
     e?.preventDefault();
-    if (!formData.vendor.trim()) return;
+    setLocalError(null);
+
+    if (!formData.vendor.trim()) {
+      setLocalError("Vendor is required.");
+      return;
+    }
 
     const finalData = {
       ...formData,
-      total: calculateTotal(),
-      subTotal: calculateTotal(),
+      status: statusOverride || formData.status,
+      total,
+      subTotal,
     };
-    if (id) dispatch(updatePurchaseOrder({ id, ...finalData }));
-    else dispatch(addPurchaseOrder(finalData));
-    navigate("/admin/accounts/purchases/purchase-orders");
+
+    try {
+      let savedOrder;
+      if (isEdit) {
+        savedOrder = await dispatch(updatePurchaseOrder({ id, ...finalData })).unwrap();
+      } else {
+        savedOrder = await dispatch(addPurchaseOrder(finalData)).unwrap();
+      }
+
+      if (newAttachments.length > 0 && savedOrder?.id) {
+        await dispatch(
+          uploadPurchaseOrderAttachments({
+            purchaseOrderId: savedOrder.id,
+            files: newAttachments,
+          })
+        ).unwrap();
+      }
+
+      navigate("/admin/accounts/purchases/purchase-orders");
+    } catch (err) {
+      setLocalError(
+        typeof err === "string" ? err : err?.message || "Something went wrong."
+      );
+    }
   };
 
-  const title = id ? "Edit purchase order" : "New purchase order";
+  const title = isEdit ? "Edit purchase order" : "New purchase order";
+  const displayError = localError || sliceError;
 
   return (
     <div className="w-full overflow-x-hidden pb-24">
@@ -175,7 +440,29 @@ const PurchaseOrderForm = () => {
         </button>
       </div>
 
+      {detailLoading && isEdit && !existingOrder ? (
+        <Card className="py-16 px-6 flex items-center justify-center">
+          <Loader2 size={26} className="animate-spin text-green-500" />
+        </Card>
+      ) : (
       <form onSubmit={handleSubmit} className="space-y-4">
+        {displayError && (
+          <div className="flex items-start gap-2 px-4 py-3 rounded-xl bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800/60 text-xs md:text-[12.5px] text-red-700 dark:text-red-300">
+            <Info size={14} className="mt-0.5 shrink-0" />
+            <span className="flex-1">{String(displayError)}</span>
+            <button
+              type="button"
+              onClick={() => {
+                setLocalError(null);
+                dispatch(clearError());
+              }}
+              aria-label="Dismiss"
+            >
+              <X size={15} />
+            </button>
+          </div>
+        )}
+
         {/* ---- Vendor & details ---- */}
         <Card
           title="Vendor & details"
@@ -187,12 +474,9 @@ const PurchaseOrderForm = () => {
                 <div className="flex gap-2">
                   <div className="flex-1">
                     <SearchableSelect
-                      options={vendors.map((v) => ({
-                        value: v.vendorName || v.name,
-                        label: v.vendorName || v.name,
-                      }))}
-                      value={formData.vendor}
-                      onChange={(val) => setField("vendor", val)}
+                      options={vendorOptions}
+                      value={selectedVendorValue}
+                      onChange={handleVendorSelect}
                       placeholder="Select a vendor…"
                     />
                   </div>
@@ -270,14 +554,17 @@ const PurchaseOrderForm = () => {
                 value={formData.paymentTerms}
                 onChange={(e) => setField("paymentTerms", e.target.value)}
               >
-                <option value="Due on Receipt">Due on receipt</option>
-                <option value="Net 15">Net 15</option>
-                <option value="Net 30">Net 30</option>
+                {paymentTermOptions.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
               </select>
             </Field>
             <Field label="Shipment preference">
               <input
                 type="text"
+                list="po-shipment-preferences"
                 className={inputCls}
                 value={formData.shipmentPreference}
                 onChange={(e) => setField("shipmentPreference", e.target.value)}
@@ -330,11 +617,21 @@ const PurchaseOrderForm = () => {
                     <td className="py-3 px-3">
                       <input
                         type="text"
+                        list="po-item-catalog"
                         placeholder="Item name"
                         className="w-full px-2 py-1.5 text-xs md:text-[12.5px] bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-md text-gray-800 dark:text-gray-100 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-green-500/30 focus:border-green-400 transition font-medium"
                         value={item.name}
                         onChange={(e) =>
                           handleItemChange(index, "name", e.target.value)
+                        }
+                      />
+                      <input
+                        type="text"
+                        placeholder="Description (optional)"
+                        className="w-full mt-1 px-2 py-1 text-[11.5px] bg-transparent border border-transparent hover:border-gray-200 dark:hover:border-gray-600 focus:border-green-400 focus:bg-white dark:focus:bg-gray-900 rounded-md text-gray-600 dark:text-gray-300 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-green-500/20 transition"
+                        value={item.description || ""}
+                        onChange={(e) =>
+                          handleItemChange(index, "description", e.target.value)
                         }
                       />
                     </td>
@@ -348,8 +645,11 @@ const PurchaseOrderForm = () => {
                         }
                       >
                         <option value="">Select</option>
-                        <option value="Inventory">Inventory</option>
-                        <option value="Office Supplies">Office Supplies</option>
+                        {accountOptions.map((opt) => (
+                          <option key={opt.value} value={opt.value}>
+                            {opt.label}
+                          </option>
+                        ))}
                       </select>
                     </td>
 
@@ -421,8 +721,16 @@ const PurchaseOrderForm = () => {
                 />
               </Field>
               <Field label="Attachments">
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  multiple
+                  className="hidden"
+                  onChange={handleFilesSelected}
+                />
                 <button
                   type="button"
+                  onClick={() => fileInputRef.current?.click()}
                   className="inline-flex items-center gap-1.5 px-4 py-2 text-xs md:text-sm font-medium text-gray-700 dark:text-gray-200 border border-dashed border-gray-300 dark:border-gray-600 rounded-full hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors"
                 >
                   <Upload size={13} /> Upload file
@@ -430,54 +738,117 @@ const PurchaseOrderForm = () => {
                 <p className="text-[11px] text-gray-500 mt-2">
                   Up to 10 files, 10 MB each.
                 </p>
+
+                {(existingOrder?.attachments?.length > 0 || newAttachments.length > 0) && (
+                  <ul className="mt-2 space-y-1.5">
+                    {(existingOrder?.attachments || []).map((att, idx) => (
+                      <li
+                        key={att.id ?? `att-${idx}`}
+                        className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg bg-gray-50 dark:bg-gray-700/40 text-xs text-gray-700 dark:text-gray-200"
+                      >
+                        <span className="inline-flex items-center gap-1.5 truncate">
+                          <Paperclip size={12} className="shrink-0 text-gray-400" />
+                          <span className="truncate">{att.name || att.file_name || `Attachment ${idx + 1}`}</span>
+                        </span>
+                        {att.id && (
+                          <button
+                            type="button"
+                            disabled={deletingAttachmentId === att.id}
+                            onClick={() => handleDeleteExistingAttachment(att.id)}
+                            className="text-gray-400 hover:text-red-500 p-0.5 disabled:opacity-50"
+                            aria-label="Delete attachment"
+                          >
+                            {deletingAttachmentId === att.id ? (
+                              <Loader2 size={12} className="animate-spin" />
+                            ) : (
+                              <X size={13} />
+                            )}
+                          </button>
+                        )}
+                      </li>
+                    ))}
+                    {newAttachments.map((file, idx) => (
+                      <li
+                        key={`${file.name}-${idx}`}
+                        className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg bg-green-50/70 dark:bg-green-900/20 text-xs text-gray-700 dark:text-gray-200"
+                      >
+                        <span className="inline-flex items-center gap-1.5 truncate">
+                          <Paperclip size={12} className="shrink-0 text-green-600" />
+                          <span className="truncate">{file.name}</span>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveNewAttachment(idx)}
+                          className="text-gray-400 hover:text-red-500 p-0.5"
+                          aria-label="Remove file"
+                        >
+                          <X size={13} />
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
               </Field>
             </div>
           </Card>
 
           <Card title="Summary" className="h-fit">
             <div className="space-y-3 text-xs md:text-[12.5px]">
-              <SummaryRow label="Subtotal" value={calculateTotal().toFixed(2)} />
+              <SummaryRow label="Subtotal" value={subTotal.toFixed(2)} />
 
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5">
                   <span className="text-gray-600 dark:text-gray-300">Discount</span>
                   <input
                     type="number"
+                    step="0.01"
+                    min="0"
+                    value={formData.discount}
+                    onChange={(e) => setField("discount", e.target.value)}
                     className="w-16 px-1.5 py-1 text-[11.5px] text-right bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-md text-gray-800 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-green-500/30 focus:border-green-400 tabular-nums"
                     placeholder="0"
                   />
                   <span className="text-[11.5px] text-gray-500">%</span>
                 </div>
                 <span className="font-medium text-gray-700 dark:text-gray-300 tabular-nums">
-                  0.00
+                  -{discountAmount.toFixed(2)}
                 </span>
               </div>
 
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2 flex-wrap">
-                  <label className="inline-flex items-center gap-1 text-[11.5px] text-gray-600 dark:text-gray-300 cursor-pointer">
+                  {(taxTypes?.length ? taxTypes : ["TDS", "TCS"]).map((t) => (
+                    <label
+                      key={t}
+                      className="inline-flex items-center gap-1 text-[11.5px] text-gray-600 dark:text-gray-300 cursor-pointer"
+                    >
+                      <input
+                        type="radio"
+                        name="taxType"
+                        checked={formData.taxType === t}
+                        onChange={() => setField("taxType", t)}
+                        className="text-green-500 focus:ring-green-400 border-gray-300"
+                      />{" "}
+                      {t}
+                    </label>
+                  ))}
+                  <div className="inline-flex items-center gap-1">
                     <input
-                      type="radio"
-                      name="taxType"
-                      defaultChecked
-                      className="text-green-500 focus:ring-green-400 border-gray-300"
-                    />{" "}
-                    TDS
-                  </label>
-                  <label className="inline-flex items-center gap-1 text-[11.5px] text-gray-600 dark:text-gray-300 cursor-pointer">
-                    <input
-                      type="radio"
-                      name="taxType"
-                      className="text-green-500 focus:ring-green-400 border-gray-300"
-                    />{" "}
-                    TCS
-                  </label>
-                  <select className="text-[11.5px] px-1.5 py-1 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-md text-gray-700 dark:text-gray-200 focus:outline-none focus:ring-2 focus:ring-green-500/30 focus:border-green-400">
-                    <option>Select tax</option>
-                  </select>
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      max="100"
+                      value={formData.taxRate}
+                      onChange={(e) => setField("taxRate", e.target.value)}
+                      placeholder="0"
+                      className="w-16 text-[11.5px] text-right px-1.5 py-1 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-md text-gray-700 dark:text-gray-200 focus:outline-none focus:ring-2 focus:ring-green-500/30 focus:border-green-400 tabular-nums"
+                    />
+                    <span className="text-[11.5px] text-gray-500">%</span>
+                  </div>
                 </div>
                 <span className="font-medium text-gray-700 dark:text-gray-300 tabular-nums">
-                  -0.00
+                  {formData.taxType === "TCS" ? "+" : "-"}
+                  {taxAmount.toFixed(2)}
                 </span>
               </div>
 
@@ -486,12 +857,15 @@ const PurchaseOrderForm = () => {
                   <span className="text-gray-600 dark:text-gray-300">Adjustment</span>
                   <input
                     type="number"
+                    step="0.01"
+                    value={formData.adjustment}
+                    onChange={(e) => setField("adjustment", e.target.value)}
                     className="w-20 px-1.5 py-1 text-[11.5px] text-right bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-md text-gray-800 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-green-500/30 focus:border-green-400 tabular-nums"
                     placeholder="0.00"
                   />
                 </div>
                 <span className="font-medium text-gray-700 dark:text-gray-300 tabular-nums">
-                  0.00
+                  {(Number(formData.adjustment) || 0).toFixed(2)}
                 </span>
               </div>
 
@@ -500,7 +874,7 @@ const PurchaseOrderForm = () => {
                   Total ({formData.currency})
                 </span>
                 <span className="text-lg font-bold text-gray-800 dark:text-gray-50 tabular-nums">
-                  {calculateTotal().toFixed(2)}
+                  {total.toFixed(2)}
                 </span>
               </div>
             </div>
@@ -512,29 +886,53 @@ const PurchaseOrderForm = () => {
           <div className="flex items-center justify-end gap-2 pt-2 flex-wrap">
             <button
               type="button"
+              disabled={submitting}
               onClick={() => navigate("/admin/accounts/purchases/purchase-orders")}
-              className="px-4 py-1.5 text-xs md:text-sm font-medium text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-full hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors"
+              className="px-4 py-1.5 text-xs md:text-sm font-medium text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-full hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors disabled:opacity-50"
             >
               Cancel
             </button>
             <button
               type="submit"
-              className="px-4 py-1.5 text-xs md:text-sm font-semibold text-white bg-green-500 hover:bg-green-600 rounded-full shadow-md hover:shadow-lg transition-all"
+              disabled={submitting}
+              className="px-4 py-1.5 text-xs md:text-sm font-semibold text-white bg-green-500 hover:bg-green-600 rounded-full shadow-md hover:shadow-lg transition-all disabled:opacity-50"
             >
-              {id ? "Save changes" : "Save as draft"}
+              {submitting ? "Saving…" : isEdit ? "Save changes" : "Save as draft"}
             </button>
           </div>
         </div>
+
+        {itemCatalog.length > 0 && (
+          <datalist id="po-item-catalog">
+            {itemCatalog.map((it) => (
+              <option key={it.value ?? it.label} value={it.label} />
+            ))}
+          </datalist>
+        )}
+
+        {shipmentPreferences.length > 0 && (
+          <datalist id="po-shipment-preferences">
+            {toOptions(shipmentPreferences).map((sp) => (
+              <option key={sp.value} value={sp.label} />
+            ))}
+          </datalist>
+        )}
       </form>
+      )}
 
       {/* Reusable Number Settings Modal */}
       <TransactionNumberSettingsModal
         isOpen={isNumberSettingsOpen}
         onClose={() => setIsNumberSettingsOpen(false)}
         title="Configure Purchase Order Number Preferences"
-        initialData={{ autoGenerate: true, prefix: "PO-", nextNumber: "00001", restartFiscalYear: false }}
+        initialData={{
+          autoGenerate: numberSettings?.auto_generate ?? true,
+          prefix: numberSettings?.prefix ?? "PO-",
+          nextNumber: numberSettings?.next_number ?? "00001",
+          restartFiscalYear: numberSettings?.restart_fiscal_year ?? false,
+        }}
         onSave={(data) => {
-          console.log("Purchase Order Number Settings Saved:", data);
+          dispatch(updatePurchaseOrderNumberSettings(data));
         }}
       />
     </div>

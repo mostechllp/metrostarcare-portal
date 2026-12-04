@@ -1,11 +1,23 @@
 // src/admin/pages/accounts/RecurringBillForm.jsx
-import React, { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { useDispatch, useSelector } from "react-redux";
-import { addRecurringBill, updateRecurringBill } from "../../../store/slices/accounts/recurringBillsSlice";
-import { X, Plus, Trash2, Search, GripVertical, Info } from "lucide-react";
+import {
+  addRecurringBill,
+  updateRecurringBill,
+  fetchRecurringBillById,
+  fetchRecurringBillFormOptions,
+  clearError,
+  clearSelectedBill,
+} from "../../../store/slices/accounts/recurringBillsSlice";
+import { X, Plus, Trash2, Search, GripVertical, Info, Loader2 } from "lucide-react";
 import { inputCls } from "../ui";
 import SearchableSelect from "../../../../components/common/SearchableSelect";
+
+const toOptions = (arr = []) =>
+  (arr || []).map((v) =>
+    typeof v === "string" ? { value: v, label: v } : v
+  );
 
 /* ---------- primitives ---------- */
 
@@ -54,50 +66,182 @@ const RecurringBillForm = () => {
   const navigate = useNavigate();
   const dispatch = useDispatch();
   const { id } = useParams();
+  const isEdit = Boolean(id);
 
-  const existingBill = useSelector((state) =>
-    state.recurringBills.recurringBills.find((b) => b.id === id)
+  const formOptions = useSelector((state) => state.recurringBills.formOptions);
+  const storeSelected = useSelector((state) => state.recurringBills.selectedBill);
+  const listBill = useSelector((state) =>
+    state.recurringBills.recurringBills?.find((b) => String(b.id) === String(id))
   );
-  const vendors = useSelector(
-    (state) =>
-      state?.vendors?.vendors || [
-        { vendorName: "LocalFix" },
-        { vendorName: "Acme Corp" },
-      ]
-  );
+  const existingBill =
+    isEdit && storeSelected && String(storeSelected.id) === String(id)
+      ? storeSelected
+      : listBill;
 
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [submitError, setSubmitError] = useState(null);
+  const detailLoading = useSelector((state) => state.recurringBills.detailLoading);
+  const submitting = useSelector((state) => state.recurringBills.submitting);
+  const sliceError = useSelector((state) => state.recurringBills.error);
 
-  const [formData, setFormData] = useState({
+  const {
+    vendors = [],
+    items: itemCatalog = [],
+    accounts = [],
+    accountsPayable = [],
+    repeatEvery = ["Day", "Week", "Month", "Year"],
+    paymentTerms = [],
+    defaultCurrency = "INR",
+    defaultAccountsPayable = "Accounts Payable",
+    defaultPaymentTerms = "Due on Receipt",
+    loaded: optionsLoaded = false,
+  } = formOptions || {};
+
+  const [localError, setLocalError] = useState(null);
+  const today = new Date().toISOString().split("T")[0];
+
+  const [formData, setFormData] = useState(() => ({
     profileName: "",
     vendor: "",
+    vendorId: null,
     repeatEvery: "Week",
-    startOn: new Date().toISOString().split("T")[0],
+    startOn: today,
     endsOn: "",
     neverExpires: true,
-    accountsPayable: "Accounts Payable",
-    paymentTerms: "Due on Receipt",
+    accountsPayable: defaultAccountsPayable || "Accounts Payable",
+    paymentTerms: defaultPaymentTerms || "Due on Receipt",
+    status: "Active",
+    currency: defaultCurrency || "INR",
     items: [
-      { id: Date.now().toString(), name: "", account: "", quantity: 1, rate: 0, amount: 0 },
+      { id: "item-0", name: "", account: "", quantity: 1, rate: 0, amount: 0 },
     ],
     subTotal: 0,
     total: 0,
     notes: "",
-  });
+  }));
 
   useEffect(() => {
-    if (existingBill) setFormData({ ...existingBill });
-  }, [existingBill]);
+    if (!optionsLoaded) {
+      dispatch(fetchRecurringBillFormOptions());
+    }
+  }, [dispatch, optionsLoaded]);
+
+  useEffect(() => {
+    if (isEdit) {
+      dispatch(fetchRecurringBillById(id));
+    }
+    return () => {
+      dispatch(clearSelectedBill());
+    };
+  }, [dispatch, id, isEdit]);
+
+  useEffect(() => {
+    if (!isEdit && optionsLoaded) {
+      setFormData((prev) => ({
+        ...prev,
+        currency: prev.currency || defaultCurrency || "INR",
+        accountsPayable: prev.accountsPayable || defaultAccountsPayable || "Accounts Payable",
+        paymentTerms: prev.paymentTerms || defaultPaymentTerms || "Due on Receipt",
+      }));
+    }
+  }, [isEdit, optionsLoaded, defaultCurrency, defaultAccountsPayable, defaultPaymentTerms]);
+
+  useEffect(() => {
+    if (!isEdit || !existingBill) return;
+    const hydratedItems = existingBill.items?.length
+      ? existingBill.items.map((it, idx) => ({
+          id: it.id ?? `item-${idx}`,
+          name: it.name || "",
+          account: it.account || "",
+          quantity: Number(it.quantity) || 0,
+          rate: Number(it.rate) || 0,
+          amount: Number(it.amount) || 0,
+        }))
+      : [
+          { id: Date.now().toString(), name: "", account: "", quantity: 1, rate: 0, amount: 0 },
+        ];
+    const calcTotal = hydratedItems.reduce((s, i) => s + (Number(i.amount) || 0), 0);
+
+    setFormData({
+      profileName: existingBill.profileName || "",
+      vendor: existingBill.vendor || "",
+      vendorId: existingBill.vendorId ?? null,
+      repeatEvery: existingBill.repeatEvery || "Week",
+      startOn: existingBill.startOn || today,
+      endsOn: existingBill.endsOn || "",
+      neverExpires: existingBill.neverExpires ?? true,
+      accountsPayable: existingBill.accountsPayable || defaultAccountsPayable || "Accounts Payable",
+      paymentTerms: existingBill.paymentTerms || defaultPaymentTerms || "Due on Receipt",
+      status: existingBill.status || "Active",
+      currency: existingBill.currency || defaultCurrency || "INR",
+      items: hydratedItems,
+      subTotal: existingBill.subTotal ?? calcTotal,
+      total: existingBill.total ?? calcTotal,
+      notes: existingBill.notes || "",
+    });
+  }, [isEdit, existingBill, today, defaultCurrency, defaultAccountsPayable, defaultPaymentTerms]);
+
+  useEffect(() => {
+    if (!sliceError) return;
+    const t = setTimeout(() => dispatch(clearError()), 5000);
+    return () => clearTimeout(t);
+  }, [sliceError, dispatch]);
+
+  const vendorOptions = useMemo(() => toOptions(vendors), [vendors]);
+  const accountOptions = useMemo(() => toOptions(accounts), [accounts]);
+  const accountsPayableOptions = useMemo(() => {
+    const opts = toOptions(accountsPayable);
+    return opts.length ? opts : [{ value: "Accounts Payable", label: "Accounts Payable" }];
+  }, [accountsPayable]);
+  const paymentTermOptions = useMemo(() => {
+    const opts = toOptions(paymentTerms);
+    return opts.length ? opts : [
+      { value: "Due on Receipt", label: "Due on receipt" },
+      { value: "Net 15", label: "Net 15" },
+      { value: "Net 30", label: "Net 30" },
+    ];
+  }, [paymentTerms]);
+  const repeatOptions = useMemo(() => {
+    const opts = toOptions(repeatEvery);
+    return opts.length ? opts : [
+      { value: "Day", label: "Day" },
+      { value: "Week", label: "Week" },
+      { value: "Month", label: "Month" },
+      { value: "Year", label: "Year" },
+    ];
+  }, [repeatEvery]);
+
+  const selectedVendorValue = useMemo(() => {
+    if (formData.vendorId != null) return formData.vendorId;
+    const byLabel = vendorOptions.find((v) => v.label === formData.vendor);
+    return byLabel ? byLabel.value : formData.vendor;
+  }, [formData.vendorId, formData.vendor, vendorOptions]);
+
+  const handleVendorSelect = (val) => {
+    const match = vendorOptions.find((v) => String(v.value) === String(val));
+    setFormData((prev) => ({
+      ...prev,
+      vendorId: match ? match.value : null,
+      vendor: match ? match.label : val || "",
+    }));
+  };
 
   const setField = (key, value) =>
     setFormData((prev) => ({ ...prev, [key]: value }));
 
   const handleItemChange = (index, field, value) => {
-    const next = [...formData.items];
+    const next = formData.items.map((item, i) => (i === index ? { ...item } : item));
     next[index][field] = value;
 
-    if (["quantity", "rate"].includes(field)) {
+    if (field === "name") {
+      const catalogMatch = itemCatalog.find(
+        (it) => String(it.label).toLowerCase() === String(value).toLowerCase()
+      );
+      if (catalogMatch) {
+        if (!next[index].rate && catalogMatch.rate) next[index].rate = catalogMatch.rate;
+        if (!next[index].account && catalogMatch.account) next[index].account = catalogMatch.account;
+      }
+    }
+
+    if (["quantity", "rate", "name"].includes(field)) {
       const qty = Number(next[index].quantity) || 0;
       const rate = Number(next[index].rate) || 0;
       next[index].amount = qty * rate;
@@ -134,23 +278,33 @@ const RecurringBillForm = () => {
 
   const handleSubmit = async (e) => {
     e?.preventDefault();
-    if (!formData.vendor.trim() || !formData.profileName.trim()) return;
+    setLocalError(null);
 
-    setIsSubmitting(true);
-    setSubmitError(null);
+    if (!formData.vendor.trim()) {
+      setLocalError("Vendor is required.");
+      return;
+    }
+    if (!formData.profileName.trim()) {
+      setLocalError("Profile name is required.");
+      return;
+    }
+
+    const payload = {
+      ...formData,
+      endsOn: formData.neverExpires ? "" : formData.endsOn,
+    };
 
     try {
-      if (id) await dispatch(updateRecurringBill({ id, ...formData })).unwrap();
-      else await dispatch(addRecurringBill(formData)).unwrap();
+      if (isEdit) await dispatch(updateRecurringBill({ id, ...payload })).unwrap();
+      else await dispatch(addRecurringBill(payload)).unwrap();
       navigate("/admin/accounts/purchases/recurring-bills");
     } catch (err) {
-      setSubmitError(err?.message || "Something went wrong.");
-    } finally {
-      setIsSubmitting(false);
+      setLocalError(typeof err === "string" ? err : err?.message || "Something went wrong.");
     }
   };
 
-  const title = id ? "Edit recurring bill" : "New recurring bill";
+  const title = isEdit ? "Edit recurring bill" : "New recurring bill";
+  const displayError = localError || sliceError;
 
   return (
     <div className="w-full overflow-x-hidden pb-24">
@@ -179,12 +333,27 @@ const RecurringBillForm = () => {
         </button>
       </div>
 
+      {detailLoading && isEdit && !existingBill ? (
+        <Card className="py-16 px-6 flex items-center justify-center">
+          <Loader2 size={26} className="animate-spin text-green-500" />
+        </Card>
+      ) : (
       <form onSubmit={handleSubmit} className="space-y-4">
         {/* ---- Error banner ---- */}
-        {submitError && (
+        {displayError && (
           <div className="flex items-start gap-2 px-4 py-3 rounded-xl bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800/60 text-xs md:text-[12.5px] text-red-700 dark:text-red-300">
             <Info size={14} className="mt-0.5 shrink-0" />
-            <span>{submitError}</span>
+            <span className="flex-1">{String(displayError)}</span>
+            <button
+              type="button"
+              onClick={() => {
+                setLocalError(null);
+                dispatch(clearError());
+              }}
+              aria-label="Dismiss"
+            >
+              <X size={15} />
+            </button>
           </div>
         )}
 
@@ -196,12 +365,9 @@ const RecurringBillForm = () => {
                 <div className="flex gap-2">
                   <div className="flex-1">
                     <SearchableSelect
-                      options={vendors.map((v) => ({
-                        value: v.vendorName,
-                        label: v.vendorName,
-                      }))}
-                      value={formData.vendor}
-                      onChange={(val) => setField("vendor", val)}
+                      options={vendorOptions}
+                      value={selectedVendorValue}
+                      onChange={handleVendorSelect}
                       placeholder="Select a vendor…"
                     />
                   </div>
@@ -231,10 +397,11 @@ const RecurringBillForm = () => {
                 value={formData.repeatEvery}
                 onChange={(e) => setField("repeatEvery", e.target.value)}
               >
-                <option value="Day">Day</option>
-                <option value="Week">Week</option>
-                <option value="Month">Month</option>
-                <option value="Year">Year</option>
+                {repeatOptions.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
               </select>
             </Field>
 
@@ -274,7 +441,11 @@ const RecurringBillForm = () => {
                 value={formData.accountsPayable}
                 onChange={(e) => setField("accountsPayable", e.target.value)}
               >
-                <option value="Accounts Payable">Accounts Payable</option>
+                {accountsPayableOptions.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
               </select>
             </Field>
 
@@ -284,9 +455,11 @@ const RecurringBillForm = () => {
                 value={formData.paymentTerms}
                 onChange={(e) => setField("paymentTerms", e.target.value)}
               >
-                <option value="Due on Receipt">Due on receipt</option>
-                <option value="Net 15">Net 15</option>
-                <option value="Net 30">Net 30</option>
+                {paymentTermOptions.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
               </select>
             </Field>
           </div>
@@ -335,6 +508,7 @@ const RecurringBillForm = () => {
                     <td className="py-3 px-3">
                       <input
                         type="text"
+                        list="recurring-bill-item-catalog"
                         placeholder="Item name"
                         className="w-full px-2 py-1.5 text-xs md:text-[12.5px] bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-md text-gray-800 dark:text-gray-100 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-green-500/30 focus:border-green-400 transition font-medium"
                         value={item.name}
@@ -353,6 +527,11 @@ const RecurringBillForm = () => {
                         }
                       >
                         <option value="">Select</option>
+                        {accountOptions.map((opt) => (
+                          <option key={opt.value} value={opt.value}>
+                            {opt.label}
+                          </option>
+                        ))}
                       </select>
                     </td>
 
@@ -423,7 +602,7 @@ const RecurringBillForm = () => {
                   Total
                 </span>
                 <span className="text-lg font-bold text-gray-800 dark:text-gray-50 tabular-nums">
-                  ₹{formData.total.toFixed(2)}
+                  {formData.currency || "INR"} {formData.total.toFixed(2)}
                 </span>
               </div>
             </div>
@@ -435,7 +614,7 @@ const RecurringBillForm = () => {
           <div className="flex items-center justify-end gap-2 pt-2 flex-wrap">
             <button
               type="button"
-              disabled={isSubmitting}
+              disabled={submitting}
               onClick={() => navigate("/admin/accounts/purchases/recurring-bills")}
               className="px-4 py-1.5 text-xs md:text-sm font-medium text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-full hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors disabled:opacity-50"
             >
@@ -443,14 +622,23 @@ const RecurringBillForm = () => {
             </button>
             <button
               type="submit"
-              disabled={isSubmitting}
+              disabled={submitting}
               className="px-4 py-1.5 text-xs md:text-sm font-semibold text-white bg-green-500 hover:bg-green-600 rounded-full shadow-md hover:shadow-lg transition-all disabled:opacity-50"
             >
-              {isSubmitting ? "Saving…" : id ? "Save changes" : "Create profile"}
+              {submitting ? "Saving…" : isEdit ? "Save changes" : "Create profile"}
             </button>
           </div>
         </div>
+
+        {itemCatalog.length > 0 && (
+          <datalist id="recurring-bill-item-catalog">
+            {itemCatalog.map((it) => (
+              <option key={it.value ?? it.label} value={it.label} />
+            ))}
+          </datalist>
+        )}
       </form>
+      )}
     </div>
   );
 };

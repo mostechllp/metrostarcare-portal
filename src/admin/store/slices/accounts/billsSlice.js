@@ -32,7 +32,7 @@ const buildBillPayload = (d) => ({
   payment_terms: d.paymentTerms ?? null,
   accounts_payable: d.accountsPayable ?? null,
   subject: d.subject ?? null,
-  status: (d.status || "Draft").toLowerCase(),
+  status: d.status || "Draft",
   currency: d.currency || "INR",
   discount: toNumber(d.discount),
   discount_type: d.discountType ?? null,
