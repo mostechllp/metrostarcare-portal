@@ -256,22 +256,34 @@ const RecurringBillsPage = () => {
     if (!selectedBill) return;
     try {
       const res = await dispatch(generateRecurringBillNow(selectedBill.id)).unwrap();
+      if (res.profile) {
+        setSelectedBill(res.profile);
+      }
       if (res.billId) {
-        navigate(`/admin/accounts/purchases/bills/${res.billId}`);
+        navigate(`/admin/accounts/purchases/bills/edit/${res.billId}`);
+      } else {
+        showToast(res.message || "Bill generated successfully", "success");
       }
     } catch (e) {
-      // error surfaces in slice state.error
+      showToast(typeof e === "string" ? e : e?.message || "Failed to generate bill", "error");
     }
   };
 
-  const handleToggleStatus = () => {
+  const handleToggleStatus = async () => {
     if (!selectedBill) return;
-    dispatch(
-      updateRecurringBillStatus({
-        id: selectedBill.id,
-        status: selectedBill.status === "Active" ? "Stopped" : "Active",
-      })
-    );
+    const nextStatus = selectedBill.status === "Active" ? "Stopped" : "Active";
+    try {
+      const updated = await dispatch(
+        updateRecurringBillStatus({
+          id: selectedBill.id,
+          status: nextStatus,
+        })
+      ).unwrap();
+      setSelectedBill(updated);
+      showToast(`Profile ${nextStatus.toLowerCase()}`, "success");
+    } catch (e) {
+      showToast(typeof e === "string" ? e : e?.message || "Failed to update status", "error");
+    }
   };
 
   const handleExport = async (format) => {
