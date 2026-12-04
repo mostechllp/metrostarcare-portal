@@ -23,6 +23,9 @@ import {
 } from "lucide-react";
 import ConfirmModal from "../../components/common/ConfirmModal";
 import CustomizeColumnsModal from "../../../components/common/CustomizeColumnsModal";
+import SearchableSelect from "../../../components/common/SearchableSelect";
+import ImportModal from "../../../components/common/ImportModal";
+import ExportModal from "../../../components/common/ExportModal";
 import { showToast } from "../../../components/common/Toast";
 
 /* ---------- primitives ---------- */
@@ -41,6 +44,18 @@ const SORT_OPTIONS = [
   { value: "date_asc", label: "Oldest First" },
   { value: "amount_desc", label: "Highest Amount" },
   { value: "amount_asc", label: "Lowest Amount" },
+];
+
+const STATUS_OPTIONS = [
+  { value: "all", label: "Status: Any" },
+  { value: "Paid", label: "Paid" },
+  { value: "Draft", label: "Draft" },
+];
+
+const PAYMENT_TYPE_OPTIONS = [
+  { value: "all", label: "Type: All" },
+  { value: "bill_payment", label: "Bill Payment" },
+  { value: "vendor_advance", label: "Vendor Advance" },
 ];
 
 const Card = ({ children, className = "" }) => (
@@ -125,7 +140,6 @@ const downloadBlob = (blob, filename) => {
 const PaymentsMadePage = () => {
   const navigate = useNavigate();
   const dispatch = useDispatch();
-  const fileInputRef = useRef(null);
 
   // ---- Redux state ----
   const formOptions = useSelector((s) => s.paymentsMade.formOptions);
@@ -137,7 +151,6 @@ const PaymentsMadePage = () => {
   const detailLoading = useSelector((s) => s.paymentsMade.detailLoading);
   const submitting = useSelector((s) => s.paymentsMade.submitting);
   const exporting = useSelector((s) => s.paymentsMade.exporting);
-  const importing = useSelector((s) => s.paymentsMade.importing);
   const error = useSelector((s) => s.paymentsMade.error);
 
   // ---- UI state ----
@@ -151,7 +164,8 @@ const PaymentsMadePage = () => {
   const [vendorFilter, setVendorFilter] = useState("all");
   const [sortBy, setSortBy] = useState("date_desc");
   const [currentPage, setCurrentPage] = useState(1);
-  const [exportFormat, setExportFormat] = useState("csv");
+  const [isImportModalOpen, setIsImportModalOpen] = useState(false);
+  const [isExportModalOpen, setIsExportModalOpen] = useState(false);
   const isFirstFetchRef = useRef(true);
   const [isColumnModalOpen, setIsColumnModalOpen] = useState(false);
   const [visibleColumns, setVisibleColumns] = useState(
@@ -293,22 +307,19 @@ const PaymentsMadePage = () => {
     }
   };
 
-  const handleExport = async (format = exportFormat) => {
-    try {
-      const res = await dispatch(
-        exportPayments({
-          format,
-          search: searchQuery || undefined,
-          status: statusFilter === "all" ? undefined : statusFilter,
-          payment_type: paymentTypeFilter === "all" ? undefined : paymentTypeFilter,
-          vendor_id: vendorFilter === "all" ? undefined : vendorFilter,
-          sort_by: sortBy,
-        })
-      ).unwrap();
-      downloadBlob(res.blob, res.filename);
-    } catch {
-      /* stored in slice */
-    }
+  const handleExport = async (format = "csv") => {
+    const res = await dispatch(
+      exportPayments({
+        format,
+        search: searchQuery || undefined,
+        status: statusFilter === "all" ? undefined : statusFilter,
+        payment_type: paymentTypeFilter === "all" ? undefined : paymentTypeFilter,
+        vendor_id: vendorFilter === "all" ? undefined : vendorFilter,
+        sort_by: sortBy,
+      })
+    ).unwrap();
+    downloadBlob(res.blob, res.filename);
+    showToast("Export downloaded successfully", "success");
   };
 
   const handleDownloadTemplate = async () => {
@@ -320,17 +331,10 @@ const PaymentsMadePage = () => {
     }
   };
 
-  const handleImportFile = async (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    try {
-      await dispatch(importPayments(file)).unwrap();
-      dispatch(fetchPayments({}));
-    } catch {
-      /* stored in slice */
-    } finally {
-      e.target.value = "";
-    }
+  const handleImportSubmit = async (formData) => {
+    const file = formData.get("file");
+    await dispatch(importPayments(file)).unwrap();
+    showToast("Payments imported successfully", "success");
   };
 
   return (
@@ -384,39 +388,19 @@ const PaymentsMadePage = () => {
           </button>
 
           <button
-            onClick={() => fileInputRef.current?.click()}
-            disabled={importing}
+            onClick={() => setIsImportModalOpen(true)}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs md:text-sm font-medium text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-full hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors"
+          >
+            <Download size={14} /> Import
+          </button>
+
+          <button
+            onClick={() => setIsExportModalOpen(true)}
+            disabled={exporting}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs md:text-sm font-medium text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-full hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors disabled:opacity-60"
           >
-            {importing ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />} Import
+            {exporting ? <Loader2 size={14} className="animate-spin" /> : <Upload size={14} />} Export
           </button>
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept=".csv,.xlsx,.xls"
-            className="hidden"
-            onChange={handleImportFile}
-          />
-
-          <div className="inline-flex items-center rounded-full border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 overflow-hidden">
-            <select
-              value={exportFormat}
-              onChange={(e) => setExportFormat(e.target.value)}
-              aria-label="Export format"
-              className="pl-3 pr-1 py-1.5 text-xs md:text-sm bg-transparent text-gray-700 dark:text-gray-200 outline-none cursor-pointer"
-            >
-              <option value="csv">CSV</option>
-              <option value="xlsx">Excel</option>
-              <option value="pdf">PDF</option>
-            </select>
-            <button
-              onClick={() => handleExport(exportFormat)}
-              disabled={exporting}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs md:text-sm font-medium text-gray-700 dark:text-gray-200 border-l border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors disabled:opacity-60"
-            >
-              {exporting ? <Loader2 size={14} className="animate-spin" /> : <Upload size={14} />} Export
-            </button>
-          </div>
 
           <button
             onClick={() => navigate("/admin/accounts/purchases/payments-made/new")}
@@ -462,47 +446,45 @@ const PaymentsMadePage = () => {
             <div className="h-5 w-px bg-gray-200 dark:bg-gray-700 hidden sm:block" />
 
             <div className="flex flex-wrap items-center gap-2 flex-1">
-              <select
-                value={sortBy}
-                onChange={(e) => { setSortBy(e.target.value); setCurrentPage(1); }}
-                className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-600 rounded-full px-3 py-1 text-xs text-gray-700 dark:text-gray-200 outline-none focus:border-green-400 cursor-pointer font-medium"
-              >
-                {SORT_OPTIONS.map((opt) => (
-                  <option key={opt.value} value={opt.value}>{opt.label}</option>
-                ))}
-              </select>
+              <div className="w-40">
+                <SearchableSelect
+                  value={sortBy}
+                  onChange={(val) => { setSortBy(val); setCurrentPage(1); }}
+                  options={SORT_OPTIONS}
+                  clearable={false}
+                />
+              </div>
 
-              <select
-                value={statusFilter}
-                onChange={(e) => { setStatusFilter(e.target.value); setCurrentPage(1); }}
-                className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-600 rounded-full px-3 py-1 text-xs text-gray-700 dark:text-gray-200 outline-none focus:border-green-400 cursor-pointer"
-              >
-                <option value="all">Status: Any</option>
-                <option value="Paid">Paid</option>
-                <option value="Draft">Draft</option>
-              </select>
+              <div className="w-36">
+                <SearchableSelect
+                  value={statusFilter}
+                  onChange={(val) => { setStatusFilter(val); setCurrentPage(1); }}
+                  options={STATUS_OPTIONS}
+                  clearable={false}
+                />
+              </div>
 
-              <select
-                value={paymentTypeFilter}
-                onChange={(e) => { setPaymentTypeFilter(e.target.value); setCurrentPage(1); }}
-                className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-600 rounded-full px-3 py-1 text-xs text-gray-700 dark:text-gray-200 outline-none focus:border-green-400 cursor-pointer"
-              >
-                <option value="all">Type: All</option>
-                <option value="bill_payment">Bill Payment</option>
-                <option value="vendor_advance">Vendor Advance</option>
-              </select>
+              <div className="w-40">
+                <SearchableSelect
+                  value={paymentTypeFilter}
+                  onChange={(val) => { setPaymentTypeFilter(val); setCurrentPage(1); }}
+                  options={PAYMENT_TYPE_OPTIONS}
+                  clearable={false}
+                />
+              </div>
 
               {formOptions?.vendors?.length > 0 && (
-                <select
-                  value={vendorFilter}
-                  onChange={(e) => { setVendorFilter(e.target.value); setCurrentPage(1); }}
-                  className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-600 rounded-full px-3 py-1 text-xs text-gray-700 dark:text-gray-200 outline-none focus:border-green-400 cursor-pointer max-w-[180px]"
-                >
-                  <option value="all">Vendor: All</option>
-                  {formOptions.vendors.map((v) => (
-                    <option key={v.value} value={v.value}>{v.label}</option>
-                  ))}
-                </select>
+                <div className="w-48">
+                  <SearchableSelect
+                    value={vendorFilter}
+                    onChange={(val) => { setVendorFilter(val); setCurrentPage(1); }}
+                    options={[
+                      { value: "all", label: "Vendor: All" },
+                      ...formOptions.vendors,
+                    ]}
+                    clearable={false}
+                  />
+                </div>
               )}
 
               {hasActiveFilters && (
@@ -670,6 +652,29 @@ const PaymentsMadePage = () => {
         columns={ALL_COLUMNS}
         visibleColumns={visibleColumns}
         onToggleColumn={toggleColumn}
+      />
+
+      <ImportModal
+        isOpen={isImportModalOpen}
+        onClose={() => setIsImportModalOpen(false)}
+        onImport={handleImportSubmit}
+        title="Import Payments Made"
+        subtitle="Upload a spreadsheet to bulk-import payments made."
+        onSuccess={() => {
+          setCurrentPage(1);
+          dispatch(fetchPayments({ page: 1, per_page: 15, sort_by: sortBy }));
+        }}
+      />
+
+      <ExportModal
+        isOpen={isExportModalOpen}
+        onClose={() => setIsExportModalOpen(false)}
+        onExport={handleExport}
+        title="Export Payments Made"
+        subtitle="Download your payments made list"
+        totalRecords={total}
+        formats={["csv", "xlsx", "pdf"]}
+        defaultFormat="csv"
       />
 
       {/* ---- Drawer ---- */}
