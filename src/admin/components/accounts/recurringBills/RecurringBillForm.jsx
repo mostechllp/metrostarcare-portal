@@ -112,7 +112,7 @@ const RecurringBillForm = () => {
     status: "Active",
     currency: defaultCurrency || "INR",
     items: [
-      { id: "item-0", itemId: null, name: "", account: "", quantity: 1, rate: 0, amount: 0 },
+      { id: "item-0", itemId: null, name: "", description: "", account: "", quantity: 1, rate: 0, amount: 0 },
     ],
     subTotal: 0,
     total: 0,
@@ -156,6 +156,7 @@ const RecurringBillForm = () => {
             id: it.id ?? `item-${idx}`,
             itemId: it.itemId ?? catalogMatch?.value ?? null,
             name: it.name || "",
+            description: it.description || "",
             account: it.account || "",
             quantity: Number(it.quantity) || 0,
             rate: Number(it.rate) || 0,
@@ -163,7 +164,7 @@ const RecurringBillForm = () => {
           };
         })
       : [
-          { id: Date.now().toString(), itemId: null, name: "", account: "", quantity: 1, rate: 0, amount: 0 },
+          { id: Date.now().toString(), itemId: null, name: "", description: "", account: "", quantity: 1, rate: 0, amount: 0 },
         ];
     const calcTotal = hydratedItems.reduce((s, i) => s + (Number(i.amount) || 0), 0);
 
@@ -266,6 +267,7 @@ const RecurringBillForm = () => {
           itemId: match.value,
           name: match.label,
           rate,
+          description: match.description || items[index].description || "",
           account: match.account || items[index].account || "",
           amount: qty * rate,
         };
@@ -277,12 +279,39 @@ const RecurringBillForm = () => {
     });
   };
 
+  const handleAccountSelect = (index, val) => {
+    const accountMatch = accountOptions.find((a) => String(a.value) === String(val));
+    const itemMatch = itemOptions.find(
+      (it) =>
+        String(it.account || "").toLowerCase() === String(val || "").toLowerCase() ||
+        (accountMatch?.label &&
+          String(it.account || "").toLowerCase() === String(accountMatch.label).toLowerCase())
+    );
+    const rate = val
+      ? Number(accountMatch?.rate) || Number(itemMatch?.rate) || 0
+      : 0;
+
+    setFormData((prev) => {
+      const items = [...prev.items];
+      const current = items[index];
+      const qty = Number(current.quantity) || 1;
+      items[index] = {
+        ...current,
+        account: val || "",
+        rate,
+        amount: qty * rate,
+      };
+      const newTotal = items.reduce((s, i) => s + (Number(i.amount) || 0), 0);
+      return { ...prev, items, subTotal: newTotal, total: newTotal };
+    });
+  };
+
   const addItemRow = () =>
     setFormData((prev) => ({
       ...prev,
       items: [
         ...prev.items,
-        { id: Date.now().toString(), itemId: null, name: "", account: "", quantity: 1, rate: 0, amount: 0 },
+        { id: Date.now().toString(), itemId: null, name: "", description: "", account: "", quantity: 1, rate: 0, amount: 0 },
       ],
     }));
 
@@ -521,14 +550,21 @@ const RecurringBillForm = () => {
                         options={itemOptions}
                         placeholder="Select item…"
                       />
+                      <input
+                        type="text"
+                        placeholder="Description (optional)"
+                        className="w-full mt-1 px-2 py-1 text-[11.5px] bg-transparent border border-transparent hover:border-gray-200 dark:hover:border-gray-600 focus:border-green-400 focus:bg-white dark:focus:bg-gray-900 rounded-md text-gray-600 dark:text-gray-300 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-green-500/20 transition"
+                        value={item.description || ""}
+                        onChange={(e) =>
+                          handleItemChange(index, "description", e.target.value)
+                        }
+                      />
                     </td>
 
                     <td className="py-3 px-3">
                       <SearchableSelect
                         value={item.account}
-                        onChange={(val) =>
-                          handleItemChange(index, "account", val)
-                        }
+                        onChange={(val) => handleAccountSelect(index, val)}
                         options={accountOptions}
                         placeholder="Select account…"
                       />

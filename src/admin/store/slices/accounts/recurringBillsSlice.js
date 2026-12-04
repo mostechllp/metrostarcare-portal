@@ -14,6 +14,7 @@ const toBool = (v) => Boolean(v);
 
 const buildItemPayload = (item) => ({
   name: item.name ?? item.itemName ?? null,
+  description: item.description ?? null,
   account: item.account ?? null,
   quantity: toNumber(item.quantity ?? item.qty),
   rate: toNumber(item.rate),
@@ -43,6 +44,7 @@ const fromBackendItem = (item, idx = 0) => {
   return {
     id: item.id ?? `item-${idx}`,
     name: item.name ?? item.item_name ?? item.itemName ?? "",
+    description: item.description ?? "",
     account: item.account ?? item.account_name ?? "",
     quantity: qty,
     rate,
@@ -168,12 +170,20 @@ export const fetchRecurringBillFormOptions = createAsyncThunk(
             : {
                 value: it.id ?? it.value,
                 label: it.name ?? it.label ?? "",
-                rate: toNumber(it.selling_price ?? it.rate),
-                account: it.account ?? it.sales_account ?? "",
+                rate: toNumber(it.cost_price ?? it.selling_price ?? it.rate),
+                description: it.purchase_description ?? it.description ?? "",
+                account: it.purchase_account ?? it.account ?? it.sales_account ?? "",
               }
         ),
         accounts: (p.accounts || []).map((a) =>
-          typeof a === "string" ? { value: a, label: a } : a
+          typeof a === "string"
+            ? { value: a, label: a }
+            : {
+                ...a,
+                value: a.id ?? a.value ?? a.name ?? a.label,
+                label: a.name ?? a.label ?? String(a.value ?? ""),
+                rate: toNumber(a.rate ?? a.default_rate ?? a.cost_price ?? a.price ?? a.amount),
+              }
         ),
         accountsPayable: (p.accounts_payable || []).map((a) =>
           typeof a === "string" ? { value: a, label: a } : a
