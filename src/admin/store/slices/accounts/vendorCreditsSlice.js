@@ -244,7 +244,13 @@ export const fetchVendorCreditFormOptions = createAsyncThunk(
             : {
                 value: it.id ?? it.value,
                 label: it.name ?? it.label ?? "",
-                rate: Number(it.purchase_price ?? it.rate ?? 0),
+                rate: toNumber(
+                  it.cost_price ??
+                    it.purchase_price ??
+                    it.selling_price ??
+                    it.rate
+                ),
+                currency: it.cost_currency ?? it.currency ?? null,
                 description: it.purchase_description ?? it.description ?? "",
                 account: it.purchase_account ?? it.account ?? "",
               }
