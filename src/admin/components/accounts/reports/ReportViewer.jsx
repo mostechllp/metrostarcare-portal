@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { useNavigate } from "react-router-dom";
 import {
   ChevronDown,
   Printer,
@@ -11,6 +12,7 @@ import {
   Play,
   BarChart2,
   Share,
+  Landmark,
 } from "lucide-react";
 import { pnlData } from "../../../utils/reportsData";
 import SearchableSelect from "../../../../components/common/SearchableSelect";
@@ -75,6 +77,7 @@ const ReportViewer = ({
   baseCurrency = "INR",
   budgetOptions = [],
 }) => {
+  const navigate = useNavigate();
   const [selectedBudget, setSelectedBudget] = useState("");
   if (!report) return null;
 
@@ -387,43 +390,6 @@ const ReportViewer = ({
 
           {viewMode === "Table" ? (
             <>
-              {/* Optional timesheet summary card (e.g. Timesheet Details) */}
-              {reportConfig?.timesheetSummary && (
-                <div className="max-w-3xl mx-auto mb-6 border border-gray-200 dark:border-gray-700 rounded-xl bg-white dark:bg-gray-800/60 p-4">
-                  <div className="pb-3 mb-3 border-b border-gray-100 dark:border-gray-700">
-                    <p className="text-xs font-semibold text-gray-600 dark:text-gray-300">
-                      LOGGED HOURS:{" "}
-                      <span className="text-sm font-bold text-gray-900 dark:text-gray-100 tabular-nums">
-                        {reportConfig.timesheetSummary.loggedHours}
-                      </span>
-                    </p>
-                    <p className="text-[11px] text-gray-400 mt-0.5">
-                      {reportConfig.timesheetSummary.note}
-                    </p>
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                    <div>
-                      <p className="text-[11px] font-semibold text-gray-500 uppercase">NON-BILLABLE HOURS</p>
-                      <p className="text-sm font-semibold text-gray-800 dark:text-gray-100 mt-1 tabular-nums">
-                        {reportConfig.timesheetSummary.nonBillableHours}
-                      </p>
-                    </div>
-                    <div>
-                      <p className="text-[11px] font-semibold text-gray-500 uppercase">BILLED HOURS</p>
-                      <p className="text-sm font-semibold text-gray-800 dark:text-gray-100 mt-1 tabular-nums">
-                        {reportConfig.timesheetSummary.billedHours}
-                      </p>
-                    </div>
-                    <div>
-                      <p className="text-[11px] font-semibold text-gray-500 uppercase">UNBILLED HOURS</p>
-                      <p className="text-sm font-semibold text-gray-800 dark:text-gray-100 mt-1 tabular-nums">
-                        {reportConfig.timesheetSummary.unbilledHours}
-                      </p>
-                    </div>
-                  </div>
-                </div>
-              )}
-
               {/* Optional summary strip (e.g. Customer Reviews) */}
               {reportConfig?.summaryStats?.length > 0 && (
                 <div className="max-w-3xl mx-auto mb-6 grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-gray-200 dark:divide-gray-700 border border-gray-200 dark:border-gray-700 rounded-xl bg-white dark:bg-gray-800/60">
@@ -485,47 +451,90 @@ const ReportViewer = ({
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-gray-200 dark:divide-gray-700">
-                      {(reportConfig?.sections || pnlData).map((section, idx) => (
-                        <React.Fragment key={idx}>
-                          <tr
-                            className={
-                              section.isTotalRow
-                                ? "font-semibold bg-gray-50/60 dark:bg-gray-700/30"
-                                : "font-semibold"
-                            }
-                          >
-                            <td className="px-3 py-2.5 text-gray-900 dark:text-gray-100">
-                              {section.section}
-                            </td>
-                            <td className="px-3 py-2.5 text-right text-gray-900 dark:text-gray-100 tabular-nums">
-                              {section.isTotalRow ? fmtNum(section.total) : ""}
-                            </td>
-                          </tr>
-                          {section.items.map((item, i) => (
+                      {reportConfig?.flatRows ? (
+                        reportConfig.flatRows.map((row, idx) => {
+                          const indentClass =
+                            row.indent === 3
+                              ? "pl-14"
+                              : row.indent === 2
+                              ? "pl-10"
+                              : row.indent === 1
+                              ? "pl-6"
+                              : "pl-3";
+                          const rowBg = row.isGrandTotal
+                            ? "bg-gray-50/70 dark:bg-gray-700/30 font-semibold"
+                            : row.isTotal
+                            ? "bg-gray-50/40 dark:bg-gray-700/20 font-semibold"
+                            : row.isHeading
+                            ? "font-semibold"
+                            : "hover:bg-gray-50 dark:hover:bg-gray-700/40 transition-colors";
+                          const textClass = row.isLink
+                            ? "text-blue-600 dark:text-blue-400"
+                            : row.isHeading || row.isTotal || row.isGrandTotal
+                            ? "text-gray-900 dark:text-gray-100"
+                            : "text-gray-700 dark:text-gray-200";
+                          return (
+                            <tr key={idx} className={rowBg}>
+                              <td className={`${indentClass} pr-3 py-2.5 ${textClass}`}>
+                                {row.label}
+                              </td>
+                              <td
+                                className={`px-3 py-2.5 text-right tabular-nums ${
+                                  row.isLink
+                                    ? "text-blue-600 dark:text-blue-400"
+                                    : "text-gray-900 dark:text-gray-100"
+                                }`}
+                              >
+                                {row.amount !== null && row.amount !== undefined
+                                  ? fmtNum(row.amount)
+                                  : ""}
+                              </td>
+                            </tr>
+                          );
+                        })
+                      ) : (
+                        (reportConfig?.sections || pnlData).map((section, idx) => (
+                          <React.Fragment key={idx}>
                             <tr
-                              key={i}
-                              className="hover:bg-gray-50 dark:hover:bg-gray-700/40 transition-colors"
+                              className={
+                                section.isTotalRow
+                                  ? "font-semibold bg-gray-50/60 dark:bg-gray-700/30"
+                                  : "font-semibold"
+                              }
                             >
-                              <td className="px-6 py-2 text-gray-700 dark:text-gray-200">
-                                {item.name}
+                              <td className="px-3 py-2.5 text-gray-900 dark:text-gray-100">
+                                {section.section}
                               </td>
-                              <td className="px-3 py-2 text-right text-gray-700 dark:text-gray-200 tabular-nums">
-                                {fmtNum(item.amount)}
-                              </td>
-                            </tr>
-                          ))}
-                          {!section.isTotalRow && (
-                            <tr className="bg-gray-50/40 dark:bg-gray-700/20">
-                              <td className="px-3 py-2 text-gray-700 dark:text-gray-200 font-medium">
-                                Total for {section.section}
-                              </td>
-                              <td className="px-3 py-2 text-right text-gray-700 dark:text-gray-200 font-medium tabular-nums">
-                                {fmtNum(section.total)}
+                              <td className="px-3 py-2.5 text-right text-gray-900 dark:text-gray-100 tabular-nums">
+                                {section.isTotalRow ? fmtNum(section.total) : ""}
                               </td>
                             </tr>
-                          )}
-                        </React.Fragment>
-                      ))}
+                            {section.items.map((item, i) => (
+                              <tr
+                                key={i}
+                                className="hover:bg-gray-50 dark:hover:bg-gray-700/40 transition-colors"
+                              >
+                                <td className="px-6 py-2 text-gray-700 dark:text-gray-200">
+                                  {item.name}
+                                </td>
+                                <td className="px-3 py-2 text-right text-gray-700 dark:text-gray-200 tabular-nums">
+                                  {fmtNum(item.amount)}
+                                </td>
+                              </tr>
+                            ))}
+                            {!section.isTotalRow && (
+                              <tr className="bg-gray-50/40 dark:bg-gray-700/20">
+                                <td className="px-3 py-2 text-gray-700 dark:text-gray-200 font-medium">
+                                  Total for {section.section}
+                                </td>
+                                <td className="px-3 py-2 text-right text-gray-700 dark:text-gray-200 font-medium tabular-nums">
+                                  {fmtNum(section.total)}
+                                </td>
+                              </tr>
+                            )}
+                          </React.Fragment>
+                        ))
+                      )}
                     </tbody>
                   </table>
                   <p className="mt-4 text-[11px] text-gray-500 flex items-center gap-1.5">
@@ -556,7 +565,7 @@ const ReportViewer = ({
                             colSpan={reportConfig.columns.length}
                             className="px-4 py-12 text-center text-xs text-gray-500 dark:text-gray-400"
                           >
-                            {reportConfig.emptyMessage || "There are no transactions during the selected date range."}
+                            There are no transactions during the selected date range.
                           </td>
                         </tr>
                       ) : (
@@ -575,7 +584,11 @@ const ReportViewer = ({
                           >
                             <td
                               className={`py-2.5 text-gray-900 dark:text-gray-100 ${
-                                row.indent ? "pl-8 pr-3 text-gray-700 dark:text-gray-300" : "px-3"
+                                row.indent === 2
+                                  ? "pl-14 pr-3 text-gray-700 dark:text-gray-300"
+                                  : row.indent
+                                  ? "pl-8 pr-3 text-gray-700 dark:text-gray-300"
+                                  : "px-3"
                               }`}
                             >
                               {row.label}
@@ -599,6 +612,17 @@ const ReportViewer = ({
 
               {/* 3. Horizontal T-Format */}
               {reportType === "horizontal_t" && (
+                reportConfig.leftRows.length === 0 && reportConfig.rightRows.length === 0 ? (
+                  <div className="max-w-5xl mx-auto">
+                    <div className="border-t border-gray-200 dark:border-gray-700 my-4" />
+                    <p className="text-[11px] text-gray-500 flex items-center gap-1.5">
+                      **Amount is displayed in your base currency
+                      <span className="inline-block px-1.5 py-0.5 text-[10px] font-semibold bg-green-600 text-white rounded">
+                        {baseCurrency}
+                      </span>
+                    </p>
+                  </div>
+                ) : (
                 <div className="max-w-5xl mx-auto grid grid-cols-1 lg:grid-cols-2 gap-4">
                   {[
                     { header: reportConfig.leftHeader, rows: reportConfig.leftRows, total: reportConfig.leftTotal },
@@ -647,6 +671,7 @@ const ReportViewer = ({
                     </div>
                   ))}
                 </div>
+                )
               )}
 
               {/* 4. Business Performance Ratios */}
@@ -713,11 +738,15 @@ const ReportViewer = ({
                   <table className="w-full text-xs md:text-[12.5px] whitespace-nowrap border-collapse">
                     <thead>
                       <tr className="bg-gray-50 dark:bg-gray-700/50 border-b border-gray-200 dark:border-gray-700 text-[11px] text-gray-500 uppercase tracking-wider">
-                        <th className="px-3 py-2.5 text-left font-semibold">Cash Flow Category</th>
+                        <th className="px-3 py-2.5 text-left font-semibold">
+                          {reportConfig.accountHeader || "Cash Flow Category"}
+                        </th>
                         {reportConfig.periods.map((p) => (
                           <th key={p} className="px-3 py-2.5 text-right font-semibold">{p}</th>
                         ))}
-                        <th className="px-3 py-2.5 text-right font-semibold">Total Projected</th>
+                        {!reportConfig.hideTotal && (
+                          <th className="px-3 py-2.5 text-right font-semibold">Total Projected</th>
+                        )}
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-gray-200 dark:divide-gray-700">
@@ -746,7 +775,11 @@ const ReportViewer = ({
                           >
                             <td
                               className={`py-2.5 text-gray-900 dark:text-gray-100 ${
-                                row.indent ? "pl-8 pr-3 text-gray-700 dark:text-gray-300" : "px-3"
+                                row.indent === 2
+                                  ? "pl-14 pr-3 text-gray-700 dark:text-gray-300"
+                                  : row.indent
+                                  ? "pl-8 pr-3 text-gray-700 dark:text-gray-300"
+                                  : "px-3"
                               }`}
                             >
                               {row.label}
@@ -756,9 +789,11 @@ const ReportViewer = ({
                                 {row.values ? fmtNum(row.values[pIdx]) : ""}
                               </td>
                             ))}
-                            <td className="px-3 py-2.5 text-right font-semibold text-gray-900 dark:text-gray-100 tabular-nums">
-                              {fmtNum(row.total)}
-                            </td>
+                            {!reportConfig.hideTotal && (
+                              <td className="px-3 py-2.5 text-right font-semibold text-gray-900 dark:text-gray-100 tabular-nums">
+                                {fmtNum(row.total)}
+                              </td>
+                            )}
                           </tr>
                         ))
                       )}
@@ -790,7 +825,7 @@ const ReportViewer = ({
                             colSpan={reportConfig.columns.length}
                             className="px-4 py-12 text-center text-xs text-gray-500 dark:text-gray-400"
                           >
-                            {reportConfig.emptyMessage || "There are no transactions during the selected date range."}
+                            There are no transactions during the selected date range.
                           </td>
                         </tr>
                       ) : (
@@ -835,6 +870,25 @@ const ReportViewer = ({
                       emptyMessage="NO RESULTS FOUND"
                     />
                   </div>
+                ) : reportConfig?.emptyStateCard && reportConfig.rows.length === 0 ? (
+                  <div className="max-w-lg mx-auto py-12 px-4 text-center">
+                    <div className="w-14 h-14 mx-auto mb-4 rounded-full bg-blue-50 dark:bg-blue-900/20 flex items-center justify-center text-blue-500">
+                      <Landmark size={24} />
+                    </div>
+                    <h4 className="text-sm font-semibold text-gray-800 dark:text-gray-100">
+                      {reportConfig.emptyStateCard.title}
+                    </h4>
+                    <p className="text-xs text-gray-500 mt-1.5 mb-5 leading-relaxed">
+                      {reportConfig.emptyStateCard.description}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => navigate(reportConfig.emptyStateCard.ctaPath)}
+                      className="px-4 py-2 text-xs font-semibold text-white bg-blue-500 hover:bg-blue-600 rounded-md shadow-sm transition-colors"
+                    >
+                      {reportConfig.emptyStateCard.ctaLabel}
+                    </button>
+                  </div>
                 ) : reportConfig?.emptyBanner && reportConfig.rows.length === 0 ? (
                   <div className="max-w-5xl mx-auto px-4 py-4 rounded-lg bg-blue-50/70 dark:bg-blue-900/20 text-center text-xs text-gray-700 dark:text-gray-200">
                     {reportConfig.emptyBanner}
@@ -867,7 +921,7 @@ const ReportViewer = ({
                             colSpan={reportConfig.columns.length}
                             className="px-4 py-12 text-center text-xs text-gray-500 dark:text-gray-400"
                           >
-                            {reportConfig.emptyMessage || "There are no transactions during the selected date range."}
+                            There are no transactions during the selected date range.
                           </td>
                         </tr>
                       ) : (
