@@ -1,20 +1,64 @@
 // src/admin/pages/accounts/PurchaseOrdersPage.jsx
-import React, { useState, useMemo } from "react";
+import { useState, useMemo, useEffect, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import { useDispatch, useSelector } from "react-redux";
-import { deletePurchaseOrder } from "../../store/slices/accounts/purchaseOrdersSlice";
+import {
+  fetchPurchaseOrders,
+  fetchPurchaseOrderFormOptions,
+  fetchPurchaseOrderById,
+  deletePurchaseOrder,
+  updatePurchaseOrderStatus,
+  convertPurchaseOrderToBill,
+  exportPurchaseOrders,
+  importPurchaseOrders,
+  downloadPurchaseOrderImportTemplate,
+  fetchPurchaseOrderEmailPreview,
+  sendPurchaseOrderEmail,
+  getOrCreatePurchaseOrderShareLink,
+  deletePurchaseOrderShareLink,
+  clearError,
+} from "../../store/slices/accounts/purchaseOrdersSlice";
 import {
   Plus, ArrowUpDown, Download, Upload,
   Search,
   Eye, Edit2, Trash2, X, CheckCircle2,
   Mail, Share2, Printer, Sparkles, Package,
   FileText, PenSquare, Send, Box,
-  Columns,
+  Columns, Loader2, Receipt, Copy, ExternalLink, RefreshCw, Check,
 } from "lucide-react";
 import ConfirmModal from "../../components/common/ConfirmModal";
 import CustomizeColumnsModal from "../../../components/common/CustomizeColumnsModal";
+import ExportModal from "../../../components/common/ExportModal";
+import ImportModal from "../../../components/common/ImportModal";
+import { showToast } from "../../../components/common/Toast";
 
 /* ---------- primitives ---------- */
+
+const PO_IMPORT_COLUMNS = [
+  "PO Number",
+  "Vendor",
+  "Reference Number",
+  "PO Date",
+  "Delivery Date",
+  "Delivery Address",
+  "Payment Terms",
+  "Shipment Preference",
+  "Currency",
+  "Status",
+  "Notes",
+  "Terms",
+];
+
+const downloadBlob = (blob, filename) => {
+  const url = window.URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => window.URL.revokeObjectURL(url), 1000);
+};
 
 const ALL_COLUMNS = [
   { id: "orderNumber", label: "Order #", locked: true },
@@ -75,10 +119,12 @@ const StatusPill = ({ status }) => {
   );
 };
 
-const GhostAction = ({ icon: Icon, label, onClick }) => (
+const GhostAction = ({ icon: Icon, label, onClick, disabled }) => (
   <button
+    type="button"
     onClick={onClick}
-    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs md:text-sm font-medium text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-full hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors"
+    disabled={disabled}
+    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs md:text-sm font-medium text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-full hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors disabled:opacity-50"
   >
     <Icon size={13} /> {label}
   </button>
@@ -90,11 +136,40 @@ const PurchaseOrdersPage = () => {
   const navigate = useNavigate();
   const dispatch = useDispatch();
   const orders = useSelector((s) => s.purchaseOrders.orders) || [];
+  const storeSelected = useSelector((s) => s.purchaseOrders.selectedOrder);
+  const summary = useSelector((s) => s.purchaseOrders.summary);
+  const formOptions = useSelector((s) => s.purchaseOrders.formOptions);
+  const loading = useSelector((s) => s.purchaseOrders.loading);
+  const detailLoading = useSelector((s) => s.purchaseOrders.detailLoading);
+  const converting = useSelector((s) => s.purchaseOrders.converting);
+  const sending = useSelector((s) => s.purchaseOrders.sending);
+  const emailPreviewLoading = useSelector((s) => s.purchaseOrders.emailPreviewLoading);
+  const sharing = useSelector((s) => s.purchaseOrders.sharing);
+  const error = useSelector((s) => s.purchaseOrders.error);
 
   // UI State
   const [searchQuery, setSearchQuery] = useState("");
-  const [selectedOrder, setSelectedOrder] = useState(null);
+  const [selectedId, setSelectedId] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
+  const [isExportModalOpen, setIsExportModalOpen] = useState(false);
+  const [isImportModalOpen, setIsImportModalOpen] = useState(false);
+  const [isSendModalOpen, setIsSendModalOpen] = useState(false);
+  const [isShareModalOpen, setIsShareModalOpen] = useState(false);
+  const [sendForm, setSendForm] = useState({
+    to: "",
+    ccText: "",
+    subject: "",
+    message: "",
+    attachPdf: true,
+    includeShareLink: true,
+  });
+  const [shareData, setShareData] = useState({
+    shareUrl: "",
+    pdfUrl: "",
+    expiresInDays: 30,
+  });
+  const [copiedShare, setCopiedShare] = useState(false);
+  const [initialLoaded, setInitialLoaded] = useState(false);
 
   // Filter & Sort State
   const [statusFilter, setStatusFilter] = useState("all");
@@ -108,6 +183,52 @@ const PurchaseOrdersPage = () => {
 
   const toggleColumn = (id) => {
     setVisibleColumns((prev) => ({ ...prev, [id]: !prev[id] }));
+  };
+
+  const loadOrders = useCallback(() => {
+    return dispatch(
+      fetchPurchaseOrders({
+        search: searchQuery.trim() || undefined,
+        status: statusFilter !== "all" ? statusFilter : undefined,
+        sort: sortBy,
+      })
+    );
+  }, [dispatch, searchQuery, statusFilter, sortBy]);
+
+  useEffect(() => {
+    let active = true;
+    loadOrders().finally(() => {
+      if (active) setInitialLoaded(true);
+    });
+    if (!formOptions?.loaded) {
+      dispatch(fetchPurchaseOrderFormOptions());
+    }
+    return () => {
+      active = false;
+    };
+  }, [dispatch, loadOrders, formOptions?.loaded]);
+
+  useEffect(() => {
+    if (!error) return;
+    const t = setTimeout(() => dispatch(clearError()), 5000);
+    return () => clearTimeout(t);
+  }, [error, dispatch]);
+
+  const selectedOrder = useMemo(() => {
+    if (!selectedId) return null;
+    if (storeSelected && String(storeSelected.id) === String(selectedId)) {
+      return storeSelected;
+    }
+    return orders.find((o) => String(o.id) === String(selectedId)) || null;
+  }, [selectedId, storeSelected, orders]);
+
+  const openOrder = async (order) => {
+    setSelectedId(order.id);
+    try {
+      await dispatch(fetchPurchaseOrderById(order.id)).unwrap();
+    } catch {
+      /* error shown in banner */
+    }
   };
 
   // Filtering & Sorting Logic
@@ -124,33 +245,249 @@ const PurchaseOrdersPage = () => {
     });
 
     result.sort((a, b) => {
-      if (sortBy === "date_desc") return new Date(b.date) - new Date(a.date);
-      if (sortBy === "date_asc") return new Date(a.date) - new Date(b.date);
-      if (sortBy === "amount_desc") return b.total - a.total;
-      if (sortBy === "amount_asc") return a.total - b.total;
+      if (sortBy === "date_desc") return new Date(b.date || 0) - new Date(a.date || 0);
+      if (sortBy === "date_asc") return new Date(a.date || 0) - new Date(b.date || 0);
+      if (sortBy === "amount_desc") return (b.total || 0) - (a.total || 0);
+      if (sortBy === "amount_asc") return (a.total || 0) - (b.total || 0);
       return 0;
     });
 
     return result;
   }, [orders, searchQuery, statusFilter, sortBy]);
 
-  const handleDeleteConfirm = () => {
-    if (deleteTarget) {
-      dispatch(deletePurchaseOrder(deleteTarget.id));
-      if (selectedOrder?.id === deleteTarget.id) setSelectedOrder(null);
-      setDeleteTarget(null);
+  const handleDeleteConfirm = async () => {
+    if (!deleteTarget) return;
+    const target = deleteTarget;
+    setDeleteTarget(null);
+    try {
+      await dispatch(deletePurchaseOrder(target.id)).unwrap();
+      showToast("Purchase order deleted", "success");
+      if (String(selectedId) === String(target.id)) setSelectedId(null);
+      loadOrders();
+    } catch {
+      /* error shown in banner */
     }
   };
 
-  const total = orders.length;
-  const drafts = orders.filter((o) => o.status === "Draft").length;
-  const issued = orders.filter((o) => o.status === "Issued").length;
-  const received = orders.filter((o) => o.status === "Received").length;
+  const handleStatusChange = async (order, nextStatus) => {
+    try {
+      await dispatch(
+        updatePurchaseOrderStatus({ id: order.id, status: nextStatus })
+      ).unwrap();
+      showToast(`Order marked as ${nextStatus}`, "success");
+      loadOrders();
+    } catch {
+      /* error shown in banner */
+    }
+  };
+
+  const handleConvertToBill = async (order) => {
+    try {
+      const res = await dispatch(convertPurchaseOrderToBill(order.id)).unwrap();
+      showToast(res?.message || "Converted to bill", "success");
+      if (res?.billId) {
+        navigate(`/admin/accounts/purchases/bills/${res.billId}`);
+      } else {
+        loadOrders();
+      }
+    } catch {
+      /* error shown in banner */
+    }
+  };
+
+  const handleExport = async (format) => {
+    const result = await dispatch(
+      exportPurchaseOrders({
+        search: searchQuery.trim() || undefined,
+        status: statusFilter !== "all" ? statusFilter : undefined,
+        sort: sortBy,
+        format: format === "excel" ? "xlsx" : format,
+      })
+    );
+
+    if (exportPurchaseOrders.fulfilled.match(result)) {
+      const { blob, filename } = result.payload;
+      downloadBlob(blob, filename);
+      showToast("Export downloaded successfully", "success");
+    } else {
+      throw new Error(result.payload || "Export failed");
+    }
+  };
+
+  const handleImport = async (formData) => {
+    const file = formData?.get?.("file") ?? formData;
+    if (!file) throw new Error("No file provided");
+
+    const result = await dispatch(importPurchaseOrders(file));
+    if (importPurchaseOrders.fulfilled.match(result)) {
+      loadOrders();
+      showToast("Purchase orders imported successfully", "success");
+    } else {
+      throw new Error(result.payload || "Import failed");
+    }
+  };
+
+  const handleDownloadTemplate = async (format = "csv") => {
+    try {
+      const res = await dispatch(
+        downloadPurchaseOrderImportTemplate(format)
+      ).unwrap();
+      downloadBlob(res.blob, res.filename);
+    } catch (err) {
+      showToast(
+        typeof err === "string" ? err : "Could not download the template",
+        "error"
+      );
+    }
+  };
+
+  const openSendModal = async (order) => {
+    setSendForm({
+      to: "",
+      ccText: "",
+      subject: `Purchase Order ${order.orderNumber}`,
+      message: `Dear ${order.vendor || "Vendor"},\n\nPlease find attached Purchase Order ${order.orderNumber}.`,
+      attachPdf: true,
+      includeShareLink: true,
+    });
+    setIsSendModalOpen(true);
+    try {
+      const preview = await dispatch(
+        fetchPurchaseOrderEmailPreview(order.id)
+      ).unwrap();
+      setSendForm((prev) => ({
+        to: Array.isArray(preview.to) ? preview.to[0] || "" : preview.to || prev.to,
+        ccText: Array.isArray(preview.cc)
+          ? preview.cc.join(", ")
+          : preview.cc || prev.ccText,
+        subject: preview.subject || prev.subject,
+        message: preview.message || prev.message,
+        attachPdf: preview.attach_pdf ?? prev.attachPdf,
+        includeShareLink: preview.include_share_link ?? prev.includeShareLink,
+      }));
+    } catch {
+      /* fallback to defaults */
+    }
+  };
+
+  const handleSendSubmit = async (e) => {
+    e.preventDefault();
+    if (!selectedOrder || !sendForm.to.trim()) return;
+    const cc = sendForm.ccText
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    try {
+      const res = await dispatch(
+        sendPurchaseOrderEmail({
+          id: selectedOrder.id,
+          to: sendForm.to.trim(),
+          cc,
+          subject: sendForm.subject,
+          message: sendForm.message,
+          attachPdf: sendForm.attachPdf,
+          includeShareLink: sendForm.includeShareLink,
+        })
+      ).unwrap();
+      showToast(res?.message || "Purchase order sent successfully.", "success");
+      setIsSendModalOpen(false);
+      loadOrders();
+    } catch {
+      /* error shown in banner */
+    }
+  };
+
+  const openShareModal = async (order) => {
+    setCopiedShare(false);
+    setShareData({
+      shareUrl: order.shareUrl || "",
+      pdfUrl: order.shareUrl ? `${order.shareUrl}/pdf?preview=1` : "",
+      expiresInDays: 30,
+    });
+    setIsShareModalOpen(true);
+    try {
+      const res = await dispatch(
+        getOrCreatePurchaseOrderShareLink({ id: order.id, expiresInDays: 30 })
+      ).unwrap();
+      const url = res.share_url || res.shareUrl || "";
+      setShareData((prev) => ({
+        ...prev,
+        shareUrl: url,
+        pdfUrl: res.pdf_url || (url ? `${url}/pdf?preview=1` : ""),
+      }));
+    } catch {
+      /* error shown in banner */
+    }
+  };
+
+  const handleRegenerateShare = async () => {
+    if (!selectedOrder) return;
+    try {
+      const res = await dispatch(
+        getOrCreatePurchaseOrderShareLink({
+          id: selectedOrder.id,
+          regenerate: true,
+          expiresInDays: shareData.expiresInDays,
+        })
+      ).unwrap();
+      const url = res.share_url || res.shareUrl || "";
+      setShareData((prev) => ({
+        ...prev,
+        shareUrl: url,
+        pdfUrl: res.pdf_url || (url ? `${url}/pdf?preview=1` : ""),
+      }));
+      showToast("Share link regenerated", "success");
+    } catch {
+      /* error shown in banner */
+    }
+  };
+
+  const handleDeleteShare = async () => {
+    if (!selectedOrder) return;
+    try {
+      await dispatch(deletePurchaseOrderShareLink(selectedOrder.id)).unwrap();
+      setShareData({ shareUrl: "", pdfUrl: "", expiresInDays: 30 });
+      setIsShareModalOpen(false);
+      showToast("Share link deleted", "success");
+    } catch {
+      /* error shown in banner */
+    }
+  };
+
+  const handleCopyShareUrl = async () => {
+    if (!shareData.shareUrl) return;
+    try {
+      await navigator.clipboard.writeText(shareData.shareUrl);
+      setCopiedShare(true);
+      showToast("Link copied to clipboard", "success");
+      setTimeout(() => setCopiedShare(false), 2000);
+    } catch {
+      showToast("Could not copy link", "error");
+    }
+  };
+
+  const total = summary?.total_count ?? summary?.total ?? orders.length;
+  const drafts = summary?.draft_count ?? summary?.draft ?? orders.filter((o) => o.status === "Draft").length;
+  const issued = summary?.issued_count ?? summary?.issued ?? orders.filter((o) => o.status === "Issued").length;
+  const received = summary?.received_count ?? summary?.received ?? orders.filter((o) => o.status === "Received").length;
 
   const hasActiveFilters = statusFilter !== "all";
+  const showSpinner = !initialLoaded || (loading && orders.length === 0);
 
   return (
     <div className="w-full overflow-x-hidden px-2 md:px-4">
+      {error && !isImportModalOpen && !isExportModalOpen && (
+        <div className="mb-4 flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 dark:border-red-800 dark:bg-red-900/20 px-4 py-3 text-sm text-red-700 dark:text-red-300">
+          <span className="flex-1">{String(error)}</span>
+          <button
+            type="button"
+            onClick={() => dispatch(clearError())}
+            aria-label="Dismiss"
+          >
+            <X size={16} />
+          </button>
+        </div>
+      )}
       {/* ---- Stats Cards ---- */}
       <div className="stats-grid grid grid-cols-2 md:grid-cols-4 gap-3 md:gap-4 mb-6">
         <MiniStat label="Total Orders" value={total} icon={FileText} color="green" />
@@ -173,11 +510,19 @@ const PurchaseOrdersPage = () => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <button className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 text-xs md:text-sm font-medium text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-full hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors">
-            <Download size={14} /> Import
+          <button
+            type="button"
+            onClick={() => setIsImportModalOpen(true)}
+            className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 text-xs md:text-sm font-medium text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-full hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors"
+          >
+            <Upload size={14} /> Import
           </button>
-          <button className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 text-xs md:text-sm font-medium text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-full hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors">
-            <Upload size={14} /> Export
+          <button
+            type="button"
+            onClick={() => setIsExportModalOpen(true)}
+            className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 text-xs md:text-sm font-medium text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-full hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors"
+          >
+            <Download size={14} /> Export
           </button>
 
           <button
@@ -190,7 +535,11 @@ const PurchaseOrdersPage = () => {
       </div>
 
       {/* ---- Empty / Table ---- */}
-      {total === 0 ? (
+      {showSpinner ? (
+        <Card className="py-16 px-6 flex items-center justify-center">
+          <Loader2 size={28} className="animate-spin text-green-500" />
+        </Card>
+      ) : total === 0 && !hasActiveFilters && !searchQuery ? (
         <EmptyState onCreate={() => navigate("/admin/accounts/purchases/purchase-orders/new")} />
       ) : (
         <Card className="overflow-hidden">
@@ -305,7 +654,7 @@ const PurchaseOrdersPage = () => {
                     processedOrders.map((order) => (
                       <tr
                         key={order.id}
-                        onClick={() => setSelectedOrder(order)}
+                        onClick={() => openOrder(order)}
                         className="border-b border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors cursor-pointer group"
                       >
                         {visibleColumns.orderNumber && (
@@ -314,7 +663,7 @@ const PurchaseOrdersPage = () => {
                               type="button"
                               onClick={(e) => {
                                 e.stopPropagation();
-                                setSelectedOrder(order);
+                                openOrder(order);
                               }}
                               className="text-left font-semibold text-gray-800 dark:text-gray-200 hover:text-green-600 dark:hover:text-green-400 hover:underline transition-colors"
                             >
@@ -364,7 +713,7 @@ const PurchaseOrdersPage = () => {
                               icon={Eye}
                               label="View"
                               tone="primary"
-                              onClick={() => setSelectedOrder(order)}
+                              onClick={() => openOrder(order)}
                             />
                             <IconAction
                               icon={Edit2}
@@ -406,7 +755,7 @@ const PurchaseOrdersPage = () => {
         <>
           <div
             className="fixed inset-0 bg-gray-900/30 backdrop-blur-[1px] z-40 transition-opacity"
-            onClick={() => setSelectedOrder(null)}
+            onClick={() => setSelectedId(null)}
           />
           <aside className="fixed top-0 right-0 h-full w-full md:w-[65%] lg:w-[60%] bg-gray-50 dark:bg-gray-900 shadow-2xl z-50 flex flex-col border-l border-gray-200 dark:border-gray-700 animate-slide-in">
             {/* Header */}
@@ -423,7 +772,7 @@ const PurchaseOrdersPage = () => {
                 </div>
               </div>
               <button
-                onClick={() => setSelectedOrder(null)}
+                onClick={() => setSelectedId(null)}
                 className="p-1.5 text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-full transition-colors shrink-0"
                 aria-label="Close"
               >
@@ -433,6 +782,12 @@ const PurchaseOrdersPage = () => {
 
             {/* Body */}
             <div className="flex-1 overflow-y-auto px-5 sm:px-6 py-5 space-y-5">
+              {detailLoading && (
+                <div className="flex justify-center py-4">
+                  <Loader2 size={22} className="animate-spin text-green-500" />
+                </div>
+              )}
+
               {/* Actions */}
               <div className="flex flex-wrap items-center gap-2">
                 <button
@@ -443,10 +798,34 @@ const PurchaseOrdersPage = () => {
                 >
                   <Edit2 size={13} /> Edit
                 </button>
-                <GhostAction icon={Mail} label="Send" />
-                <GhostAction icon={Share2} label="Share" />
-                <GhostAction icon={Printer} label="PDF / Print" />
-                <GhostAction icon={CheckCircle2} label="Mark as issued" />
+                <GhostAction
+                  icon={Mail}
+                  label="Send"
+                  onClick={() => openSendModal(selectedOrder)}
+                />
+                <GhostAction
+                  icon={Share2}
+                  label="Share"
+                  onClick={() => openShareModal(selectedOrder)}
+                />
+                <GhostAction
+                  icon={Printer}
+                  label="PDF / Print"
+                  onClick={() => handleExport("pdf")}
+                />
+                {selectedOrder.status === "Draft" && (
+                  <GhostAction
+                    icon={CheckCircle2}
+                    label="Mark as issued"
+                    onClick={() => handleStatusChange(selectedOrder, "Issued")}
+                  />
+                )}
+                <GhostAction
+                  icon={Receipt}
+                  label={converting ? "Converting…" : "Convert to bill"}
+                  disabled={converting}
+                  onClick={() => handleConvertToBill(selectedOrder)}
+                />
               </div>
 
               {/* Draft banner */}
@@ -466,10 +845,18 @@ const PurchaseOrdersPage = () => {
                         issued.
                       </p>
                       <div className="flex flex-wrap items-center gap-2 mt-3">
-                        <button className="inline-flex items-center gap-1.5 px-3 py-1 text-[11.5px] font-semibold text-white bg-green-500 hover:bg-green-600 rounded-full transition-colors">
+                        <button
+                          type="button"
+                          onClick={() => openSendModal(selectedOrder)}
+                          className="inline-flex items-center gap-1.5 px-3 py-1 text-[11.5px] font-semibold text-white bg-green-500 hover:bg-green-600 rounded-full transition-colors"
+                        >
                           <Mail size={12} /> Send order
                         </button>
-                        <button className="inline-flex items-center gap-1.5 px-3 py-1 text-[11.5px] font-medium text-green-700 dark:text-green-400 bg-white dark:bg-gray-800 border border-green-200 dark:border-green-800 rounded-full hover:bg-green-50 dark:hover:bg-green-900/20 transition-colors">
+                        <button
+                          type="button"
+                          onClick={() => handleStatusChange(selectedOrder, "Issued")}
+                          className="inline-flex items-center gap-1.5 px-3 py-1 text-[11.5px] font-medium text-green-700 dark:text-green-400 bg-white dark:bg-gray-800 border border-green-200 dark:border-green-800 rounded-full hover:bg-green-50 dark:hover:bg-green-900/20 transition-colors"
+                        >
                           Mark as issued
                         </button>
                       </div>
@@ -504,6 +891,246 @@ const PurchaseOrdersPage = () => {
         confirmText="Delete"
         variant="danger"
       />
+
+      <ExportModal
+        isOpen={isExportModalOpen}
+        onClose={() => setIsExportModalOpen(false)}
+        onExport={handleExport}
+        title="Export purchase orders"
+        totalRecords={total}
+        formats={["csv", "excel", "pdf"]}
+      />
+
+      <ImportModal
+        isOpen={isImportModalOpen}
+        onClose={() => setIsImportModalOpen(false)}
+        onImport={handleImport}
+        onDownloadTemplate={handleDownloadTemplate}
+        title="Import purchase orders"
+        columns={PO_IMPORT_COLUMNS}
+      />
+
+      {/* ---- Send Email Modal ---- */}
+      {isSendModalOpen && selectedOrder && (
+        <div className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-[1000] p-4">
+          <div className="bg-white dark:bg-gray-800 rounded-2xl max-w-lg w-full p-6 shadow-xl border border-gray-200 dark:border-gray-700">
+            <div className="flex items-center justify-between pb-3 mb-4 border-b border-gray-200 dark:border-gray-700">
+              <div>
+                <h3 className="text-base font-semibold text-gray-800 dark:text-gray-100">
+                  Send Purchase Order
+                </h3>
+                <p className="text-xs text-gray-500">{selectedOrder.orderNumber}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsSendModalOpen(false)}
+                className="p-1.5 text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 rounded-full"
+                aria-label="Close"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            {emailPreviewLoading ? (
+              <div className="py-10 flex items-center justify-center">
+                <Loader2 size={24} className="animate-spin text-green-500" />
+              </div>
+            ) : (
+              <form onSubmit={handleSendSubmit} className="space-y-3 text-xs md:text-sm">
+                <div>
+                  <label className="block text-xs font-medium text-gray-600 dark:text-gray-300 mb-1">
+                    To <span className="text-red-500">*</span>
+                  </label>
+                  <input
+                    type="email"
+                    required
+                    value={sendForm.to}
+                    onChange={(e) => setSendForm((p) => ({ ...p, to: e.target.value }))}
+                    placeholder="vendor@example.com"
+                    className="w-full px-3 py-2 text-xs md:text-sm bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-gray-800 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-green-500/30"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-gray-600 dark:text-gray-300 mb-1">
+                    CC (comma-separated)
+                  </label>
+                  <input
+                    type="text"
+                    value={sendForm.ccText}
+                    onChange={(e) => setSendForm((p) => ({ ...p, ccText: e.target.value }))}
+                    placeholder="accounts@example.com, manager@example.com"
+                    className="w-full px-3 py-2 text-xs md:text-sm bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-gray-800 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-green-500/30"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-gray-600 dark:text-gray-300 mb-1">
+                    Subject
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={sendForm.subject}
+                    onChange={(e) => setSendForm((p) => ({ ...p, subject: e.target.value }))}
+                    className="w-full px-3 py-2 text-xs md:text-sm bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-gray-800 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-green-500/30"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-gray-600 dark:text-gray-300 mb-1">
+                    Message
+                  </label>
+                  <textarea
+                    rows={4}
+                    value={sendForm.message}
+                    onChange={(e) => setSendForm((p) => ({ ...p, message: e.target.value }))}
+                    className="w-full px-3 py-2 text-xs md:text-sm bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-gray-800 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-green-500/30"
+                  />
+                </div>
+                <div className="flex flex-wrap items-center gap-4 pt-1">
+                  <label className="inline-flex items-center gap-2 text-xs text-gray-700 dark:text-gray-300 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={sendForm.attachPdf}
+                      onChange={(e) =>
+                        setSendForm((p) => ({ ...p, attachPdf: e.target.checked }))
+                      }
+                      className="rounded border-gray-300 text-green-500 focus:ring-green-400"
+                    />
+                    Attach PDF
+                  </label>
+                  <label className="inline-flex items-center gap-2 text-xs text-gray-700 dark:text-gray-300 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={sendForm.includeShareLink}
+                      onChange={(e) =>
+                        setSendForm((p) => ({ ...p, includeShareLink: e.target.checked }))
+                      }
+                      className="rounded border-gray-300 text-green-500 focus:ring-green-400"
+                    />
+                    Include share link
+                  </label>
+                </div>
+                <div className="flex justify-end gap-2 pt-3 border-t border-gray-200 dark:border-gray-700">
+                  <button
+                    type="button"
+                    disabled={sending}
+                    onClick={() => setIsSendModalOpen(false)}
+                    className="px-4 py-1.5 text-xs md:text-sm font-medium text-gray-700 dark:text-gray-200 border border-gray-200 dark:border-gray-700 rounded-full hover:bg-gray-50 dark:hover:bg-gray-700/50"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={sending}
+                    className="inline-flex items-center gap-1.5 px-4 py-1.5 text-xs md:text-sm font-semibold text-white bg-green-500 hover:bg-green-600 rounded-full disabled:opacity-50"
+                  >
+                    {sending ? <Loader2 size={13} className="animate-spin" /> : <Send size={13} />}
+                    {sending ? "Sending…" : "Send"}
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* ---- Share Link Modal ---- */}
+      {isShareModalOpen && selectedOrder && (
+        <div className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-[1000] p-4">
+          <div className="bg-white dark:bg-gray-800 rounded-2xl max-w-md w-full p-6 shadow-xl border border-gray-200 dark:border-gray-700">
+            <div className="flex items-center justify-between pb-3 mb-4 border-b border-gray-200 dark:border-gray-700">
+              <div>
+                <h3 className="text-base font-semibold text-gray-800 dark:text-gray-100">
+                  Share Purchase Order
+                </h3>
+                <p className="text-xs text-gray-500">{selectedOrder.orderNumber}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsShareModalOpen(false)}
+                className="p-1.5 text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 rounded-full"
+                aria-label="Close"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            {sharing && !shareData.shareUrl ? (
+              <div className="py-10 flex items-center justify-center">
+                <Loader2 size={24} className="animate-spin text-green-500" />
+              </div>
+            ) : (
+              <div className="space-y-4">
+                <div>
+                  <label className="block text-xs font-medium text-gray-600 dark:text-gray-300 mb-1">
+                    Public share link
+                  </label>
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      readOnly
+                      value={shareData.shareUrl}
+                      placeholder="No active share link"
+                      className="flex-1 px-3 py-2 text-xs bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-gray-700 dark:text-gray-200"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleCopyShareUrl}
+                      disabled={!shareData.shareUrl}
+                      className="inline-flex items-center gap-1 px-3 py-2 text-xs font-medium text-white bg-green-500 hover:bg-green-600 rounded-lg disabled:opacity-50"
+                    >
+                      {copiedShare ? <Check size={13} /> : <Copy size={13} />}
+                      {copiedShare ? "Copied" : "Copy"}
+                    </button>
+                  </div>
+                </div>
+
+                {shareData.shareUrl && (
+                  <div className="flex flex-wrap gap-2">
+                    <a
+                      href={shareData.shareUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-gray-700 dark:text-gray-200 border border-gray-200 dark:border-gray-700 rounded-full hover:bg-gray-50 dark:hover:bg-gray-700/50"
+                    >
+                      <ExternalLink size={12} /> Open in browser
+                    </a>
+                    {shareData.pdfUrl && (
+                      <a
+                        href={shareData.pdfUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-gray-700 dark:text-gray-200 border border-gray-200 dark:border-gray-700 rounded-full hover:bg-gray-50 dark:hover:bg-gray-700/50"
+                      >
+                        <Printer size={12} /> Preview PDF
+                      </a>
+                    )}
+                  </div>
+                )}
+
+                <div className="flex items-center justify-between gap-2 pt-3 border-t border-gray-200 dark:border-gray-700">
+                  <button
+                    type="button"
+                    disabled={sharing}
+                    onClick={handleDeleteShare}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-full disabled:opacity-50"
+                  >
+                    <Trash2 size={12} /> Delete link
+                  </button>
+                  <button
+                    type="button"
+                    disabled={sharing}
+                    onClick={handleRegenerateShare}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-gray-700 dark:text-gray-200 border border-gray-200 dark:border-gray-700 rounded-full hover:bg-gray-50 dark:hover:bg-gray-700/50 disabled:opacity-50"
+                  >
+                    <RefreshCw size={12} className={sharing ? "animate-spin" : ""} />
+                    Regenerate
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 };

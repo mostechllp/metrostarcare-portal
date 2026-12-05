@@ -4,7 +4,12 @@ import { useNavigate } from "react-router-dom";
 import { useDispatch, useSelector } from "react-redux";
 import {
   fetchVendors,
+  fetchVendorById,
+  fetchVendorFormOptions,
   deleteVendor,
+  exportVendors,
+  importVendors,
+  downloadVendorImportTemplate,
   clearError,
 } from "../../store/slices/accounts/vendorsSlice";
 import {
@@ -29,9 +34,41 @@ import {
 } from "lucide-react";
 import ConfirmModal from "../../components/common/ConfirmModal";
 import CustomizeColumnsModal from "../../../components/common/CustomizeColumnsModal";
+import ExportModal from "../../../components/common/ExportModal";
+import ImportModal from "../../../components/common/ImportModal";
 import { showToast } from "../../../components/common/Toast";
 
 /* ---------- primitives ---------- */
+
+const VENDOR_IMPORT_COLUMNS = [
+  "Salutation",
+  "First Name",
+  "Last Name",
+  "Company Name",
+  "Display Name",
+  "Email",
+  "Country",
+  "Work Phone",
+  "Mobile",
+  "Vendor Language",
+  "GSTIN / PAN",
+  "Currency",
+  "Status",
+  "Opening Balance",
+  "Payment Terms",
+  "Remarks",
+];
+
+const downloadBlob = (blob, filename) => {
+  const url = window.URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => window.URL.revokeObjectURL(url), 1000);
+};
 
 const ALL_COLUMNS = [
   { id: "displayName", label: "Display name", locked: true },
@@ -122,6 +159,8 @@ const VendorsPage = () => {
   const [pageSize] = useState(25);
 
   const [isColumnModalOpen, setIsColumnModalOpen] = useState(false);
+  const [isExportModalOpen, setIsExportModalOpen] = useState(false);
+  const [isImportModalOpen, setIsImportModalOpen] = useState(false);
   const [visibleColumns, setVisibleColumns] = useState(
     ALL_COLUMNS.reduce((acc, col) => ({ ...acc, [col.id]: true }), {})
   );
@@ -140,6 +179,12 @@ const VendorsPage = () => {
 
     dispatch(fetchVendors(params));
   }, [dispatch, page, pageSize, searchQuery, statusFilter, sortBy]);
+
+  useEffect(() => {
+    if (!vendorsSlice.formOptions?.loaded) {
+      dispatch(fetchVendorFormOptions());
+    }
+  }, [dispatch, vendorsSlice.formOptions?.loaded]);
 
   useEffect(() => {
     setPage(1);
@@ -168,6 +213,17 @@ const VendorsPage = () => {
   const hasActiveFilters = statusFilter !== "all";
 
   /* ---- handlers ---- */
+  const openVendorDrawer = async (vendor) => {
+    setSelectedVendor(vendor);
+    setActiveTab("Overview");
+    try {
+      const full = await dispatch(fetchVendorById(vendor.id)).unwrap();
+      if (full) setSelectedVendor(full);
+    } catch {
+      /* keep row placeholder */
+    }
+  };
+
   const handleDeleteConfirm = async () => {
     if (!deleteTarget) return;
     const target = deleteTarget;
@@ -179,6 +235,57 @@ const VendorsPage = () => {
       showToast(typeof e === "string" ? e : "Delete failed", "error");
     } finally {
       setDeleteTarget(null);
+    }
+  };
+
+  const handleExport = async (format) => {
+    const params = {};
+    if (searchQuery.trim()) params.search = searchQuery.trim();
+    if (statusFilter !== "all") params.status = statusFilter;
+    const sort = SORT_OPTIONS.find((o) => o.value === sortBy);
+    if (sort) {
+      params.sort_by = sort.sort_by;
+      params.sort_dir = sort.sort_dir;
+    }
+
+    const result = await dispatch(
+      exportVendors({
+        ...params,
+        format: format === "excel" ? "xlsx" : format,
+      })
+    );
+
+    if (exportVendors.fulfilled.match(result)) {
+      const { blob, filename } = result.payload;
+      downloadBlob(blob, filename);
+      showToast("Export downloaded successfully", "success");
+    } else {
+      throw new Error(result.payload || "Export failed");
+    }
+  };
+
+  const handleImport = async (formData) => {
+    const file = formData?.get?.("file") ?? formData;
+    if (!file) throw new Error("No file provided");
+
+    const result = await dispatch(importVendors(file));
+    if (importVendors.fulfilled.match(result)) {
+      dispatch(fetchVendors({ page, per_page: pageSize }));
+      showToast("Vendors imported successfully", "success");
+    } else {
+      throw new Error(result.payload || "Import failed");
+    }
+  };
+
+  const handleDownloadTemplate = async (format = "csv") => {
+    try {
+      const res = await dispatch(downloadVendorImportTemplate(format)).unwrap();
+      downloadBlob(res.blob, res.filename);
+    } catch (err) {
+      showToast(
+        typeof err === "string" ? err : "Could not download the template",
+        "error"
+      );
     }
   };
 
@@ -228,10 +335,18 @@ const VendorsPage = () => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <button className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 text-xs md:text-sm font-medium text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-full hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors">
+          <button
+            type="button"
+            onClick={() => setIsImportModalOpen(true)}
+            className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 text-xs md:text-sm font-medium text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-full hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors"
+          >
             <Upload size={14} /> Import
           </button>
-          <button className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 text-xs md:text-sm font-medium text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-full hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors">
+          <button
+            type="button"
+            onClick={() => setIsExportModalOpen(true)}
+            className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 text-xs md:text-sm font-medium text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-full hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors"
+          >
             <Download size={14} /> Export
           </button>
 
@@ -359,10 +474,7 @@ const VendorsPage = () => {
                     renderedVendors.map((vendor) => (
                       <tr
                         key={vendor.id}
-                        onClick={() => {
-                          setSelectedVendor(vendor);
-                          setActiveTab("Overview");
-                        }}
+                        onClick={() => openVendorDrawer(vendor)}
                         className="border-b border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors cursor-pointer group"
                       >
                         {visibleColumns.displayName && (
@@ -371,8 +483,7 @@ const VendorsPage = () => {
                               type="button"
                               onClick={(e) => {
                                 e.stopPropagation();
-                                setSelectedVendor(vendor);
-                                setActiveTab("Overview");
+                                openVendorDrawer(vendor);
                               }}
                               className="text-left font-semibold text-gray-800 dark:text-gray-200 hover:text-green-600 dark:hover:text-green-400 hover:underline transition-colors"
                             >
@@ -409,10 +520,7 @@ const VendorsPage = () => {
                               icon={Eye}
                               label="View"
                               tone="primary"
-                              onClick={() => {
-                                setSelectedVendor(vendor);
-                                setActiveTab("Overview");
-                              }}
+                              onClick={() => openVendorDrawer(vendor)}
                             />
                             <IconAction
                               icon={Edit2}
@@ -660,6 +768,24 @@ const VendorsPage = () => {
         message={`Are you sure you want to delete "${deleteTarget?.displayName}"? This action cannot be undone.`}
         confirmText="Delete"
         variant="danger"
+      />
+
+      <ExportModal
+        isOpen={isExportModalOpen}
+        onClose={() => setIsExportModalOpen(false)}
+        onExport={handleExport}
+        title="Export vendors"
+        totalRecords={total}
+        formats={["csv", "excel", "pdf"]}
+      />
+
+      <ImportModal
+        isOpen={isImportModalOpen}
+        onClose={() => setIsImportModalOpen(false)}
+        onImport={handleImport}
+        onDownloadTemplate={handleDownloadTemplate}
+        title="Import vendors"
+        columns={VENDOR_IMPORT_COLUMNS}
       />
     </div>
   );

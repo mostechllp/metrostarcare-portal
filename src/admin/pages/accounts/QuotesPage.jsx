@@ -13,6 +13,7 @@ import {
   downloadQuotePdf,
   sendQuoteEmail,
   convertQuoteToSalesOrder,
+  convertQuoteToInvoice,
 } from "../../store/slices/accounts/quotesSlice";
 import {
   Plus,
@@ -91,10 +92,10 @@ const useDebounced = (value, delay = 400) => {
 
 // map UI sort option → backend sort params
 const SORT_MAP = {
-  date_desc:   { sort_by: "date",    sort_dir: "desc" },
-  date_asc:    { sort_by: "date",    sort_dir: "asc"  },
-  amount_desc: { sort_by: "total",   sort_dir: "desc" },
-  amount_asc:  { sort_by: "total",   sort_dir: "asc"  },
+  date_desc: { sort_by: "date", sort_dir: "desc" },
+  date_asc: { sort_by: "date", sort_dir: "asc" },
+  amount_desc: { sort_by: "total", sort_dir: "desc" },
+  amount_asc: { sort_by: "total", sort_dir: "asc" },
 };
 
 const Card = ({ children, className = "" }) => (
@@ -186,6 +187,7 @@ const QuotesPage = () => {
   const [showConvertMenu, setShowConvertMenu] = useState(false);
   const [isSendModalOpen, setIsSendModalOpen] = useState(false);
   const [convertConfirmTarget, setConvertConfirmTarget] = useState(null);
+  const [invoiceConfirmTarget, setInvoiceConfirmTarget] = useState(null); // 👈 new
   const [exporting, setExporting] = useState(false);
   // ✅ PDF download state
   const [pdfDownloading, setPdfDownloading] = useState(false);
@@ -205,11 +207,11 @@ const QuotesPage = () => {
   );
 
   // ✅ Pagination (server-side)
-const [page, setPage] = useState(1);
-const [perPage, setPerPage] = useState(25);
+  const [page, setPage] = useState(1);
+  const [perPage, setPerPage] = useState(25);
 
-// ✅ Debounced search
-const debouncedSearch = useDebounced(searchQuery, 400);
+  // ✅ Debounced search
+  const debouncedSearch = useDebounced(searchQuery, 400);
 
   const visibleCount = useMemo(
     () => Object.values(visibleColumns).filter(Boolean).length,
@@ -250,10 +252,10 @@ const debouncedSearch = useDebounced(searchQuery, 400);
     dispatch(fetchQuotes(listParams));
   }, [dispatch, listParams]);
 
-// ✅ Reset to page 1 whenever a filter changes (avoids "empty page 3" bugs)
-useEffect(() => {
-  setPage(1);
-}, [debouncedSearch, statusFilter, sortBy, perPage]);
+  // ✅ Reset to page 1 whenever a filter changes (avoids "empty page 3" bugs)
+  useEffect(() => {
+    setPage(1);
+  }, [debouncedSearch, statusFilter, sortBy, perPage]);
 
   useEffect(() => {
     const onDoc = (e) => {
@@ -278,17 +280,17 @@ useEffect(() => {
     dispatch(clearSelectedQuote());
   };
 
- const processedQuotes = useMemo(() => {
-  const result = [...quotes];
-  result.sort((a, b) => {
-    if (sortBy === "date_desc") return new Date(b.date) - new Date(a.date);
-    if (sortBy === "date_asc") return new Date(a.date) - new Date(b.date);
-    if (sortBy === "amount_desc") return b.total - a.total;
-    if (sortBy === "amount_asc") return a.total - b.total;
-    return 0;
-  });
-  return result;
-}, [quotes, sortBy]);
+  const processedQuotes = useMemo(() => {
+    const result = [...quotes];
+    result.sort((a, b) => {
+      if (sortBy === "date_desc") return new Date(b.date) - new Date(a.date);
+      if (sortBy === "date_asc") return new Date(a.date) - new Date(b.date);
+      if (sortBy === "amount_desc") return b.total - a.total;
+      if (sortBy === "amount_asc") return a.total - b.total;
+      return 0;
+    });
+    return result;
+  }, [quotes, sortBy]);
 
   const handleDeleteConfirm = async () => {
     if (!deleteTarget) return;
@@ -317,8 +319,10 @@ useEffect(() => {
   const handleConvertRequest = (type) => {
     setShowConvertMenu(false);
     if (!selectedQuote?.id) return;
-    if (type === "Sales Order") {
+    if (type === "Sales Order" && !isAlreadyConvertedToSO) {
       setConvertConfirmTarget(selectedQuote);
+    } else if (type === "Invoice" && !isAlreadyConvertedToInvoice) {
+      setInvoiceConfirmTarget(selectedQuote);
     }
   };
 
@@ -345,6 +349,30 @@ useEffect(() => {
         res.payload || "Failed to convert quote to sales order",
         "error",
       );
+    }
+  };
+
+  const handleConvertToInvoiceConfirm = async () => {
+    if (!invoiceConfirmTarget?.id || converting) return;
+    const res = await dispatch(convertQuoteToInvoice(invoiceConfirmTarget.id));
+    if (convertQuoteToInvoice.fulfilled.match(res)) {
+      setInvoiceConfirmTarget(null);
+      showToast(
+        res.payload?.message || "Quote converted to Invoice",
+        "success",
+      );
+      dispatch(fetchQuotes(listParams));
+
+      // If the backend returns an invoice id, jump straight to its edit page.
+      // Adjust the path to wherever invoices live in your routes.
+      if (res.payload?.invoiceId) {
+        dispatch(clearSelectedQuote());
+        navigate(
+          `/admin/accounts/sales/invoices/edit/${res.payload.invoiceId}`,
+        );
+      }
+    } else {
+      showToast(res.payload || "Failed to convert quote to invoice", "error");
     }
   };
 
@@ -431,9 +459,17 @@ useEffect(() => {
   ).length;
   const isSelectedDraft =
     String(selectedQuote?.status || "").toLowerCase() === "draft";
-  const isAlreadyConverted = Boolean(
+  const isAlreadyConvertedToSO = Boolean(
+    selectedQuote?.isConvertedToSalesOrder ||
     selectedQuote?.salesOrderId ||
-      String(selectedQuote?.status || "").toLowerCase() === "converted",
+    selectedQuote?.salesOrderNumber ||
+    String(selectedQuote?.status || "").toLowerCase() === "converted",
+  );
+
+  const isAlreadyConvertedToInvoice = Boolean(
+    selectedQuote?.isConvertedToInvoice ||
+    selectedQuote?.invoiceId ||
+    selectedQuote?.invoiceNumber,
   );
   const hasActiveFilters = statusFilter !== "all";
 
@@ -845,32 +881,41 @@ useEffect(() => {
                   </button>
 
                   {showConvertMenu && (
-                    <div className="absolute left-0 top-full mt-2 w-56 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl shadow-lg z-50 py-1.5 overflow-hidden animate-fadeIn">
+                    <div className="absolute left-0 top-full mt-2 w-64 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl shadow-lg z-50 py-1.5 overflow-hidden animate-fadeIn">
+                      {/* Sales Order */}
                       <button
                         type="button"
-                        disabled={converting || isAlreadyConverted}
+                        disabled={converting || isAlreadyConvertedToSO}
                         onClick={() => handleConvertRequest("Sales Order")}
                         className="w-full flex items-center gap-2.5 px-4 py-2 text-xs md:text-[12.5px] text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700/50 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                       >
                         <ShoppingCart size={14} className="text-gray-400" />
                         <span className="flex-1 text-left">Sales Order</span>
-                        {isAlreadyConverted && (
-                          <span className="text-[10px] font-medium text-violet-600 dark:text-violet-400">
-                            Converted
+                        {isAlreadyConvertedToSO && (
+                          <span className="text-[10px] font-semibold text-violet-600 dark:text-violet-400">
+                            {selectedQuote.salesOrderNumber
+                              ? `Converted · ${selectedQuote.salesOrderNumber}`
+                              : "Converted"}
                           </span>
                         )}
                       </button>
+
+                      {/* Invoice */}
                       <button
                         type="button"
-                        disabled
-                        title="Invoice conversion coming soon"
-                        className="w-full flex items-center gap-2.5 px-4 py-2 text-xs md:text-[12.5px] text-gray-400 dark:text-gray-500 cursor-not-allowed"
+                        disabled={converting || isAlreadyConvertedToInvoice}
+                        onClick={() => handleConvertRequest("Invoice")}
+                        className="w-full flex items-center gap-2.5 px-4 py-2 text-xs md:text-[12.5px] text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700/50 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                       >
                         <FileCheck size={14} className="text-gray-400" />
                         <span className="flex-1 text-left">Invoice</span>
-                        <span className="text-[10px] font-medium uppercase tracking-wide">
-                          Soon
-                        </span>
+                        {isAlreadyConvertedToInvoice && (
+                          <span className="text-[10px] font-semibold text-violet-600 dark:text-violet-400">
+                            {selectedQuote.invoiceNumber
+                              ? `Converted · ${selectedQuote.invoiceNumber}`
+                              : "Converted"}
+                          </span>
+                        )}
                       </button>
                     </div>
                   )}
@@ -1092,6 +1137,17 @@ useEffect(() => {
         onConfirm={handleConvertConfirm}
         title="Convert to Sales Order"
         message={`Convert quote "${convertConfirmTarget?.quoteNumber}" into a Sales Order?`}
+        confirmText="Convert"
+        loading={converting}
+        variant="success"
+      />
+
+      <ConfirmModal
+        isOpen={!!invoiceConfirmTarget}
+        onClose={() => !converting && setInvoiceConfirmTarget(null)}
+        onConfirm={handleConvertToInvoiceConfirm}
+        title="Convert to Invoice"
+        message={`Convert quote "${invoiceConfirmTarget?.quoteNumber}" into an Invoice?`}
         confirmText="Convert"
         loading={converting}
         variant="success"

@@ -6,6 +6,7 @@ import {
   createVendor,
   updateVendor,
   fetchVendorById,
+  fetchVendorFormOptions,
   clearSelectedVendor,
   clearError,
 } from "../../../store/slices/accounts/vendorsSlice";
@@ -90,31 +91,31 @@ const COUNTRY_NAME_TO_CODE = {
 const getCountryConfig = (countryCode) => {
   switch (countryCode) {
     case "IN":
-      return { dialCode: "+91", taxLabel: "GSTIN / PAN" };
+      return { dialCode: "+91", taxLabel: "GSTIN / PAN", phoneLength: [10] };
     case "US":
-      return { dialCode: "+1", taxLabel: "EIN / SSN" };
+      return { dialCode: "+1", taxLabel: "EIN / SSN", phoneLength: [10] };
     case "AE":
-      return { dialCode: "+971", taxLabel: "TRN (VAT)" };
+      return { dialCode: "+971", taxLabel: "TRN (VAT)", phoneLength: [8, 9] };
     case "GB":
-      return { dialCode: "+44", taxLabel: "VAT Number" };
+      return { dialCode: "+44", taxLabel: "VAT Number", phoneLength: [10, 11] };
     case "SA":
-      return { dialCode: "+966", taxLabel: "VAT Number" };
+      return { dialCode: "+966", taxLabel: "VAT Number", phoneLength: [9] };
     case "CA":
-      return { dialCode: "+1", taxLabel: "BN / SIN" };
+      return { dialCode: "+1", taxLabel: "BN / SIN", phoneLength: [10] };
     case "AU":
-      return { dialCode: "+61", taxLabel: "ABN" };
+      return { dialCode: "+61", taxLabel: "ABN", phoneLength: [9] };
     case "QA":
-      return { dialCode: "+974", taxLabel: "Tax ID" };
+      return { dialCode: "+974", taxLabel: "Tax ID", phoneLength: [8] };
     case "OM":
-      return { dialCode: "+968", taxLabel: "Tax ID" };
+      return { dialCode: "+968", taxLabel: "Tax ID", phoneLength: [8] };
     case "KW":
-      return { dialCode: "+965", taxLabel: "Tax ID" };
+      return { dialCode: "+965", taxLabel: "Tax ID", phoneLength: [8] };
     case "BH":
-      return { dialCode: "+973", taxLabel: "Tax ID" };
+      return { dialCode: "+973", taxLabel: "Tax ID", phoneLength: [8] };
     case "SG":
-      return { dialCode: "+65", taxLabel: "UEN / GST" };
+      return { dialCode: "+65", taxLabel: "UEN / GST", phoneLength: [8] };
     default:
-      return { dialCode: "+1", taxLabel: "Tax ID" };
+      return { dialCode: "+1", taxLabel: "Tax ID", phoneLength: [10] };
   }
 };
 
@@ -124,6 +125,31 @@ const resolveCountryCode = (country) => {
   if (country.length === 2) return country.toUpperCase();
   return "IN";
 };
+
+const maxPhoneDigits = (config) =>
+  Array.isArray(config?.phoneLength) && config.phoneLength.length
+    ? Math.max(...config.phoneLength)
+    : 15;
+
+/* ---------- validation helpers ---------- */
+
+// Allow letters (any script), spaces, apostrophes, hyphens, periods. Strip everything else.
+const sanitizeName = (value) =>
+  String(value ?? "").replace(/[^\p{L}\s'.\-]/gu, "");
+
+const isValidPhone = (value, config) => {
+  const digits = String(value ?? "").replace(/\D/g, "");
+  if (!digits) return true;
+  if (config?.phoneLength?.length) return config.phoneLength.includes(digits.length);
+  return /^[0-9]{4,15}$/.test(digits);
+};
+
+const isValidName = (value) => /^[\p{L}\s'.\-]*$/u.test(String(value ?? ""));
+
+const phoneLengthMessage = (config) =>
+  config?.phoneLength?.length === 1
+    ? `Must be ${config.phoneLength[0]} digits.`
+    : `Must be ${config.phoneLength?.join(" or ")} digits.`;
 
 /* ---------- primitives ---------- */
 
@@ -157,32 +183,52 @@ const Card = ({ title, description, children, className = "" }) => (
   </section>
 );
 
-const PhoneInput = ({ prefix = "+91", value, onChange, placeholder }) => (
-  <div className="flex">
-    <span className="inline-flex items-center px-3 text-xs font-medium text-gray-500 bg-gray-50 dark:bg-gray-700/50 border border-r-0 border-gray-200 dark:border-gray-700 rounded-l-lg w-16 justify-center">
-      {prefix}
-    </span>
-    <input
-      type="text"
-      value={value}
-      onChange={onChange}
-      placeholder={placeholder}
-      className="flex-1 min-w-0 px-3 py-2 text-sm bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-r-lg text-gray-800 dark:text-gray-100 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-green-500/30 focus:border-green-400 transition"
-    />
-  </div>
-);
+const PhoneInput = ({
+  prefix = "+91",
+  value,
+  onChange,
+  placeholder,
+  maxDigits = 15,
+  error,
+}) => {
+  const handleChange = (e) => {
+    const digits = e.target.value.replace(/\D/g, "").slice(0, maxDigits);
+    // preserve the parent's `onChange={(e) => …e.target.value}` contract
+    onChange({ target: { value: digits } });
+  };
+
+  return (
+    <div className="flex flex-col gap-1">
+      <div className={`flex ${error ? "ring-1 ring-red-400 rounded-lg" : ""}`}>
+        <span className="inline-flex items-center px-3 text-xs font-medium text-gray-500 bg-gray-50 dark:bg-gray-700/50 border border-r-0 border-gray-200 dark:border-gray-700 rounded-l-lg w-16 justify-center">
+          {prefix}
+        </span>
+        <input
+          type="text"
+          inputMode="numeric"
+          autoComplete="tel-national"
+          value={value}
+          onChange={handleChange}
+          placeholder={placeholder}
+          maxLength={maxDigits}
+          className="flex-1 min-w-0 px-3 py-2 text-sm bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-r-lg text-gray-800 dark:text-gray-100 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-green-500/30 focus:border-green-400 transition"
+        />
+      </div>
+      {error && (
+        <p className="text-[11px] text-red-600 dark:text-red-400">{error}</p>
+      )}
+    </div>
+  );
+};
 
 /* ---------- helpers ---------- */
 
-// 1. Update the helper function to parse the combined name
 const toFormState = (v) => {
-  // If editing and we only have a combined "name", parse it
   let salutation = v?.salutation ?? "";
   let firstName = v?.firstName ?? v?.first_name ?? "";
   let lastName = v?.lastName ?? v?.last_name ?? "";
 
   if (!firstName && !lastName && v?.name) {
-    // Regex to match "Salutation First Last" or "First Last"
     const match = v.name.match(/^(Mr\.|Mrs\.|Ms\.|Miss|Dr\.)\s+(.*)$/i);
     if (match) {
       salutation = match[1];
@@ -231,18 +277,24 @@ const VendorForm = ({ embedded = false, onSaved, onCancel }) => {
   const loading = vendorsSlice.loading;
   const error = vendorsSlice.error;
 
-  // Use form options if available, else fallback to defaults
   const countryOptions =
-    vendorsSlice.formOptions?.countries || DEFAULT_COUNTRIES;
+    vendorsSlice.formOptions?.countries?.length
+      ? vendorsSlice.formOptions.countries
+      : DEFAULT_COUNTRIES;
 
   const [formData, setFormData] = useState(() => toFormState(null));
   const [hydrated, setHydrated] = useState(false);
 
-  // Derive country config (dial code, tax label) dynamically
   const countryConfig = useMemo(
     () => getCountryConfig(resolveCountryCode(formData.country)),
     [formData.country],
   );
+
+  useEffect(() => {
+    if (!vendorsSlice.formOptions?.loaded) {
+      dispatch(fetchVendorFormOptions());
+    }
+  }, [dispatch, vendorsSlice.formOptions?.loaded]);
 
   useEffect(() => {
     setHydrated(false);
@@ -252,7 +304,6 @@ const VendorForm = ({ embedded = false, onSaved, onCancel }) => {
   }, [id, dispatch]);
 
   useEffect(() => {
-    // String comparison handles the URL vs API type mismatch safely
     if (isEdit && String(selectedVendor?.id) !== String(id)) {
       dispatch(fetchVendorById(id));
     }
@@ -277,27 +328,43 @@ const VendorForm = ({ embedded = false, onSaved, onCancel }) => {
     };
   }, [dispatch]);
 
-  // Auto-sync display name
-  // 2. Update the auto-sync useEffect to not override the initial load
-  // Find this block inside VendorForm.jsx and replace it:
-
-  // Auto-sync display name
+  // Auto-sync display name (only when the user edits name fields)
   useEffect(() => {
-    // Only auto-generate if the user actually types in the name fields,
-    // to avoid overriding the initial API display name on load.
     const combinedName =
       `${formData.salutation ? formData.salutation + " " : ""}${formData.firstName} ${formData.lastName}`.trim();
 
     setFormData((prev) => {
-      // If the form is empty, don't overwrite display name with empty string
       if (!combinedName) return prev;
-
       if (prev.displayName !== combinedName) {
         return { ...prev, displayName: combinedName };
       }
       return prev;
     });
   }, [formData.salutation, formData.firstName, formData.lastName]);
+
+  // Live validation
+  const liveErrors = useMemo(() => {
+    const errs = {};
+    if (formData.workPhone && !isValidPhone(formData.workPhone, countryConfig)) {
+      errs.workPhone = phoneLengthMessage(countryConfig);
+    }
+    if (formData.mobile && !isValidPhone(formData.mobile, countryConfig)) {
+      errs.mobile = phoneLengthMessage(countryConfig);
+    }
+    if (formData.firstName && !isValidName(formData.firstName)) {
+      errs.firstName = "Only letters, spaces, apostrophes, hyphens or periods.";
+    }
+    if (formData.lastName && !isValidName(formData.lastName)) {
+      errs.lastName = "Only letters, spaces, apostrophes, hyphens or periods.";
+    }
+    return errs;
+  }, [
+    formData.workPhone,
+    formData.mobile,
+    formData.firstName,
+    formData.lastName,
+    countryConfig,
+  ]);
 
   const setField = (key, value) =>
     setFormData((prev) => ({ ...prev, [key]: value }));
@@ -314,16 +381,16 @@ const VendorForm = ({ embedded = false, onSaved, onCancel }) => {
       return;
     }
 
+    if (Object.keys(liveErrors).length > 0) {
+      showToast("Please fix the highlighted fields before saving.", "error");
+      return;
+    }
+
     const formatPhone = (phone) => {
       if (!phone) return phone;
-      const cleanPhone = phone.trim();
-      if (
-        cleanPhone.startsWith("+") ||
-        cleanPhone.startsWith(countryConfig.dialCode)
-      ) {
-        return cleanPhone;
-      }
-      return `${countryConfig.dialCode}${cleanPhone}`;
+      let digits = String(phone).replace(/\D/g, "");
+      if (digits.startsWith("0") && digits.length > 1) digits = digits.slice(1);
+      return `${countryConfig.dialCode}${digits}`;
     };
 
     const payload = {
@@ -343,11 +410,10 @@ const VendorForm = ({ embedded = false, onSaved, onCancel }) => {
       }
 
       if (onSaved) {
-        // modal mode: hand the vendor back
         onSaved(result);
         return;
       }
-      navigate("/admin/accounts/purchases/vendors"); // page mode
+      navigate("/admin/accounts/purchases/vendors");
     } catch (err) {
       showToast(typeof err === "string" ? err : "Save failed", "error");
     }
@@ -428,18 +494,40 @@ const VendorForm = ({ embedded = false, onSaved, onCancel }) => {
               <Field label="First name">
                 <input
                   type="text"
-                  className={inputCls}
+                  className={`${inputCls} ${
+                    liveErrors.firstName
+                      ? "!border-red-400 focus:!ring-red-400/30"
+                      : ""
+                  }`}
                   value={formData.firstName || ""}
-                  onChange={(e) => setField("firstName", e.target.value)}
+                  onChange={(e) =>
+                    setField("firstName", sanitizeName(e.target.value))
+                  }
                 />
+                {liveErrors.firstName && (
+                  <p className="text-[11px] text-red-600 dark:text-red-400 mt-1">
+                    {liveErrors.firstName}
+                  </p>
+                )}
               </Field>
               <Field label="Last name">
                 <input
                   type="text"
-                  className={inputCls}
+                  className={`${inputCls} ${
+                    liveErrors.lastName
+                      ? "!border-red-400 focus:!ring-red-400/30"
+                      : ""
+                  }`}
                   value={formData.lastName || ""}
-                  onChange={(e) => setField("lastName", e.target.value)}
+                  onChange={(e) =>
+                    setField("lastName", sanitizeName(e.target.value))
+                  }
                 />
+                {liveErrors.lastName && (
+                  <p className="text-[11px] text-red-600 dark:text-red-400 mt-1">
+                    {liveErrors.lastName}
+                  </p>
+                )}
               </Field>
 
               <Field label="Company name" className="lg:col-span-3">
@@ -486,6 +574,8 @@ const VendorForm = ({ embedded = false, onSaved, onCancel }) => {
                   value={formData.workPhone}
                   onChange={(e) => setField("workPhone", e.target.value)}
                   placeholder="Work phone"
+                  maxDigits={maxPhoneDigits(countryConfig)}
+                  error={liveErrors.workPhone}
                 />
               </Field>
               <Field label="Mobile">
@@ -494,6 +584,8 @@ const VendorForm = ({ embedded = false, onSaved, onCancel }) => {
                   value={formData.mobile}
                   onChange={(e) => setField("mobile", e.target.value)}
                   placeholder="Mobile"
+                  maxDigits={maxPhoneDigits(countryConfig)}
+                  error={liveErrors.mobile}
                 />
               </Field>
 

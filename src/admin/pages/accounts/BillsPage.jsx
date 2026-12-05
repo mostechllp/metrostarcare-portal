@@ -1,14 +1,24 @@
 // src/admin/pages/accounts/BillsPage.jsx
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { useDispatch, useSelector } from "react-redux";
-import { deleteBill } from "../../store/slices/accounts/billsSlice";
+import {
+  fetchBills,
+  fetchBillFormOptions,
+  fetchBillById,
+  deleteBill,
+  updateBillStatus,
+  recordBillPayment,
+  downloadBillPdf,
+  exportBills,
+  importBills,
+  clearError,
+} from "../../store/slices/accounts/billsSlice";
 import {
   Plus, Search,
   Edit2, X, Printer, CheckCircle2, Sparkles,
   ArrowUpDown, Eye, Trash2, FileText, Download, Upload,
-  Receipt,
-  Columns,
+  Receipt, Columns, RefreshCw, AlertCircle,
 } from "lucide-react";
 import ConfirmModal from "../../components/common/ConfirmModal";
 import CustomizeColumnsModal from "../../../components/common/CustomizeColumnsModal";
@@ -66,10 +76,12 @@ const IconAction = ({ icon: Icon, label, onClick, tone = "default" }) => {
 
 const StatusPill = ({ status }) => {
   const styles = {
-    Draft:  "bg-gray-100 text-gray-600 dark:bg-gray-700 dark:text-gray-300",
-    Open:   "bg-green-100 text-green-600 dark:bg-green-900/30 dark:text-green-400",
-    Paid:   "bg-blue-100 text-blue-600 dark:bg-blue-900/30 dark:text-blue-400",
-    Closed: "bg-gray-100 text-gray-600 dark:bg-gray-700 dark:text-gray-300",
+    Draft:          "bg-gray-100 text-gray-600 dark:bg-gray-700 dark:text-gray-300",
+    Open:           "bg-green-100 text-green-600 dark:bg-green-900/30 dark:text-green-400",
+    "Partially Paid": "bg-amber-100 text-amber-600 dark:bg-amber-900/30 dark:text-amber-400",
+    Paid:           "bg-blue-100 text-blue-600 dark:bg-blue-900/30 dark:text-blue-400",
+    Overdue:        "bg-red-100 text-red-600 dark:bg-red-900/30 dark:text-red-400",
+    Closed:         "bg-gray-100 text-gray-600 dark:bg-gray-700 dark:text-gray-300",
   };
   return (
     <span
@@ -80,10 +92,11 @@ const StatusPill = ({ status }) => {
   );
 };
 
-const GhostAction = ({ icon: Icon, label, onClick }) => (
+const GhostAction = ({ icon: Icon, label, onClick, disabled }) => (
   <button
     onClick={onClick}
-    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs md:text-sm font-medium text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-full hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors"
+    disabled={disabled}
+    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs md:text-sm font-medium text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-full hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors disabled:opacity-50"
   >
     <Icon size={13} /> {label}
   </button>
@@ -94,7 +107,18 @@ const GhostAction = ({ icon: Icon, label, onClick }) => (
 const BillsPage = () => {
   const navigate = useNavigate();
   const dispatch = useDispatch();
-  const bills = useSelector((state) => state?.bills?.bills || []);
+  const importInputRef = useRef(null);
+
+  // ---- Real API state ----
+  const {
+    bills = [],
+    loading,
+    error,
+    pagination,
+    summary,
+    formOptions,
+    submitting,
+  } = useSelector((s) => s.bills);
 
   // UI State
   const [searchQuery, setSearchQuery] = useState("");
@@ -102,6 +126,7 @@ const BillsPage = () => {
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [isDeleting, setIsDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState(null);
+  const [actionError, setActionError] = useState(null);
 
   // Filter & Sort State
   const [statusFilter, setStatusFilter] = useState("all");
@@ -117,22 +142,68 @@ const BillsPage = () => {
     setVisibleColumns((prev) => ({ ...prev, [id]: !prev[id] }));
   };
 
-  // Filtering & Sorting Logic
+  // ---- Load real data on mount + when filters/sort change ----
+  useEffect(() => {
+    dispatch(
+      fetchBills({
+        page: pagination.currentPage,
+        search: searchQuery || undefined,
+        status: statusFilter === "all" ? undefined : statusFilter,
+        sort_by: sortBy,
+      })
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dispatch, statusFilter, sortBy]);
+
+  useEffect(() => {
+    if (!formOptions.loaded) dispatch(fetchBillFormOptions());
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dispatch]);
+
+  // Debounced search
+  useEffect(() => {
+    const t = setTimeout(() => {
+      dispatch(
+        fetchBills({
+          page: 1,
+          search: searchQuery || undefined,
+          status: statusFilter === "all" ? undefined : statusFilter,
+          sort_by: sortBy,
+        })
+      );
+    }, 350);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchQuery]);
+
+  // Clear stale error on unmount
+  useEffect(() => () => { dispatch(clearError()); }, [dispatch]);
+
+  // When a row is clicked, fetch full detail (items, payments, attachments)
+  const openBillDrawer = async (bill) => {
+    setSelectedBill(bill);
+    try {
+      const full = await dispatch(fetchBillById(bill.id)).unwrap();
+      setSelectedBill(full);
+    } catch {
+      // keep list-level bill on failure
+    }
+  };
+
+  // Filtering & Sorting (client-side refinement on top of server response)
   const processedBills = useMemo(() => {
     let result = bills.filter((b) => {
       const q = searchQuery.toLowerCase();
       const matchesSearch =
         b.vendor?.toLowerCase().includes(q) ||
         b.billNumber?.toLowerCase().includes(q);
-
       const matchesStatus = statusFilter === "all" || b.status === statusFilter;
-
       return matchesSearch && matchesStatus;
     });
 
     result.sort((a, b) => {
-      if (sortBy === "date_desc") return new Date(b.date) - new Date(a.date);
-      if (sortBy === "date_asc") return new Date(a.date) - new Date(b.date);
+      if (sortBy === "date_desc") return new Date(b.date || 0) - new Date(a.date || 0);
+      if (sortBy === "date_asc") return new Date(a.date || 0) - new Date(b.date || 0);
       if (sortBy === "amount_desc") return b.total - a.total;
       if (sortBy === "amount_asc") return a.total - b.total;
       return 0;
@@ -145,7 +216,6 @@ const BillsPage = () => {
     if (!deleteTarget) return;
     setIsDeleting(true);
     setDeleteError(null);
-
     const idToDelete = deleteTarget.id;
 
     try {
@@ -167,12 +237,115 @@ const BillsPage = () => {
     setDeleteError(null);
   };
 
-  const total = bills.length;
-  const drafts = bills.filter((b) => b.status === "Draft").length;
-  const open = bills.filter((b) => b.status === "Open").length;
-  const paid = bills.filter((b) => b.status === "Paid").length;
+  // ---- Real API actions ----
+  const handleDownloadPdf = async () => {
+    if (!selectedBill) return;
+    try {
+      const res = await dispatch(
+        downloadBillPdf({ id: selectedBill.id })
+      ).unwrap();
+      const url = URL.createObjectURL(res.blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = res.filename;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setActionError(err?.message || "Failed to download PDF");
+    }
+  };
+
+  const handleConvertToOpen = async () => {
+    if (!selectedBill) return;
+    try {
+      const updated = await dispatch(
+        updateBillStatus({ id: selectedBill.id, status: "Open" })
+      ).unwrap();
+      setSelectedBill(updated);
+    } catch (err) {
+      setActionError(err?.message || "Failed to update status");
+    }
+  };
+
+  const handleRecordPayment = async () => {
+    if (!selectedBill) return;
+    const amountStr = window.prompt(
+      `Enter payment amount (balance due: ₹${Number(selectedBill.balanceDue).toFixed(2)})`,
+      String(selectedBill.balanceDue)
+    );
+    if (!amountStr) return;
+    const amount = Number(amountStr);
+    if (!amount || amount <= 0) return;
+
+    try {
+      const res = await dispatch(
+        recordBillPayment({
+          id: selectedBill.id,
+          amount,
+          paymentDate: new Date().toISOString().split("T")[0],
+        })
+      ).unwrap();
+      if (res.bill) setSelectedBill(res.bill);
+    } catch (err) {
+      setActionError(err?.message || "Failed to record payment");
+    }
+  };
+
+  const handleExport = async (format) => {
+    try {
+      const res = await dispatch(
+        exportBills({
+          format,
+          search: searchQuery || undefined,
+          status: statusFilter === "all" ? undefined : statusFilter,
+          sort_by: sortBy,
+        })
+      ).unwrap();
+      const url = URL.createObjectURL(res.blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = res.filename;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setActionError(err?.message || "Failed to export bills");
+    }
+  };
+
+  const handleImportFile = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      await dispatch(importBills(file)).unwrap();
+      // refresh list
+      dispatch(
+        fetchBills({
+          page: 1,
+          search: searchQuery || undefined,
+          status: statusFilter === "all" ? undefined : statusFilter,
+          sort_by: sortBy,
+        })
+      );
+    } catch (err) {
+      setActionError(err?.message || "Failed to import bills");
+    } finally {
+      e.target.value = "";
+    }
+  };
+
+  // Prefer API summary; fall back to computed counts
+  const total = summary?.total ?? pagination.total ?? bills.length;
+  const drafts = summary?.draft ?? summary?.drafts ?? bills.filter((b) => b.status === "Draft").length;
+  const open = summary?.open ?? bills.filter((b) => b.status === "Open").length;
+  const paid = summary?.paid ?? bills.filter((b) => b.status === "Paid").length;
 
   const hasActiveFilters = statusFilter !== "all";
+
+  // Status options from API form-options
+  const statusOptions =
+    formOptions.statuses?.length
+      ? formOptions.statuses
+      : ["Draft", "Open", "Partially Paid", "Paid", "Overdue", "Closed"];
 
   return (
     <div className="w-full overflow-x-hidden px-2 md:px-4">
@@ -198,10 +371,24 @@ const BillsPage = () => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <button className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 text-xs md:text-sm font-medium text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-full hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors">
+          <input
+            ref={importInputRef}
+            type="file"
+            accept=".xlsx,.xls,.csv,.txt"
+            onChange={handleImportFile}
+            className="hidden"
+          />
+          <button
+            onClick={() => importInputRef.current?.click()}
+            disabled={submitting}
+            className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 text-xs md:text-sm font-medium text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-full hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors disabled:opacity-50"
+          >
             <Download size={14} /> Import
           </button>
-          <button className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 text-xs md:text-sm font-medium text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-full hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors">
+          <button
+            onClick={() => handleExport("xlsx")}
+            className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 text-xs md:text-sm font-medium text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-full hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors"
+          >
             <Upload size={14} /> Export
           </button>
 
@@ -214,8 +401,47 @@ const BillsPage = () => {
         </div>
       </div>
 
-      {/* ---- Empty / Table ---- */}
-      {total === 0 ? (
+      {/* ---- Action error banner ---- */}
+      {actionError && (
+        <div className="flex items-start gap-2 px-4 py-3 mb-4 rounded-xl bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800/60 text-xs md:text-[12.5px] text-red-700 dark:text-red-300">
+          <AlertCircle size={14} className="mt-0.5 shrink-0" />
+          <span className="flex-1">{actionError}</span>
+          <button onClick={() => setActionError(null)} className="shrink-0">
+            <X size={14} />
+          </button>
+        </div>
+      )}
+
+      {/* ---- Loading / Error / Empty / Table ---- */}
+      {loading && bills.length === 0 ? (
+        <Card className="py-16 text-center">
+          <RefreshCw className="animate-spin mx-auto text-green-500 mb-3" size={22} />
+          <p className="text-sm text-gray-500">Loading bills…</p>
+        </Card>
+      ) : error ? (
+        <Card className="py-16 px-6 text-center">
+          <AlertCircle className="mx-auto text-red-500 mb-3" size={24} />
+          <p className="text-sm font-medium text-gray-800 dark:text-gray-100 mb-1">
+            Couldn't load bills
+          </p>
+          <p className="text-xs text-gray-500 mb-4">{String(error)}</p>
+          <button
+            onClick={() =>
+              dispatch(
+                fetchBills({
+                  page: pagination.currentPage,
+                  search: searchQuery || undefined,
+                  status: statusFilter === "all" ? undefined : statusFilter,
+                  sort_by: sortBy,
+                })
+              )
+            }
+            className="inline-flex items-center gap-1.5 px-4 py-1.5 text-xs font-semibold text-white bg-green-500 hover:bg-green-600 rounded-full"
+          >
+            <RefreshCw size={13} /> Retry
+          </button>
+        </Card>
+      ) : total === 0 ? (
         <EmptyState onCreate={() => navigate("/admin/accounts/purchases/bills/new")} />
       ) : (
         <Card className="overflow-hidden">
@@ -261,17 +487,18 @@ const BillsPage = () => {
                 ))}
               </select>
 
-              {/* Status Filter */}
+              {/* Status Filter — options from API */}
               <select
                 value={statusFilter}
                 onChange={(e) => setStatusFilter(e.target.value)}
                 className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-600 rounded-full px-3 py-1 text-xs text-gray-700 dark:text-gray-200 outline-none focus:border-green-400 cursor-pointer"
               >
                 <option value="all">Status: Any</option>
-                <option value="Draft">Draft</option>
-                <option value="Open">Open</option>
-                <option value="Paid">Paid</option>
-                <option value="Closed">Closed</option>
+                {statusOptions.map((s) => {
+                  const val = typeof s === "string" ? s : s.value;
+                  const lbl = typeof s === "string" ? s : s.label;
+                  return <option key={val} value={val}>{lbl}</option>;
+                })}
               </select>
 
               {hasActiveFilters && (
@@ -281,6 +508,12 @@ const BillsPage = () => {
                 >
                   Clear Filters
                 </button>
+              )}
+
+              {loading && bills.length > 0 && (
+                <span className="inline-flex items-center gap-1 text-xs text-gray-400 ml-auto">
+                  <RefreshCw size={12} className="animate-spin" /> Refreshing…
+                </span>
               )}
             </div>
           </div>
@@ -330,7 +563,7 @@ const BillsPage = () => {
                     processedBills.map((bill) => (
                       <tr
                         key={bill.id}
-                        onClick={() => setSelectedBill(bill)}
+                        onClick={() => openBillDrawer(bill)}
                         className="border-b border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors cursor-pointer group"
                       >
                         {visibleColumns.billNumber && (
@@ -339,7 +572,7 @@ const BillsPage = () => {
                               type="button"
                               onClick={(e) => {
                                 e.stopPropagation();
-                                setSelectedBill(bill);
+                                openBillDrawer(bill);
                               }}
                               className="text-left font-semibold text-gray-800 dark:text-gray-200 hover:text-green-600 dark:hover:text-green-400 hover:underline transition-colors"
                             >
@@ -368,7 +601,7 @@ const BillsPage = () => {
 
                         {visibleColumns.total && (
                           <td className="px-3 md:px-4 py-2 md:py-3 text-right text-xs md:text-sm font-semibold text-gray-800 dark:text-gray-100 tabular-nums">
-                            ₹{bill.total.toFixed(2)}
+                            ₹{Number(bill.total).toFixed(2)}
                           </td>
                         )}
 
@@ -387,7 +620,7 @@ const BillsPage = () => {
                               icon={Eye}
                               label="View"
                               tone="primary"
-                              onClick={() => setSelectedBill(bill)}
+                              onClick={() => openBillDrawer(bill)}
                             />
                             <IconAction
                               icon={Edit2}
@@ -466,9 +699,23 @@ const BillsPage = () => {
                 >
                   <Edit2 size={13} /> Edit
                 </button>
-                <GhostAction icon={Printer} label="PDF / Print" />
-                <GhostAction icon={CheckCircle2} label="Convert to open" />
-                <GhostAction icon={CheckCircle2} label="Record payment" />
+                <GhostAction icon={Printer} label="PDF / Print" onClick={handleDownloadPdf} />
+                {selectedBill.status === "Draft" && (
+                  <GhostAction
+                    icon={CheckCircle2}
+                    label="Convert to open"
+                    onClick={handleConvertToOpen}
+                    disabled={submitting}
+                  />
+                )}
+                {["Open", "Partially Paid", "Overdue"].includes(selectedBill.status) && (
+                  <GhostAction
+                    icon={CheckCircle2}
+                    label="Record payment"
+                    onClick={handleRecordPayment}
+                    disabled={submitting}
+                  />
+                )}
               </div>
 
               {/* Draft banner */}
@@ -486,8 +733,13 @@ const BillsPage = () => {
                       <p className="text-xs text-gray-600 dark:text-gray-300 mt-0.5">
                         Bill has been created. Convert to open to record a payment.
                       </p>
-                      <button className="inline-flex items-center gap-1.5 mt-3 px-3 py-1 text-[11.5px] font-semibold text-white bg-green-500 hover:bg-green-600 rounded-full transition-colors">
-                        <CheckCircle2 size={12} /> Convert to open
+                      <button
+                        onClick={handleConvertToOpen}
+                        disabled={submitting}
+                        className="inline-flex items-center gap-1.5 mt-3 px-3 py-1 text-[11.5px] font-semibold text-white bg-green-500 hover:bg-green-600 rounded-full transition-colors disabled:opacity-50"
+                      >
+                        <CheckCircle2 size={12} />
+                        {submitting ? "Updating…" : "Convert to open"}
                       </button>
                     </div>
                   </div>
@@ -495,6 +747,28 @@ const BillsPage = () => {
               )}
 
               <BillPreview bill={selectedBill} />
+
+              {/* Payments (real API) */}
+              {selectedBill.payments?.length > 0 && (
+                <Card className="p-4">
+                  <SectionLabel>Payments</SectionLabel>
+                  <ul className="divide-y divide-gray-100 dark:divide-gray-700">
+                    {selectedBill.payments.map((p, i) => (
+                      <li key={p.id ?? i} className="py-2 flex items-center justify-between text-xs gap-2">
+                        <span className="text-gray-600 dark:text-gray-300">
+                          {p.payment_date ?? p.paymentDate ?? p.date ?? "—"}
+                        </span>
+                        <span className="text-gray-500">
+                          {p.payment_mode ?? p.paymentMode ?? p.paid_through ?? ""}
+                        </span>
+                        <span className="font-semibold tabular-nums text-gray-800 dark:text-gray-100">
+                          ₹{Number(p.amount ?? 0).toFixed(2)}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </Card>
+              )}
 
               {/* Journal */}
               <Card className="p-4">
@@ -672,7 +946,7 @@ const BillPreview = ({ bill }) => (
             Balance due
           </p>
           <p className="text-base font-semibold text-gray-800 dark:text-gray-50 tabular-nums">
-            ₹{bill.balanceDue.toFixed(2)}
+            ₹{Number(bill.balanceDue).toFixed(2)}
           </p>
         </div>
       </div>

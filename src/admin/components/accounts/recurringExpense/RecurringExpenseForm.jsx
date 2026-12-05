@@ -1,28 +1,18 @@
 // src/admin/pages/accounts/RecurringExpenseForm.jsx
-import React, { useState } from "react";
+import React, { useState, useEffect, useMemo } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { useDispatch, useSelector } from "react-redux";
-import { addProfile, updateProfile } from "../../../store/slices/accounts/recurringExpensesSlice";
-import { X, Search, Settings, Info } from "lucide-react";
+import {
+  addRecurringProfile,
+  updateRecurringProfile,
+  fetchRecurringProfileById,
+  fetchRecurringFormOptions,
+  clearError,
+} from "../../../store/slices/accounts/recurringExpensesSlice";
+import { X, Search, Settings, Info, Loader2 } from "lucide-react";
 import { inputCls } from "../ui";
 import SearchableSelect from "../../../../components/common/SearchableSelect";
-
-/* ---------- constants ---------- */
-
-const EXPENSE_ACCOUNTS = [
-  { value: "Advertising And Marketing", label: "Advertising And Marketing" },
-  { value: "Automobile Expense", label: "Automobile Expense" },
-  { value: "Job Costing", label: "Job Costing" },
-  { value: "Office Supplies", label: "Office Supplies" },
-  { value: "Rent Expense", label: "Rent Expense" },
-  { value: "Travel Expense", label: "Travel Expense" },
-];
-
-const PAID_THROUGH_ACCOUNTS = [
-  { value: "Petty Cash", label: "Petty Cash" },
-  { value: "Undeposited Funds", label: "Undeposited Funds" },
-  { value: "Bank Account", label: "Bank Account" },
-];
+import DateInput from "../../../components/common/DateInput";
 
 /* ---------- primitives ---------- */
 
@@ -57,20 +47,28 @@ const Card = ({ title, description, children, className = "" }) => (
   </section>
 );
 
-const CurrencyInput = ({ value, onChange }) => (
+const CurrencyInput = ({ value, onChange, currency = "INR", readOnly }) => (
   <div className="flex">
     <span className="inline-flex items-center px-3 text-xs font-medium text-gray-500 bg-gray-50 dark:bg-gray-700/50 border border-r-0 border-gray-200 dark:border-gray-700 rounded-l-lg">
-      INR
+      {currency}
     </span>
     <input
       type="number"
+      step="0.01"
       value={value}
       onChange={onChange}
+      readOnly={readOnly}
       placeholder="0.00"
       className="flex-1 min-w-0 px-3 py-2 text-sm bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-r-lg text-gray-800 dark:text-gray-100 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-green-500/30 focus:border-green-400 transition tabular-nums"
     />
   </div>
 );
+
+/* Convert plain string arrays → [{value,label}] for SearchableSelect */
+const toOptions = (arr = []) =>
+  (arr || []).map((v) =>
+    typeof v === "string" ? { value: v, label: v } : v
+  );
 
 /* ---------- page ---------- */
 
@@ -78,56 +76,194 @@ const RecurringExpenseForm = () => {
   const navigate = useNavigate();
   const dispatch = useDispatch();
   const { id } = useParams();
+  const isEdit = Boolean(id);
 
-  const existingProfile = useSelector((state) =>
-    state.recurringExpenses.profiles.find((p) => p.id === id)
+  // ---- Redux state ----
+  const formOptions = useSelector((s) => s.recurringExpenses.formOptions);
+  const selectedProfile = useSelector(
+    (s) => s.recurringExpenses.selectedProfile
   );
-  const vendors = useSelector((state) => state.vendors?.vendors || []);
-  const customers = useSelector(
-    (state) =>
-      state.accountCustomers?.customers || state.customers?.customers || []
+  const detailLoading = useSelector(
+    (s) => s.recurringExpenses.detailLoading
   );
+  const submitting = useSelector((s) => s.recurringExpenses.submitting);
+  const error = useSelector((s) => s.recurringExpenses.error);
 
+  const {
+    expenseAccounts,
+    paidThroughAccounts,
+    vendors,
+    customers,
+    repeatEvery,
+    statuses,
+    currencies,
+    defaultCurrency,
+    loaded: optionsLoaded,
+  } = formOptions;
+
+  const currency = defaultCurrency || "INR";
+
+  // ---- Form state ----
   const [formData, setFormData] = useState({
-    profileName: existingProfile?.profileName || "",
-    repeatEvery: existingProfile?.repeatEvery || "Week",
-    startDate:
-      existingProfile?.startDate || new Date().toISOString().split("T")[0],
-    endDate: existingProfile?.endDate || "",
-    neverExpires: existingProfile?.neverExpires ?? true,
-    expenseAccount: existingProfile?.expenseAccount || "",
-    amount: existingProfile?.amount || "",
-    paidThrough: existingProfile?.paidThrough || "",
-    vendor: existingProfile?.vendor || "",
-    notes: existingProfile?.notes || "",
-    customerName: existingProfile?.customerName || "",
-    status: existingProfile?.status || "Active",
-    currency: "INR",
+    profileName: "",
+    repeatEvery: "Month",
+    startDate: new Date().toISOString().split("T")[0],
+    endDate: "",
+    neverExpires: true,
+    expenseAccount: "",
+    amount: "",
+    paidThrough: "",
+    vendor: "",
+    vendorId: null,
+    customerName: "",
+    customerId: null,
+    status: "Active",
+    currency,
+    notes: "",
   });
+  const [localError, setLocalError] = useState(null);
 
   const setField = (key, value) =>
     setFormData((prev) => ({ ...prev, [key]: value }));
 
-  const handleSubmit = (e) => {
-    e?.preventDefault();
-    if (!formData.profileName.trim() || !formData.expenseAccount || !formData.amount)
-      return;
+  // ---- Load options + detail ----
+  useEffect(() => {
+    if (!optionsLoaded) dispatch(fetchRecurringFormOptions());
+  }, [dispatch, optionsLoaded]);
 
-    const finalData = {
-      ...formData,
-      amount: Number(formData.amount) || 0,
-      childExpenses: existingProfile?.childExpenses || [],
-    };
+  useEffect(() => {
+    if (isEdit) dispatch(fetchRecurringProfileById(id));
+  }, [dispatch, id, isEdit]);
 
-    if (id) dispatch(updateProfile({ id, ...finalData }));
-    else dispatch(addProfile(finalData));
-    navigate("/admin/accounts/purchases/recurring-expenses");
+  // ---- Hydrate form in edit mode ----
+  useEffect(() => {
+    if (!isEdit || !selectedProfile) return;
+    const p = selectedProfile;
+    setFormData({
+      profileName: p.profileName || "",
+      repeatEvery: p.repeatEvery || "Month",
+      startDate: p.startDate || new Date().toISOString().split("T")[0],
+      endDate: p.endDate || "",
+      neverExpires: p.neverExpires ?? true,
+      expenseAccount: p.expenseAccount || "",
+      amount: p.amount ? String(p.amount) : "",
+      paidThrough: p.paidThrough || "",
+      vendor: p.vendor || "",
+      vendorId: p.vendorId || null,
+      customerName: p.customerName || "",
+      customerId: p.customerId || null,
+      status: p.status || "Active",
+      currency: p.currency || currency,
+      notes: p.notes || "",
+    });
+  }, [isEdit, selectedProfile, currency]);
+
+  // ---- Apply default currency when options arrive ----
+  useEffect(() => {
+    if (!isEdit && defaultCurrency) {
+      setFormData((prev) => ({ ...prev, currency: defaultCurrency }));
+    }
+  }, [defaultCurrency, isEdit]);
+
+  // ---- Auto-clear slice errors ----
+  useEffect(() => {
+    if (!error) return;
+    const t = setTimeout(() => dispatch(clearError()), 5000);
+    return () => clearTimeout(t);
+  }, [error, dispatch]);
+
+  // ---- Vendor / customer select handlers (id ↔ label) ----
+  const handleVendorSelect = (val) => {
+    const match = vendors.find((v) => v.value === val);
+    setFormData((prev) => ({
+      ...prev,
+      vendorId: val ?? null,
+      vendor: match?.label || "",
+    }));
+  };
+  const handleCustomerSelect = (val) => {
+    const match = customers.find((c) => c.value === val);
+    setFormData((prev) => ({
+      ...prev,
+      customerId: val ?? null,
+      customerName: match?.label || "",
+    }));
   };
 
-  const title = id ? "Edit recurring expense" : "New recurring expense";
+  // ---- Option lists (memoized) ----
+  const expenseAccountOptions = useMemo(
+    () => toOptions(expenseAccounts),
+    [expenseAccounts]
+  );
+  const paidThroughOptions = useMemo(
+    () => toOptions(paidThroughAccounts),
+    [paidThroughAccounts]
+  );
+  const repeatOptions = useMemo(
+    () => toOptions(repeatEvery),
+    [repeatEvery]
+  );
+  const statusOptions = useMemo(() => toOptions(statuses), [statuses]);
+  const currencyOptions = useMemo(() => toOptions(currencies), [currencies]);
+
+  // ---- Submit ----
+  const handleSubmit = async (e) => {
+    e?.preventDefault();
+    setLocalError(null);
+
+    if (!formData.profileName.trim()) {
+      setLocalError("Profile name is required.");
+      return;
+    }
+    if (!formData.expenseAccount) {
+      setLocalError("Expense account is required.");
+      return;
+    }
+    if (!formData.amount) {
+      setLocalError("Amount is required.");
+      return;
+    }
+
+    const payload = {
+      ...formData,
+      amount: Number(formData.amount) || 0,
+      neverExpires: Boolean(formData.neverExpires),
+      endDate: formData.neverExpires ? "" : formData.endDate,
+      isBillable: Boolean(formData.customerName || formData.customerId),
+    };
+
+    try {
+      if (isEdit) {
+        await dispatch(updateRecurringProfile({ id, ...payload })).unwrap();
+      } else {
+        await dispatch(addRecurringProfile(payload)).unwrap();
+      }
+      navigate("/admin/accounts/purchases/recurring-expenses");
+    } catch {
+      /* slice stores error */
+    }
+  };
+
+  const title = isEdit ? "Edit recurring expense" : "New recurring expense";
 
   return (
     <div className="w-full overflow-x-hidden pb-24">
+      {/* Error banner */}
+      {(localError || error) && (
+        <div className="mb-4 flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 dark:border-red-800 dark:bg-red-900/20 px-4 py-3 text-sm text-red-700 dark:text-red-300">
+          <span className="flex-1">{String(localError || error)}</span>
+          <button
+            onClick={() => {
+              setLocalError(null);
+              dispatch(clearError());
+            }}
+            aria-label="Dismiss"
+          >
+            <X size={16} />
+          </button>
+        </div>
+      )}
+
       {/* ---- Header ---- */}
       <div className="flex flex-wrap justify-between items-start mb-4 md:mb-6 gap-3">
         <div className="min-w-0">
@@ -138,14 +274,16 @@ const RecurringExpenseForm = () => {
             {title}
           </h2>
           <p className="text-xs md:text-[13px] text-gray-500 mt-0.5">
-            {id
+            {isEdit
               ? "Update schedule, amount, and details"
               : "Set a schedule to auto-generate expenses"}
           </p>
         </div>
 
         <button
-          onClick={() => navigate("/admin/accounts/purchases/recurring-expenses")}
+          onClick={() =>
+            navigate("/admin/accounts/purchases/recurring-expenses")
+          }
           className="p-2 text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-full transition-colors shrink-0"
           aria-label="Close"
         >
@@ -153,195 +291,216 @@ const RecurringExpenseForm = () => {
         </button>
       </div>
 
-      <form onSubmit={handleSubmit} className="space-y-4">
-        {/* ---- Schedule ---- */}
-        <Card title="Schedule" description="When this recurring expense runs">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-x-5 gap-y-4">
-            <Field label="Profile name" required>
-              <input
-                type="text"
-                className={inputCls}
-                value={formData.profileName}
-                onChange={(e) => setField("profileName", e.target.value)}
-                placeholder="e.g. Monthly office rent"
-              />
-            </Field>
-
-            <Field label="Repeat every" required>
-              <select
-                className={inputCls}
-                value={formData.repeatEvery}
-                onChange={(e) => setField("repeatEvery", e.target.value)}
-              >
-                <option value="Day">Day</option>
-                <option value="Week">Week</option>
-                <option value="Month">Month</option>
-                <option value="Year">Year</option>
-              </select>
-            </Field>
-
-            <Field
-              label="Start date"
-              required
-              hint={
-                <p className="mt-1 text-[11.5px] text-gray-500 flex items-center gap-1">
-                  <Info size={11} /> The first expense will be created on{" "}
-                  {formData.startDate}
-                </p>
-              }
-            >
-              <input
-                type="date"
-                className={inputCls}
-                value={formData.startDate}
-                onChange={(e) => setField("startDate", e.target.value)}
-              />
-            </Field>
-
-            <Field label="Ends on">
-              <div className="flex items-center gap-2">
+      {detailLoading && isEdit && !selectedProfile ? (
+        <Card className="py-16 px-6 flex items-center justify-center">
+          <Loader2 size={26} className="animate-spin text-green-500" />
+        </Card>
+      ) : (
+        <form onSubmit={handleSubmit} className="space-y-4">
+          {/* ---- Schedule ---- */}
+          <Card title="Schedule" description="When this recurring expense runs">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-x-5 gap-y-4">
+              <Field label="Profile name" required>
                 <input
-                  type="date"
-                  className={`${inputCls} flex-1`}
-                  value={formData.endDate}
-                  onChange={(e) => setField("endDate", e.target.value)}
-                  disabled={formData.neverExpires}
+                  type="text"
+                  className={inputCls}
+                  value={formData.profileName}
+                  onChange={(e) => setField("profileName", e.target.value)}
+                  placeholder="e.g. Monthly office rent"
                 />
-                <label className="flex items-center gap-1.5 text-xs text-gray-600 dark:text-gray-300 cursor-pointer whitespace-nowrap">
-                  <input
-                    type="checkbox"
-                    checked={formData.neverExpires}
-                    onChange={(e) => setField("neverExpires", e.target.checked)}
-                    className="rounded border-gray-300 dark:border-gray-600 text-green-500 focus:ring-green-400"
-                  />
-                  Never
-                </label>
-              </div>
-            </Field>
-          </div>
-        </Card>
+              </Field>
 
-        {/* ---- Expense ---- */}
-        <Card title="Expense" description="What is being paid and from where">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-x-5 gap-y-4">
-            <Field label="Expense account" required>
-              <SearchableSelect
-                options={EXPENSE_ACCOUNTS}
-                value={formData.expenseAccount}
-                onChange={(val) => setField("expenseAccount", val)}
-                placeholder="Select an account"
-              />
-            </Field>
+              <Field label="Repeat every" required>
+                <SearchableSelect
+                  options={repeatOptions}
+                  value={formData.repeatEvery}
+                  onChange={(val) => setField("repeatEvery", val)}
+                  placeholder="Select frequency"
+                  searchPlaceholder="Search frequency…"
+                />
+              </Field>
 
-            <Field label="Amount" required>
-              <CurrencyInput
-                value={formData.amount}
-                onChange={(e) => setField("amount", e.target.value)}
-              />
-            </Field>
+              <Field
+                label="Start date"
+                required
+                hint={
+                  formData.startDate && (
+                    <p className="mt-1 text-[11.5px] text-gray-500 flex items-center gap-1">
+                      <Info size={11} /> The first expense will be created on{" "}
+                      {formData.startDate}
+                    </p>
+                  )
+                }
+              >
+                <DateInput
+                  value={formData.startDate}
+                  onChange={(val) => setField("startDate", val)}
+                  placeholder="dd/mm/yyyy"
+                  className="!py-2 !text-sm"
+                />
+              </Field>
 
-            <Field label="Paid through" required>
-              <SearchableSelect
-                options={PAID_THROUGH_ACCOUNTS}
-                value={formData.paidThrough}
-                onChange={(val) => setField("paidThrough", val)}
-                placeholder="Select an account"
-              />
-            </Field>
-
-            <Field label="Vendor">
-              <div className="flex gap-2">
-                <div className="flex-1">
-                  <SearchableSelect
-                    options={vendors.map((v) => ({
-                      value: v.id || v.vendorName,
-                      label: v.vendorName || v.name,
-                    }))}
-                    value={formData.vendor}
-                    onChange={(val) => setField("vendor", val)}
-                    placeholder="Select vendor"
-                  />
+              <Field label="Ends on">
+                <div className="flex items-center gap-2">
+                  <div className="flex-1">
+                    <DateInput
+                      value={formData.endDate}
+                      onChange={(val) => setField("endDate", val)}
+                      placeholder="dd/mm/yyyy"
+                      className="!py-2 !text-sm"
+                      disabled={formData.neverExpires}
+                      minDate={
+                        formData.startDate
+                          ? new Date(formData.startDate)
+                          : undefined
+                      }
+                    />
+                  </div>
+                  <label className="flex items-center gap-1.5 text-xs text-gray-600 dark:text-gray-300 cursor-pointer whitespace-nowrap">
+                    <input
+                      type="checkbox"
+                      checked={formData.neverExpires}
+                      onChange={(e) =>
+                        setField("neverExpires", e.target.checked)
+                      }
+                      className="rounded border-gray-300 dark:border-gray-600 text-green-500 focus:ring-green-400"
+                    />
+                    Never
+                  </label>
                 </div>
-                <button
-                  type="button"
-                  className="px-3 py-2 text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-full hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors"
-                >
-                  <Search size={14} />
-                </button>
-              </div>
-            </Field>
-          </div>
-        </Card>
+              </Field>
 
-        {/* ---- Additional ---- */}
-        <Card
-          title="Additional information"
-          description="Optional context for this profile"
-        >
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-x-5 gap-y-4">
-            <Field label="Customer (for billable expenses)">
-              <div className="flex gap-2">
-                <div className="flex-1">
-                  <SearchableSelect
-                    options={customers.map((c) => ({
-                      value: c.id || c.customerName,
-                      label: c.customerName || c.name,
-                    }))}
-                    value={formData.customerName}
-                    onChange={(val) => setField("customerName", val)}
-                    placeholder="Select customer"
-                  />
+              <Field label="Status">
+                <SearchableSelect
+                  options={statusOptions}
+                  value={formData.status}
+                  onChange={(val) => setField("status", val)}
+                  placeholder="Select status"
+                  searchPlaceholder="Search status…"
+                />
+              </Field>
+
+              <Field label="Currency">
+                <SearchableSelect
+                  options={currencyOptions}
+                  value={formData.currency}
+                  onChange={(val) => setField("currency", val)}
+                  placeholder="Select currency"
+                  searchPlaceholder="Search currency…"
+                />
+              </Field>
+            </div>
+          </Card>
+
+          {/* ---- Expense ---- */}
+          <Card title="Expense" description="What is being paid and from where">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-x-5 gap-y-4">
+              <Field label="Expense account" required>
+                <SearchableSelect
+                  options={expenseAccountOptions}
+                  value={formData.expenseAccount}
+                  onChange={(val) => setField("expenseAccount", val)}
+                  placeholder="Select an account"
+                  searchPlaceholder="Search accounts…"
+                />
+              </Field>
+
+              <Field label="Amount" required>
+                <CurrencyInput
+                  value={formData.amount}
+                  onChange={(e) => setField("amount", e.target.value)}
+                  currency={formData.currency}
+                />
+              </Field>
+
+              <Field label="Paid through" required>
+                <SearchableSelect
+                  options={paidThroughOptions}
+                  value={formData.paidThrough}
+                  onChange={(val) => setField("paidThrough", val)}
+                  placeholder="Select an account"
+                  searchPlaceholder="Search accounts…"
+                />
+              </Field>
+
+              <Field label="Vendor">
+                <SearchableSelect
+                  options={vendors || []}
+                  value={formData.vendorId}
+                  onChange={handleVendorSelect}
+                  placeholder="Select vendor"
+                  searchPlaceholder="Search vendors…"
+                />
+              </Field>
+            </div>
+          </Card>
+
+          {/* ---- Additional ---- */}
+          <Card
+            title="Additional information"
+            description="Optional context for this profile"
+          >
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-x-5 gap-y-4">
+              <Field label="Customer (for billable expenses)">
+                <div className="flex gap-2">
+                  <div className="flex-1">
+                    <SearchableSelect
+                      options={customers || []}
+                      value={formData.customerId}
+                      onChange={handleCustomerSelect}
+                      placeholder="Select customer"
+                      searchPlaceholder="Search customers…"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    className="px-3 py-2 text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-full hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors"
+                  >
+                    <Search size={14} />
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  className="px-3 py-2 text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-full hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors"
-                >
-                  <Search size={14} />
-                </button>
-              </div>
-            </Field>
+              </Field>
 
-            <Field label="Reporting tags">
+              <Field label="Notes" className="md:col-span-2">
+                <textarea
+                  rows={4}
+                  className={inputCls}
+                  placeholder="Max. 500 characters"
+                  maxLength={500}
+                  value={formData.notes}
+                  onChange={(e) => setField("notes", e.target.value)}
+                />
+              </Field>
+            </div>
+          </Card>
+
+          {/* ---- Footer ---- */}
+          <div className="sticky bottom-0 -mx-4 sm:-mx-6 lg:-mx-8 px-4 sm:px-6 lg:px-8 py-3 bg-gradient-to-t from-gray-50 dark:from-gray-900 via-gray-50/95 dark:via-gray-900/95 to-transparent">
+            <div className="flex items-center justify-end gap-2 pt-2 flex-wrap">
               <button
                 type="button"
-                className="inline-flex items-center gap-1.5 h-9 px-3 text-xs md:text-sm font-medium text-gray-700 dark:text-gray-200 border border-gray-200 dark:border-gray-700 rounded-full hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors w-fit"
+                onClick={() =>
+                  navigate("/admin/accounts/purchases/recurring-expenses")
+                }
+                disabled={submitting}
+                className="px-4 py-1.5 text-xs md:text-sm font-medium text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-full hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors disabled:opacity-60"
               >
-                <Settings size={12} /> Associate tags
+                Cancel
               </button>
-            </Field>
-
-            <Field label="Notes" className="md:col-span-2">
-              <textarea
-                rows={4}
-                className={inputCls}
-                placeholder="Max. 500 characters"
-                maxLength={500}
-                value={formData.notes}
-                onChange={(e) => setField("notes", e.target.value)}
-              />
-            </Field>
+              <button
+                type="submit"
+                disabled={submitting}
+                className="inline-flex items-center gap-1.5 px-4 py-1.5 text-xs md:text-sm font-semibold text-white bg-green-500 hover:bg-green-600 rounded-full shadow-md hover:shadow-lg transition-all disabled:opacity-60"
+              >
+                {submitting && (
+                  <Loader2 size={13} className="animate-spin" />
+                )}
+                {isEdit ? "Save changes" : "Create profile"}
+              </button>
+            </div>
           </div>
-        </Card>
-
-        {/* ---- Footer ---- */}
-        <div className="sticky bottom-0 -mx-4 sm:-mx-6 lg:-mx-8 px-4 sm:px-6 lg:px-8 py-3 bg-gradient-to-t from-gray-50 dark:from-gray-900 via-gray-50/95 dark:via-gray-900/95 to-transparent">
-          <div className="flex items-center justify-end gap-2 pt-2 flex-wrap">
-            <button
-              type="button"
-              onClick={() => navigate("/admin/accounts/purchases/recurring-expenses")}
-              className="px-4 py-1.5 text-xs md:text-sm font-medium text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-full hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              className="px-4 py-1.5 text-xs md:text-sm font-semibold text-white bg-green-500 hover:bg-green-600 rounded-full shadow-md hover:shadow-lg transition-all"
-            >
-              {id ? "Save changes" : "Create profile"}
-            </button>
-          </div>
-        </div>
-      </form>
+        </form>
+      )}
     </div>
   );
 };

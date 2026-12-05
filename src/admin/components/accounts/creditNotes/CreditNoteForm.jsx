@@ -23,18 +23,23 @@ import { showToast } from "../../../components/common/Toast";
 
 const getTaxLabel = (currency) => {
   switch (currency) {
-    case "INR": return "GST %";
+    case "INR":
+      return "GST %";
     case "AED":
-    case "SAR": return "VAT %";
+    case "SAR":
+      return "VAT %";
     case "USD":
     case "EUR":
-    case "GBP": return "Tax %";
-    default: return "Tax %";
+    case "GBP":
+      return "Tax %";
+    default:
+      return "Tax %";
   }
 };
 
 const emptyItem = (currency = "INR", account = "") => ({
   id: `item-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+  itemId: null,
   name: "",
   description: "",
   account,
@@ -63,8 +68,14 @@ const Card = ({ title, description, action, children, className = "" }) => (
     {(title || description || action) && (
       <div className="px-5 sm:px-6 pt-5 pb-1 flex items-start justify-between gap-3">
         <div>
-          {title && <h2 className="text-sm font-semibold text-gray-800 dark:text-gray-100 tracking-tight">{title}</h2>}
-          {description && <p className="text-xs text-gray-500 mt-0.5">{description}</p>}
+          {title && (
+            <h2 className="text-sm font-semibold text-gray-800 dark:text-gray-100 tracking-tight">
+              {title}
+            </h2>
+          )}
+          {description && (
+            <p className="text-xs text-gray-500 mt-0.5">{description}</p>
+          )}
         </div>
         {action}
       </div>
@@ -76,7 +87,9 @@ const Card = ({ title, description, action, children, className = "" }) => (
 const SummaryRow = ({ label, value }) => (
   <div className="flex items-center justify-between">
     <span className="text-gray-600 dark:text-gray-300">{label}</span>
-    <span className="font-medium text-gray-800 dark:text-gray-100 tabular-nums">{value}</span>
+    <span className="font-medium text-gray-800 dark:text-gray-100 tabular-nums">
+      {value}
+    </span>
   </div>
 );
 
@@ -129,7 +142,7 @@ const CreditNoteForm = () => {
 
   /* ---- hydrate from existing note ---- */
   useEffect(() => {
-    if (id && selectedNote && selectedNote.id === id) {
+  if (id && selectedNote && String(selectedNote.id) === String(id)) {
       setFormData({
         creditNoteNumber: selectedNote.creditNoteNumber || "",
         customerId: selectedNote.customerId ?? "",
@@ -149,6 +162,7 @@ const CreditNoteForm = () => {
           selectedNote.items && selectedNote.items.length
             ? selectedNote.items.map((it) => ({
                 id: it.id || emptyItem().id,
+                itemId: it.itemId ?? it.item_id ?? null,
                 name: it.name || "",
                 description: it.description || "",
                 account: it.account || "",
@@ -163,26 +177,49 @@ const CreditNoteForm = () => {
   }, [id, selectedNote]);
 
   /* ---- hydrate defaults for new form ---- */
-  useEffect(() => {
-    if (id || !formOptions.loaded) return;
-    const defaultAccount = formOptions.accounts?.[0]?.value ?? formOptions.accounts?.[0] ?? "";
-    setFormData((prev) => ({
-      ...prev,
-      creditNoteNumber:
-        prev.creditNoteNumber || formOptions.next_credit_note_number || "",
-      currency: prev.currency || formOptions.default_currency || "INR",
-      notes: prev.notes || formOptions.default_notes || "",
-      terms: prev.terms || formOptions.default_terms || "",
-      items:
-        prev.items.length === 1 && !prev.items[0].account
-          ? [{ ...prev.items[0], account: defaultAccount, currency: prev.currency || formOptions.default_currency || "INR" }]
-          : prev.items,
-    }));
-  }, [formOptions.loaded, id]); // eslint-disable-line react-hooks/exhaustive-deps
+ useEffect(() => {
+  if (id || !formOptions.loaded) return;
+  const d = formOptions.defaults || {};
+  const defaultAccount =
+    d.item_account ??
+    formOptions.accounts?.[0]?.value ??
+    formOptions.accounts?.[0] ??
+    "";
+  const defaultCurrency =
+    d.currency ?? formOptions.default_currency ?? "INR";
+
+  setFormData((prev) => ({
+    ...prev,
+    creditNoteNumber:
+      prev.creditNoteNumber || formOptions.next_credit_note_number || "",
+    currency: prev.currency || defaultCurrency,
+    notes: prev.notes || d.customer_notes || formOptions.default_notes || "",
+    terms:
+      prev.terms ||
+      d.terms_and_conditions ||
+      formOptions.default_terms ||
+      "",
+    discountType:
+      d.discount_type === "percent"
+        ? "percentage"
+        : d.discount_type || prev.discountType,
+    items:
+      prev.items.length === 1 && !prev.items[0].account
+        ? [
+            {
+              ...prev.items[0],
+              account: defaultAccount,
+              currency: defaultCurrency,
+            },
+          ]
+        : prev.items,
+  }));
+}, [formOptions.loaded, id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /* ---- fetch customer details when customerId changes ---- */
   useEffect(() => {
-    if (formData.customerId) dispatch(fetchCustomerDetails(formData.customerId));
+    if (formData.customerId)
+      dispatch(fetchCustomerDetails(formData.customerId));
   }, [dispatch, formData.customerId]);
 
   /* ---- sync customer name + base currency from customerDetails ---- */
@@ -195,42 +232,72 @@ const CreditNoteForm = () => {
     }));
   }, [customerDetails]);
 
-  const setField = (key, value) => setFormData((prev) => ({ ...prev, [key]: value }));
+  const setField = (key, value) =>
+    setFormData((prev) => ({ ...prev, [key]: value }));
 
   /* ---- option lists from API ---- */
   const customerOptions = useMemo(
-    () => (formOptions.customers || []).map((c) => ({ value: c.value, label: c.label })),
-    [formOptions.customers]
+    () =>
+      (formOptions.customers || []).map((c) => ({
+        value: c.value,
+        label: c.label,
+      })),
+    [formOptions.customers],
   );
   const currencyOptions = useMemo(
-    () => (formOptions.currencies || ["INR"]).map((c) => ({ value: c, label: c })),
-    [formOptions.currencies]
+    () =>
+      (formOptions.currencies || ["INR"]).map((c) => ({ value: c, label: c })),
+    [formOptions.currencies],
   );
   const accountOptions = useMemo(
     () =>
       (formOptions.accounts || []).map((a) =>
-        typeof a === "string" ? { value: a, label: a } : { value: a.value ?? a.id, label: a.label ?? a.name ?? a.value }
+        typeof a === "string"
+          ? { value: a, label: a }
+          : { value: a.value ?? a.id, label: a.label ?? a.name ?? a.value },
       ),
-    [formOptions.accounts]
+    [formOptions.accounts],
   );
   const salespersonOptions = useMemo(
     () =>
       (formOptions.salespersons || []).map((s) =>
-        typeof s === "string" ? { value: s, label: s } : { value: s.value ?? s.id, label: s.label ?? s.name ?? s.value }
+        typeof s === "string"
+          ? { value: s, label: s }
+          : { value: s.value ?? s.id, label: s.label ?? s.name ?? s.value },
       ),
-    [formOptions.salespersons]
+    [formOptions.salespersons],
   );
   const discountTypeOptions = useMemo(
     () => [
       { value: "percentage", label: "%" },
       { value: "amount", label: formData.currency || "INR" },
     ],
-    [formData.currency]
+    [formData.currency],
   );
+
+  const itemOptions = useMemo(
+  () =>
+    (formOptions.items || []).map((it) =>
+      typeof it === "string"
+        ? { value: it, label: it }
+        : {
+            value: it.value ?? it.id,
+            label: it.label ?? it.name ?? "",
+            rate: Number(it.rate ?? it.selling_price ?? 0),
+            description: it.description ?? it.sales_description ?? "",
+            currency: it.currency ?? it.selling_currency ?? "INR",
+            account: it.account ?? it.sales_account ?? "",
+            tax: Number(it.tax ?? 0),
+          }
+    ),
+  [formOptions.items]
+);
 
   /* ---- customer change ---- */
   const handleCustomerChange = (customerId) => {
-    const match = (formOptions.customers || []).find((c) => String(c.value) === String(customerId));
+    const match = (formOptions.customers || []).find(
+      (c) => String(c.value) === String(customerId),
+    );
     setFormData((prev) => ({
       ...prev,
       customerId,
@@ -245,6 +312,25 @@ const CreditNoteForm = () => {
     next[index] = { ...next[index], [field]: value };
     setFormData((prev) => ({ ...prev, items: next }));
   };
+  const handleItemSelect = (index, val) => {
+  const match = itemOptions.find((it) => String(it.value) === String(val));
+  setFormData((prev) => {
+    const items = [...prev.items];
+    items[index] = match
+      ? {
+          ...items[index],
+          itemId: match.value,
+          name: match.label,
+          rate: Number(match.rate) || 0,
+          description: match.description || items[index].description || "",
+          currency: match.currency || items[index].currency || prev.currency,
+          account: match.account || items[index].account,
+          tax: Number(match.tax) || 0,
+        }
+      : { ...items[index], itemId: null, name: "" };
+    return { ...prev, items };
+  });
+};
   const addItem = () => {
     const account = accountOptions[0]?.value || "";
     setFormData((prev) => ({
@@ -253,21 +339,33 @@ const CreditNoteForm = () => {
     }));
   };
   const removeItem = (index) =>
-    setFormData((prev) => ({ ...prev, items: prev.items.filter((_, i) => i !== index) }));
+    setFormData((prev) => ({
+      ...prev,
+      items: prev.items.filter((_, i) => i !== index),
+    }));
 
   /* ---- totals ---- */
-  const subtotal = formData.items.reduce((a, i) => a + (Number(i.qty) || 0) * (Number(i.rate) || 0), 0);
+  const subtotal = formData.items.reduce(
+    (a, i) => a + (Number(i.qty) || 0) * (Number(i.rate) || 0),
+    0,
+  );
   const taxTotal = formData.items.reduce(
-    (a, i) => a + (Number(i.qty) || 0) * (Number(i.rate) || 0) * ((Number(i.tax) || 0) / 100),
-    0
+    (a, i) =>
+      a +
+      (Number(i.qty) || 0) *
+        (Number(i.rate) || 0) *
+        ((Number(i.tax) || 0) / 100),
+    0,
   );
   const discountAmount =
     formData.discountType === "percentage"
       ? subtotal * ((Number(formData.discount) || 0) / 100)
       : Number(formData.discount) || 0;
-  const finalTotal = subtotal + taxTotal - discountAmount + (Number(formData.adjustment) || 0);
+  const finalTotal =
+    subtotal + taxTotal - discountAmount + (Number(formData.adjustment) || 0);
 
-  const primaryCurrency = formData.items[0]?.currency || formData.currency || "INR";
+  const primaryCurrency =
+    formData.items[0]?.currency || formData.currency || "INR";
   const taxLabel = getTaxLabel(primaryCurrency);
 
   /* ---- submit ---- */
@@ -282,7 +380,9 @@ const CreditNoteForm = () => {
       total: finalTotal,
       creditsRemaining: finalTotal,
     };
-    const action = id ? updateCreditNote({ id, ...payload }) : createCreditNote(payload);
+    const action = id
+      ? updateCreditNote({ id, ...payload })
+      : createCreditNote(payload);
     const res = await dispatch(action);
     if ((id ? updateCreditNote : createCreditNote).fulfilled.match(res)) {
       showToast(id ? "Credit note updated" : "Credit note created", "success");
@@ -333,7 +433,10 @@ const CreditNoteForm = () => {
       ) : (
         <form onSubmit={handleSubmit} className="space-y-4">
           {/* Customer & meta */}
-          <Card title="Customer & details" description="Who the credit note is for">
+          <Card
+            title="Customer & details"
+            description="Who the credit note is for"
+          >
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-x-6 gap-y-5">
               <div className="lg:col-span-2 space-y-4">
                 <Field label="Customer" required>
@@ -348,7 +451,9 @@ const CreditNoteForm = () => {
                     </div>
                     <button
                       type="button"
-                      onClick={() => navigate("/admin/accounts/sales/customers/new")}
+                      onClick={() =>
+                        navigate("/admin/accounts/sales/customers/new")
+                      }
                       className="px-4 py-2 text-xs md:text-sm font-medium text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-full hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors whitespace-nowrap"
                     >
                       + New
@@ -358,7 +463,8 @@ const CreditNoteForm = () => {
                     <p className="text-[11px] text-gray-500 mt-1">
                       Unused credits:{" "}
                       <span className="font-medium text-gray-700 dark:text-gray-300">
-                        {customerDetails.baseCurrency} {Number(customerDetails.unusedCredits || 0).toFixed(2)}
+                        {customerDetails.baseCurrency}{" "}
+                        {Number(customerDetails.unusedCredits || 0).toFixed(2)}
                       </span>
                     </p>
                   )}
@@ -382,7 +488,9 @@ const CreditNoteForm = () => {
                       type="text"
                       className={`${inputCls} pr-10`}
                       value={formData.creditNoteNumber}
-                      onChange={(e) => setField("creditNoteNumber", e.target.value)}
+                      onChange={(e) =>
+                        setField("creditNoteNumber", e.target.value)
+                      }
                     />
                     <button
                       type="button"
@@ -446,49 +554,81 @@ const CreditNoteForm = () => {
           </Card>
 
           {/* Line items */}
-          <Card title="Line items" description="Items being credited" className="!py-0">
+          <Card
+            title="Line items"
+            description="Items being credited"
+            className="!py-0"
+          >
             <div className="overflow-x-auto -mx-5 sm:-mx-6 px-5 sm:px-6">
               <table className="w-full min-w-[950px] border-collapse text-xs md:text-[12.5px]">
                 <thead>
                   <tr className="bg-gray-50 dark:bg-gray-700/50 border-y border-gray-200 dark:border-gray-700">
-                    <th className="text-center text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400 py-2.5 w-10">#</th>
-                    <th className="text-left text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400 py-2.5 px-3">Item</th>
-                    <th className="text-left text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400 py-2.5 px-3 w-40">Account</th>
-                    <th className="text-right text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400 py-2.5 px-3 w-20">Qty</th>
-                    <th className="text-right text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400 py-2.5 px-3 w-24">Rate</th>
-                    <th className="text-left text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400 py-2.5 px-3 w-24">Currency</th>
-                    <th className="text-right text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400 py-2.5 px-3 w-24">{taxLabel}</th>
-                    <th className="text-right text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400 py-2.5 px-3 w-28">Amount</th>
+                    <th className="text-center text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400 py-2.5 w-10">
+                      #
+                    </th>
+                    <th className="text-left text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400 py-2.5 px-3">
+                      Item
+                    </th>
+                    <th className="text-left text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400 py-2.5 px-3 w-40">
+                      Account
+                    </th>
+                    <th className="text-right text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400 py-2.5 px-3 w-24">
+                      Qty
+                    </th>
+                    <th className="text-right text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400 py-2.5 px-3 w-32">
+                      Rate
+                    </th>
+                    <th className="text-left text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400 py-2.5 px-3 w-28">
+                      Currency
+                    </th>
+                    <th className="text-right text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400 py-2.5 px-3 w-24">
+                      {taxLabel}
+                    </th>
+                    <th className="text-right text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400 py-2.5 px-3 w-32">
+                      Amount
+                    </th>
                     <th className="w-10 py-2.5" />
                   </tr>
                 </thead>
 
                 <tbody>
                   {formData.items.map((item, index) => (
-                    <tr key={item.id} className="align-top group border-b border-gray-200 dark:border-gray-700">
-                      <td className="text-center py-3 text-gray-400 tabular-nums">{index + 1}</td>
+                    <tr
+                      key={item.id}
+                      className="align-top group border-b border-gray-200 dark:border-gray-700"
+                    >
+                      <td className="text-center py-3 text-gray-400 tabular-nums">
+                        {index + 1}
+                      </td>
 
                       <td className="py-3 px-3">
-                        <input
-                          type="text"
-                          placeholder="Item name"
-                          className="w-full px-2 py-1.5 text-xs md:text-[12.5px] bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-md text-gray-800 dark:text-gray-100 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-green-500/30 focus:border-green-400 transition font-medium"
-                          value={item.name}
-                          onChange={(e) => handleItemChange(index, "name", e.target.value)}
+                        <SearchableSelect
+                          value={item.itemId ?? ""}
+                          onChange={(val) => handleItemSelect(index, val)}
+                          options={itemOptions}
+                          placeholder="Select item…"
                         />
                         <input
                           type="text"
                           placeholder="Description (optional)"
                           className="w-full mt-1 px-2 py-1 text-[11.5px] bg-transparent border border-transparent hover:border-gray-200 dark:hover:border-gray-600 focus:border-green-400 focus:bg-white dark:focus:bg-gray-900 rounded-md text-gray-600 dark:text-gray-300 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-green-500/20 transition"
                           value={item.description}
-                          onChange={(e) => handleItemChange(index, "description", e.target.value)}
+                          onChange={(e) =>
+                            handleItemChange(
+                              index,
+                              "description",
+                              e.target.value,
+                            )
+                          }
                         />
                       </td>
 
                       <td className="py-3 px-3">
                         <SearchableSelect
                           value={item.account}
-                          onChange={(val) => handleItemChange(index, "account", val)}
+                          onChange={(val) =>
+                            handleItemChange(index, "account", val)
+                          }
                           options={accountOptions}
                           placeholder="Account"
                           clearable={false}
@@ -501,7 +641,13 @@ const CreditNoteForm = () => {
                           min="0"
                           className="w-full px-2 py-1.5 text-xs md:text-[12.5px] text-right bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-md text-gray-800 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-green-500/30 focus:border-green-400 transition tabular-nums"
                           value={item.qty}
-                          onChange={(e) => handleItemChange(index, "qty", Number(e.target.value))}
+                          onChange={(e) =>
+                            handleItemChange(
+                              index,
+                              "qty",
+                              Number(e.target.value),
+                            )
+                          }
                         />
                       </td>
 
@@ -511,14 +657,22 @@ const CreditNoteForm = () => {
                           min="0"
                           className="w-full px-2 py-1.5 text-xs md:text-[12.5px] text-right bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-md text-gray-800 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-green-500/30 focus:border-green-400 transition tabular-nums"
                           value={item.rate}
-                          onChange={(e) => handleItemChange(index, "rate", Number(e.target.value))}
+                          onChange={(e) =>
+                            handleItemChange(
+                              index,
+                              "rate",
+                              Number(e.target.value),
+                            )
+                          }
                         />
                       </td>
 
                       <td className="py-3 px-3">
                         <SearchableSelect
                           value={item.currency}
-                          onChange={(val) => handleItemChange(index, "currency", val)}
+                          onChange={(val) =>
+                            handleItemChange(index, "currency", val)
+                          }
                           options={currencyOptions}
                           clearable={false}
                         />
@@ -530,7 +684,13 @@ const CreditNoteForm = () => {
                           min="0"
                           className="w-full px-2 py-1.5 text-xs md:text-[12.5px] text-right bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-md text-gray-800 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-green-500/30 focus:border-green-400 transition tabular-nums"
                           value={item.tax}
-                          onChange={(e) => handleItemChange(index, "tax", Number(e.target.value))}
+                          onChange={(e) =>
+                            handleItemChange(
+                              index,
+                              "tax",
+                              Number(e.target.value),
+                            )
+                          }
                         />
                       </td>
 
@@ -598,12 +758,16 @@ const CreditNoteForm = () => {
 
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-1.5 flex-1">
-                    <span className="text-gray-600 dark:text-gray-300 whitespace-nowrap">Discount</span>
+                    <span className="text-gray-600 dark:text-gray-300 whitespace-nowrap">
+                      Discount
+                    </span>
                     <input
                       type="number"
                       className="w-16 px-1.5 py-1 text-[11.5px] text-right bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-md text-gray-800 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-green-500/30 focus:border-green-400 tabular-nums"
                       value={formData.discount}
-                      onChange={(e) => setField("discount", Number(e.target.value))}
+                      onChange={(e) =>
+                        setField("discount", Number(e.target.value))
+                      }
                     />
                     <div className="w-24">
                       <SearchableSelect
@@ -619,16 +783,23 @@ const CreditNoteForm = () => {
                   </span>
                 </div>
 
-                <SummaryRow label={taxLabel.replace(" %", "")} value={taxTotal.toFixed(2)} />
+                <SummaryRow
+                  label={taxLabel.replace(" %", "")}
+                  value={taxTotal.toFixed(2)}
+                />
 
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-1.5">
-                    <span className="text-gray-600 dark:text-gray-300">Adjustment</span>
+                    <span className="text-gray-600 dark:text-gray-300">
+                      Adjustment
+                    </span>
                     <input
                       type="number"
                       className="w-20 px-1.5 py-1 text-[11.5px] text-right bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-md text-gray-800 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-green-500/30 focus:border-green-400 tabular-nums"
                       value={formData.adjustment}
-                      onChange={(e) => setField("adjustment", Number(e.target.value))}
+                      onChange={(e) =>
+                        setField("adjustment", Number(e.target.value))
+                      }
                     />
                   </div>
                   <span className="font-medium text-gray-700 dark:text-gray-300 tabular-nums">
@@ -694,7 +865,8 @@ const CreditNoteForm = () => {
           const res = await dispatch(updateNumberPreferences(data));
           if (updateNumberPreferences.fulfilled.match(res)) {
             showToast("Number preferences saved", "success");
-            if (res.payload.nextNumber) setField("creditNoteNumber", res.payload.nextNumber);
+            if (res.payload.nextNumber)
+              setField("creditNoteNumber", res.payload.nextNumber);
             setIsNumberSettingsOpen(false);
           } else {
             showToast(res.payload || "Failed to save preferences", "error");

@@ -360,6 +360,20 @@ export const exportTimesheetsPdf = createAsyncThunk(
   }
 );
 
+export const importTimesheets = createAsyncThunk(
+  "timesheets/importTimesheets",
+  async (formData, { rejectWithValue }) => {
+    try {
+      const { data } = await apiClient.post(`${BASE}/import`, formData, {
+        headers: { "Content-Type": "multipart/form-data" },
+      });
+      return data?.data ?? data ?? {};
+    } catch (err) {
+      return rejectWithValue(apiError(err, "Failed to import timesheets"));
+    }
+  }
+);
+
 /* ---------- slice ---------- */
 
 const initialState = {
@@ -577,7 +591,19 @@ const timesheetsSlice = createSlice({
       .addCase(exportTimesheetsPdf.rejected, (state, action) => {
         state.exporting = false;
         state.error = action.payload;
-      });
+      })
+            /* import */
+      .addCase(importTimesheets.pending, (state) => {
+        state.submitting = true;
+        state.error = null;
+      })
+      .addCase(importTimesheets.fulfilled, (state) => {
+        state.submitting = false;
+      })
+      .addCase(importTimesheets.rejected, (state, action) => {
+        state.submitting = false;
+        state.error = action.payload;
+      })
   },
 });
 

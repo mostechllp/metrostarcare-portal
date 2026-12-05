@@ -1,18 +1,56 @@
 // src/admin/pages/accounts/RecurringBillsPage.jsx
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { useDispatch, useSelector } from "react-redux";
-import { deleteRecurringBill } from "../../store/slices/accounts/recurringBillsSlice";
+import {
+  fetchRecurringBills,
+  fetchRecurringBillFormOptions,
+  deleteRecurringBill,
+  updateRecurringBillStatus,
+  generateRecurringBillNow,
+  exportRecurringBills,
+  importRecurringBills,
+  downloadRecurringBillImportTemplate,
+  clearError,
+} from "../../store/slices/accounts/recurringBillsSlice";
 import {
   Plus, ChevronDown, CheckCircle2, FileText,
   Edit2, X, ArrowRight, RefreshCw, Eye, Trash2,
-  Search, ArrowUpDown, Repeat,
-  Columns,
+  Search, ArrowUpDown, Repeat, Columns, AlertCircle,
+  Download, Upload,
 } from "lucide-react";
 import ConfirmModal from "../../components/common/ConfirmModal";
 import CustomizeColumnsModal from "../../../components/common/CustomizeColumnsModal";
+import ExportModal from "../../../components/common/ExportModal";
+import ImportModal from "../../../components/common/ImportModal";
+import { showToast } from "../../../components/common/Toast";
 
 /* ---------- primitives ---------- */
+
+const RECURRING_BILL_IMPORT_COLUMNS = [
+  "Profile Name",
+  "Vendor",
+  "Repeat Every",
+  "Start Date",
+  "End Date",
+  "Never Expires",
+  "Accounts Payable",
+  "Payment Terms",
+  "Currency",
+  "Status",
+  "Notes",
+];
+
+const downloadBlob = (blob, filename) => {
+  const url = window.URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => window.URL.revokeObjectURL(url), 1000);
+};
 
 const ALL_COLUMNS = [
   { id: "profileName", label: "Profile name", locked: true },
@@ -111,7 +149,17 @@ const DetailItem = ({ label, value }) => (
 const RecurringBillsPage = () => {
   const navigate = useNavigate();
   const dispatch = useDispatch();
-  const bills = useSelector((s) => s.recurringBills.recurringBills) || [];
+
+  // ---- Real API state ----
+  const {
+    recurringBills: bills = [],
+    loading,
+    error,
+    pagination,
+    summary,
+    generating,
+    formOptions,
+  } = useSelector((s) => s.recurringBills);
 
   // UI State
   const [searchQuery, setSearchQuery] = useState("");
@@ -125,8 +173,10 @@ const RecurringBillsPage = () => {
   const [statusFilter, setStatusFilter] = useState("all");
   const [sortBy, setSortBy] = useState("name_asc");
 
-  // Column Customization State
+  // Column & Modal State
   const [isColumnModalOpen, setIsColumnModalOpen] = useState(false);
+  const [isExportModalOpen, setIsExportModalOpen] = useState(false);
+  const [isImportModalOpen, setIsImportModalOpen] = useState(false);
   const [visibleColumns, setVisibleColumns] = useState(
     ALL_COLUMNS.reduce((acc, col) => ({ ...acc, [col.id]: true }), {})
   );
@@ -134,6 +184,18 @@ const RecurringBillsPage = () => {
   const toggleColumn = (id) => {
     setVisibleColumns((prev) => ({ ...prev, [id]: !prev[id] }));
   };
+
+  // ---- Load real data on mount ----
+  useEffect(() => {
+    dispatch(fetchRecurringBills({ page: pagination.currentPage }));
+    if (!formOptions.loaded) {
+      dispatch(fetchRecurringBillFormOptions());
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dispatch]);
+
+  // Clear any stale error on unmount
+  useEffect(() => () => { dispatch(clearError()); }, [dispatch]);
 
   // Filtering & Sorting Logic
   const processedBills = useMemo(() => {
@@ -190,12 +252,97 @@ const RecurringBillsPage = () => {
     setDeleteError(null);
   };
 
-  const total = bills.length;
-  const active = bills.filter((b) => b.status === "Active").length;
-  const stopped = bills.filter((b) => b.status === "Stopped").length;
-  const drafts = bills.filter((b) => b.status === "Draft").length;
+  const handleGenerateBill = async () => {
+    if (!selectedBill) return;
+    try {
+      const res = await dispatch(generateRecurringBillNow(selectedBill.id)).unwrap();
+      if (res.profile) {
+        setSelectedBill(res.profile);
+      }
+      if (res.billId) {
+        navigate(`/admin/accounts/purchases/bills/edit/${res.billId}`);
+      } else {
+        showToast(res.message || "Bill generated successfully", "success");
+      }
+    } catch (e) {
+      showToast(typeof e === "string" ? e : e?.message || "Failed to generate bill", "error");
+    }
+  };
+
+  const handleToggleStatus = async () => {
+    if (!selectedBill) return;
+    const nextStatus = selectedBill.status === "Active" ? "Stopped" : "Active";
+    try {
+      const updated = await dispatch(
+        updateRecurringBillStatus({
+          id: selectedBill.id,
+          status: nextStatus,
+        })
+      ).unwrap();
+      setSelectedBill(updated);
+      showToast(`Profile ${nextStatus.toLowerCase()}`, "success");
+    } catch (e) {
+      showToast(typeof e === "string" ? e : e?.message || "Failed to update status", "error");
+    }
+  };
+
+  const handleExport = async (format) => {
+    const result = await dispatch(
+      exportRecurringBills({
+        search: searchQuery.trim() || undefined,
+        status: statusFilter !== "all" ? statusFilter : undefined,
+        sort: sortBy,
+        format: format === "excel" ? "xlsx" : format,
+      })
+    );
+
+    if (exportRecurringBills.fulfilled.match(result)) {
+      const { blob, filename } = result.payload;
+      downloadBlob(blob, filename);
+      showToast("Export downloaded successfully", "success");
+    } else {
+      throw new Error(result.payload || "Export failed");
+    }
+  };
+
+  const handleImport = async (formData) => {
+    const file = formData?.get?.("file") ?? formData;
+    if (!file) throw new Error("No file provided");
+
+    const result = await dispatch(importRecurringBills(file));
+    if (importRecurringBills.fulfilled.match(result)) {
+      dispatch(fetchRecurringBills({ page: pagination.currentPage }));
+      showToast("Recurring bills imported successfully", "success");
+    } else {
+      throw new Error(result.payload || "Import failed");
+    }
+  };
+
+  const handleDownloadTemplate = async (format = "csv") => {
+    try {
+      const res = await dispatch(
+        downloadRecurringBillImportTemplate(format)
+      ).unwrap();
+      downloadBlob(res.blob, res.filename);
+    } catch (err) {
+      showToast(
+        typeof err === "string" ? err : "Could not download the template",
+        "error"
+      );
+    }
+  };
+
+  // Use backend summary when available, fall back to computed counts
+  const total = summary?.total ?? pagination.total ?? bills.length;
+  const active = summary?.active ?? bills.filter((b) => b.status === "Active").length;
+  const stopped = summary?.stopped ?? bills.filter((b) => b.status === "Stopped").length;
+  const drafts = summary?.draft ?? summary?.drafts ?? bills.filter((b) => b.status === "Draft").length;
 
   const hasActiveFilters = statusFilter !== "all";
+
+  // Status options from API form-options (fallback to defaults)
+  const statusOptions =
+    formOptions.statuses?.length ? formOptions.statuses : ["Active", "Stopped", "Draft"];
 
   return (
     <div className="w-full overflow-x-hidden px-2 md:px-4">
@@ -222,6 +369,22 @@ const RecurringBillsPage = () => {
 
         <div className="flex flex-wrap items-center gap-2">
           <button
+            type="button"
+            onClick={() => setIsImportModalOpen(true)}
+            className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 text-xs md:text-sm font-medium text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-full hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors"
+          >
+            <Upload size={14} /> Import
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setIsExportModalOpen(true)}
+            className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 text-xs md:text-sm font-medium text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-full hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors"
+          >
+            <Download size={14} /> Export
+          </button>
+
+          <button
             onClick={() => navigate("/admin/accounts/purchases/recurring-bills/new")}
             className="inline-flex items-center gap-1.5 px-4 py-1.5 text-xs md:text-sm font-semibold text-white bg-green-500 hover:bg-green-600 rounded-full shadow-md hover:shadow-lg transition-all"
           >
@@ -230,8 +393,27 @@ const RecurringBillsPage = () => {
         </div>
       </div>
 
-      {/* ---- Empty / Table ---- */}
-      {total === 0 ? (
+      {/* ---- Loading / Error / Empty / Table ---- */}
+      {loading && bills.length === 0 ? (
+        <Card className="py-16 text-center">
+          <RefreshCw className="animate-spin mx-auto text-green-500 mb-3" size={22} />
+          <p className="text-sm text-gray-500">Loading recurring bills…</p>
+        </Card>
+      ) : error ? (
+        <Card className="py-16 px-6 text-center">
+          <AlertCircle className="mx-auto text-red-500 mb-3" size={24} />
+          <p className="text-sm font-medium text-gray-800 dark:text-gray-100 mb-1">
+            Couldn't load recurring bills
+          </p>
+          <p className="text-xs text-gray-500 mb-4">{String(error)}</p>
+          <button
+            onClick={() => dispatch(fetchRecurringBills({ page: pagination.currentPage }))}
+            className="inline-flex items-center gap-1.5 px-4 py-1.5 text-xs font-semibold text-white bg-green-500 hover:bg-green-600 rounded-full"
+          >
+            <RefreshCw size={13} /> Retry
+          </button>
+        </Card>
+      ) : total === 0 ? (
         <EmptyState onCreate={() => navigate("/admin/accounts/purchases/recurring-bills/new")} />
       ) : (
         <Card className="overflow-hidden">
@@ -277,16 +459,20 @@ const RecurringBillsPage = () => {
                 ))}
               </select>
 
-              {/* Status Filter */}
+              {/* Status Filter — options from API */}
               <select
                 value={statusFilter}
                 onChange={(e) => setStatusFilter(e.target.value)}
                 className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-600 rounded-full px-3 py-1 text-xs text-gray-700 dark:text-gray-200 outline-none focus:border-green-400 cursor-pointer"
               >
                 <option value="all">Status: Any</option>
-                <option value="Active">Active</option>
-                <option value="Stopped">Stopped</option>
-                <option value="Draft">Draft</option>
+                {statusOptions.map((s) => {
+                  const val = typeof s === "string" ? s : s.value;
+                  const lbl = typeof s === "string" ? s : s.label;
+                  return (
+                    <option key={val} value={val}>{lbl}</option>
+                  );
+                })}
               </select>
 
               {hasActiveFilters && (
@@ -296,6 +482,12 @@ const RecurringBillsPage = () => {
                 >
                   Clear Filters
                 </button>
+              )}
+
+              {loading && bills.length > 0 && (
+                <span className="inline-flex items-center gap-1 text-xs text-gray-400 ml-auto">
+                  <RefreshCw size={12} className="animate-spin" /> Refreshing…
+                </span>
               )}
             </div>
           </div>
@@ -478,8 +670,23 @@ const RecurringBillsPage = () => {
                 >
                   <Edit2 size={13} /> Edit
                 </button>
-                <button className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs md:text-sm font-medium text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-full hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors">
-                  <FileText size={13} /> Create bill
+                <button
+                  onClick={handleGenerateBill}
+                  disabled={generating}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs md:text-sm font-medium text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-full hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors disabled:opacity-50"
+                >
+                  {generating ? (
+                    <RefreshCw size={13} className="animate-spin" />
+                  ) : (
+                    <FileText size={13} />
+                  )}
+                  {generating ? "Generating…" : "Create bill"}
+                </button>
+                <button
+                  onClick={handleToggleStatus}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs md:text-sm font-medium text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-full hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors"
+                >
+                  {selectedBill.status === "Active" ? "Stop" : "Activate"}
                 </button>
                 <button
                   onClick={() => setSelectedBill(null)}
@@ -556,40 +763,137 @@ const RecurringBillsPage = () => {
                     </div>
                   </Card>
 
-                  {/* Child bills */}
+                  {/* Child bills — real API data */}
                   <Card>
                     <div className="px-4 pt-4 pb-2 flex items-center justify-between">
                       <SectionLabel>Child bills</SectionLabel>
                       <ChevronDown size={12} className="text-gray-400" />
                     </div>
-                    <div className="flex flex-col items-center justify-center text-center py-10 px-6">
-                      <div className="w-9 h-9 mb-3 rounded-full bg-gray-100 dark:bg-gray-700 flex items-center justify-center">
-                        <RefreshCw size={14} className="text-gray-400" />
+                    {selectedBill.childBills?.length ? (
+                      <ul className="px-4 pb-4 divide-y divide-gray-100 dark:divide-gray-700">
+                        {selectedBill.childBills.map((cb) => (
+                          <li
+                            key={cb.id}
+                            className="py-2 flex items-center justify-between text-xs gap-2"
+                          >
+                            <span className="font-medium text-gray-800 dark:text-gray-100 truncate">
+                              {cb.bill_number ?? cb.billNumber ?? `#${cb.id}`}
+                            </span>
+                            <span className="text-gray-500 whitespace-nowrap">
+                              {cb.bill_date ??
+                                cb.billDate ??
+                                cb.created_at?.slice(0, 10) ??
+                                "—"}
+                            </span>
+                            <span className="font-semibold tabular-nums text-gray-800 dark:text-gray-100">
+                              ₹{Number(cb.total ?? 0).toFixed(2)}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <div className="flex flex-col items-center justify-center text-center py-10 px-6">
+                        <div className="w-9 h-9 mb-3 rounded-full bg-gray-100 dark:bg-gray-700 flex items-center justify-center">
+                          <RefreshCw size={14} className="text-gray-400" />
+                        </div>
+                        <p className="text-xs md:text-[12.5px] text-gray-500 leading-relaxed">
+                          No child bills yet.
+                          {selectedBill.nextBillDate && (
+                            <>
+                              {" "}Next generation on{" "}
+                              <span className="font-medium text-gray-700 dark:text-gray-300">
+                                {selectedBill.nextBillDate}
+                              </span>
+                              .
+                            </>
+                          )}
+                        </p>
                       </div>
-                      <p className="text-xs md:text-[12.5px] text-gray-500 leading-relaxed">
-                        Child bills for this profile will begin on{" "}
-                        <span className="font-medium text-gray-700 dark:text-gray-300">
-                          {selectedBill.nextBillDate}
-                        </span>
-                        .
-                      </p>
-                    </div>
+                    )}
                   </Card>
                 </>
               )}
 
-              {activeTab !== "Overview" && (
-                <div className="flex flex-col items-center justify-center text-center py-20">
-                  <div className="w-10 h-10 mb-3 rounded-full bg-gray-100 dark:bg-gray-700 flex items-center justify-center">
-                    <FileText size={16} className="text-gray-400" />
+              {activeTab === "Next bill" && (
+                selectedBill.childBills?.length ? (
+                  <Card>
+                    <div className="px-4 pt-4">
+                      <SectionLabel>Upcoming child bills</SectionLabel>
+                    </div>
+                    <ul className="px-4 pb-4 divide-y divide-gray-100 dark:divide-gray-700">
+                      {selectedBill.childBills.map((cb) => (
+                        <li
+                          key={cb.id}
+                          className="py-2 flex items-center justify-between text-xs gap-2"
+                        >
+                          <span className="font-medium text-gray-800 dark:text-gray-100 truncate">
+                            {cb.bill_number ?? cb.billNumber ?? `#${cb.id}`}
+                          </span>
+                          <span className="text-gray-500 whitespace-nowrap">
+                            {cb.bill_date ??
+                              cb.billDate ??
+                              cb.created_at?.slice(0, 10) ??
+                              "—"}
+                          </span>
+                          <span className="font-semibold tabular-nums text-gray-800 dark:text-gray-100">
+                            ₹{Number(cb.total ?? 0).toFixed(2)}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  </Card>
+                ) : (
+                  <div className="flex flex-col items-center justify-center text-center py-20">
+                    <div className="w-10 h-10 mb-3 rounded-full bg-gray-100 dark:bg-gray-700 flex items-center justify-center">
+                      <FileText size={16} className="text-gray-400" />
+                    </div>
+                    <p className="text-sm font-medium text-gray-700 dark:text-gray-200 mb-1">
+                      No data
+                    </p>
+                    <p className="text-xs text-gray-500">
+                      Nothing to show under {activeTab} yet.
+                    </p>
                   </div>
-                  <p className="text-sm font-medium text-gray-700 dark:text-gray-200 mb-1">
-                    No data
-                  </p>
-                  <p className="text-xs text-gray-500">
-                    Nothing to show under {activeTab} yet.
-                  </p>
-                </div>
+                )
+              )}
+
+              {activeTab === "Recent activities" && (
+                selectedBill.recentActivities?.length ? (
+                  <Card>
+                    <div className="px-4 pt-4">
+                      <SectionLabel>Recent activities</SectionLabel>
+                    </div>
+                    <ul className="px-4 pb-4 divide-y divide-gray-100 dark:divide-gray-700">
+                      {selectedBill.recentActivities.map((act, i) => (
+                        <li key={act.id ?? i} className="py-2 text-xs">
+                          <p className="font-medium text-gray-800 dark:text-gray-100">
+                            {act.title ?? act.action ?? act.type ?? "Activity"}
+                          </p>
+                          <p className="text-gray-500">
+                            {act.description ?? act.message ?? ""}
+                          </p>
+                          <p className="text-[10px] text-gray-400 mt-0.5">
+                            {act.created_at?.slice(0, 19).replace("T", " ") ??
+                              act.date ??
+                              ""}
+                          </p>
+                        </li>
+                      ))}
+                    </ul>
+                  </Card>
+                ) : (
+                  <div className="flex flex-col items-center justify-center text-center py-20">
+                    <div className="w-10 h-10 mb-3 rounded-full bg-gray-100 dark:bg-gray-700 flex items-center justify-center">
+                      <FileText size={16} className="text-gray-400" />
+                    </div>
+                    <p className="text-sm font-medium text-gray-700 dark:text-gray-200 mb-1">
+                      No data
+                    </p>
+                    <p className="text-xs text-gray-500">
+                      Nothing to show under {activeTab} yet.
+                    </p>
+                  </div>
+                )
               )}
             </div>
           </aside>
@@ -611,6 +915,24 @@ const RecurringBillsPage = () => {
         confirmText={isDeleting ? "Deleting…" : "Delete"}
         variant="danger"
         isLoading={isDeleting}
+      />
+
+      <ExportModal
+        isOpen={isExportModalOpen}
+        onClose={() => setIsExportModalOpen(false)}
+        onExport={handleExport}
+        title="Export recurring bills"
+        totalRecords={total}
+        formats={["csv", "excel", "pdf"]}
+      />
+
+      <ImportModal
+        isOpen={isImportModalOpen}
+        onClose={() => setIsImportModalOpen(false)}
+        onImport={handleImport}
+        onDownloadTemplate={handleDownloadTemplate}
+        title="Import recurring bills"
+        columns={RECURRING_BILL_IMPORT_COLUMNS}
       />
     </div>
   );
