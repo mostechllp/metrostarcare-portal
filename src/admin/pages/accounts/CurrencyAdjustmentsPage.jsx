@@ -1,15 +1,30 @@
 // src/admin/pages/accounts/CurrencyAdjustmentsPage.jsx
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { useDispatch, useSelector } from "react-redux";
 import {
+  fetchCurrencyAdjustments,
+  fetchCurrencyAdjustmentFormOptions,
   addAdjustment,
   deleteAdjustment,
+  clearError,
 } from "../../store/slices/accounts/currencyAdjustmentsSlice";
 import {
-  Plus, ChevronDown, X, Filter, Trash2, UserPlus,
-  TrendingUp, Coins,
+  Plus, ChevronDown, X, Trash2, UserPlus,
+  TrendingUp, Coins, Loader2,
 } from "lucide-react";
 import ConfirmModal from "../../components/common/ConfirmModal";
+import DateInput from "../../components/common/DateInput";
+import SearchableSelect from "../../../components/common/SearchableSelect";
+import { showToast } from "../../../components/common/Toast";
+
+const PERIOD_OPTIONS = [
+  { value: "all", label: "All periods" },
+  { value: "today", label: "Today" },
+  { value: "this_week", label: "This week" },
+  { value: "this_month", label: "This month" },
+  { value: "this_quarter", label: "This quarter" },
+  { value: "this_year", label: "This year" },
+];
 
 const inputCls =
   "w-full px-3 py-2 text-sm bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-gray-800 dark:text-gray-100 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-green-500/20 focus:border-green-400 transition";
@@ -66,58 +81,164 @@ const IconAction = ({ icon: Icon, label, onClick, tone = "default" }) => {
 
 const CurrencyAdjustmentsPage = () => {
   const dispatch = useDispatch();
-  const adjustments = useSelector((state) => state.currencyAdjustments.adjustments);
-  const isLoading = useSelector((state) => state.currencyAdjustments.loading);
+  const {
+    adjustments,
+    formOptions,
+    pagination,
+    summary,
+    loading: isLoading,
+    optionsLoading,
+    submitting,
+    deleting: isDeleting,
+    error,
+  } = useSelector((state) => state.currencyAdjustments);
 
+  const [period, setPeriod] = useState("all");
+  const [currentPage, setCurrentPage] = useState(1);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState(null);
-  const [isDeleting, setIsDeleting] = useState(false);
+  const [formError, setFormError] = useState(null);
 
   const [formData, setFormData] = useState({
-    currency: "AED- UAE Dirham",
+    currencyCode: "",
+    currencyName: "",
     date: new Date().toISOString().split("T")[0],
-    exchangeRate: "25.870544",
+    exchangeRate: "",
     notes: "",
   });
+
+  useEffect(() => {
+    if (!formOptions.loaded) {
+      dispatch(fetchCurrencyAdjustmentFormOptions());
+    }
+  }, [dispatch, formOptions.loaded]);
+
+  useEffect(() => {
+    dispatch(
+      fetchCurrencyAdjustments({ period, page: currentPage, per_page: 15 })
+    );
+  }, [dispatch, period, currentPage]);
+
+  useEffect(() => {
+    if (!error) return;
+    const t = setTimeout(() => dispatch(clearError()), 5000);
+    return () => clearTimeout(t);
+  }, [error, dispatch]);
+
+  const baseCurrency = formOptions.baseCurrency || "INR";
+
+  const openNewModal = () => {
+    const first = formOptions.currencies?.[0];
+    setFormError(null);
+    setFormData({
+      currencyCode: first?.code || "",
+      currencyName: first?.name || "",
+      date: new Date().toISOString().split("T")[0],
+      exchangeRate: first?.exchangeRate || "",
+      notes: "",
+    });
+    setIsModalOpen(true);
+  };
 
   const setField = (key, value) =>
     setFormData((prev) => ({ ...prev, [key]: value }));
 
+  const handleCurrencyChange = (val) => {
+    const match = (formOptions.currencies || []).find(
+      (c) => String(c.value) === String(val) || String(c.code) === String(val)
+    );
+    setFormData((prev) => ({
+      ...prev,
+      currencyCode: match?.code || val || "",
+      currencyName: match?.name || "",
+      exchangeRate: match?.exchangeRate || prev.exchangeRate,
+    }));
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!formData.currency || !formData.exchangeRate || !formData.notes) return;
+    setFormError(null);
 
-    await dispatch(addAdjustment(formData)).unwrap();
-    setIsModalOpen(false);
-    setFormData({
-      currency: "AED- UAE Dirham",
-      date: new Date().toISOString().split("T")[0],
-      exchangeRate: "25.870544",
-      notes: "",
-    });
+    if (!formData.currencyCode || !formData.currencyName) {
+      setFormError("Please select a foreign currency.");
+      return;
+    }
+    if (formData.currencyCode.toUpperCase() === baseCurrency.toUpperCase()) {
+      setFormError(`Currency cannot be the base currency (${baseCurrency}).`);
+      return;
+    }
+    if (!formData.date) {
+      setFormError("Please select an adjustment date.");
+      return;
+    }
+    const rateNum = Number(formData.exchangeRate);
+    if (!Number.isFinite(rateNum) || rateNum <= 0) {
+      setFormError("Exchange rate must be greater than 0.");
+      return;
+    }
+    if (!formData.notes.trim()) {
+      setFormError("Please enter notes.");
+      return;
+    }
+    if (formData.notes.length > 500) {
+      setFormError("Notes cannot exceed 500 characters.");
+      return;
+    }
+
+    try {
+      await dispatch(addAdjustment(formData)).unwrap();
+      setIsModalOpen(false);
+      showToast("Currency adjustment recorded", "success");
+      dispatch(
+        fetchCurrencyAdjustments({ period, page: currentPage, per_page: 15 })
+      );
+    } catch (err) {
+      setFormError(
+        typeof err === "string" ? err : err?.message || "Failed to record adjustment."
+      );
+    }
   };
 
   const handleDeleteConfirm = async () => {
     if (!deleteTarget) return;
-    setIsDeleting(true);
     try {
       await dispatch(deleteAdjustment(deleteTarget.id)).unwrap();
-      setIsDeleting(false);
       setDeleteTarget(null);
+      showToast("Currency adjustment deleted", "success");
+      dispatch(
+        fetchCurrencyAdjustments({ period, page: currentPage, per_page: 15 })
+      );
     } catch (err) {
-      setIsDeleting(false);
+      showToast(
+        typeof err === "string" ? err : err?.message || "Failed to delete adjustment.",
+        "error"
+      );
     }
   };
 
-  const currencyCode = formData.currency.split("-")[0].trim();
+  const currencyCode = formData.currencyCode || "FCY";
 
-  const totalAdjustments = adjustments.length;
-  const gainCount = adjustments.filter((a) => a.gainLoss >= 0).length;
-  const lossCount = adjustments.filter((a) => a.gainLoss < 0).length;
-  const netGainLoss = adjustments.reduce((s, a) => s + (Number(a.gainLoss) || 0), 0);
+  const totalAdjustments =
+    summary?.total_count ?? pagination.total ?? adjustments.length;
+  const gainCount =
+    summary?.gain_count ?? adjustments.filter((a) => a.gainLoss >= 0).length;
+  const lossCount =
+    summary?.loss_count ?? adjustments.filter((a) => a.gainLoss < 0).length;
+  const netGainLoss =
+    summary?.net_gain_loss ??
+    adjustments.reduce((s, a) => s + (Number(a.gainLoss) || 0), 0);
 
   return (
     <div className="w-full overflow-x-hidden">
+      {error && (
+        <div className="mb-4 flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 dark:border-red-800 dark:bg-red-900/20 px-4 py-3 text-sm text-red-700 dark:text-red-300">
+          <span className="flex-1">{String(error)}</span>
+          <button onClick={() => dispatch(clearError())} aria-label="Dismiss">
+            <X size={16} />
+          </button>
+        </div>
+      )}
+
       {/* ---- Stats Cards ---- */}
       <div className="stats-grid grid grid-cols-2 md:grid-cols-4 gap-3 md:gap-4 mb-6">
         <MiniStat label="Total Adjustments" value={totalAdjustments} icon="fas fa-coins" color="green" />
@@ -150,7 +271,7 @@ const CurrencyAdjustmentsPage = () => {
             <UserPlus size={13} /> Find accountants
           </GhostBtn>
           <button
-            onClick={() => setIsModalOpen(true)}
+            onClick={openNewModal}
             className="inline-flex items-center gap-1.5 px-4 py-1.5 text-xs md:text-sm font-semibold text-white bg-green-500 hover:bg-green-600 rounded-full shadow-md hover:shadow-lg transition-all"
           >
             <Plus size={14} /> New Adjustment
@@ -158,8 +279,12 @@ const CurrencyAdjustmentsPage = () => {
         </div>
       </div>
 
-      {/* ---- Empty / Table ---- */}
-      {totalAdjustments === 0 ? (
+      {/* ---- Empty / Loading / Table ---- */}
+      {isLoading && adjustments.length === 0 ? (
+        <Card className="py-16 px-6 flex items-center justify-center">
+          <Loader2 size={28} className="animate-spin text-green-500" />
+        </Card>
+      ) : totalAdjustments === 0 && period === "all" ? (
         <Card className="py-16 px-6">
           <div className="max-w-md mx-auto text-center">
             <div className="w-14 h-14 mx-auto mb-5 rounded-full bg-gray-100 dark:bg-gray-700 flex items-center justify-center">
@@ -173,7 +298,7 @@ const CurrencyAdjustmentsPage = () => {
               exchange rates across your foreign-currency accounts.
             </p>
             <button
-              onClick={() => setIsModalOpen(true)}
+              onClick={openNewModal}
               className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-semibold text-white bg-green-500 hover:bg-green-600 rounded-full shadow-md hover:shadow-lg transition-all"
             >
               <Plus size={14} /> New adjustment
@@ -199,10 +324,18 @@ const CurrencyAdjustmentsPage = () => {
       ) : (
         <Card className="overflow-hidden">
           {/* Toolbar */}
-          <div className="flex items-center gap-2 px-4 sm:px-5 py-3 border-b border-gray-200 dark:border-gray-700">
-            <GhostBtn className="border border-gray-200 dark:border-gray-700">
-              <Filter size={13} /> This month <ChevronDown size={13} />
-            </GhostBtn>
+          <div className="flex items-center gap-3 px-4 sm:px-5 py-3 border-b border-gray-200 dark:border-gray-700">
+            <div className="w-44">
+              <SearchableSelect
+                value={period}
+                onChange={(val) => {
+                  setPeriod(val || "all");
+                  setCurrentPage(1);
+                }}
+                options={PERIOD_OPTIONS}
+                clearable={false}
+              />
+            </div>
             <div className="h-4 w-px bg-gray-200 dark:bg-gray-700" />
             <input
               type="checkbox"
@@ -230,7 +363,17 @@ const CurrencyAdjustmentsPage = () => {
                   </tr>
                 </thead>
                 <tbody>
-                  {adjustments.map((adj) => (
+                  {adjustments.length === 0 ? (
+                    <tr>
+                      <td
+                        colSpan={7}
+                        className="px-4 py-8 text-center text-xs md:text-sm text-gray-500 dark:text-gray-400"
+                      >
+                        No currency adjustments found for this period.
+                      </td>
+                    </tr>
+                  ) : (
+                    adjustments.map((adj) => (
                     <tr
                       key={adj.id}
                       className="group cursor-pointer border-b border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors"
@@ -281,11 +424,37 @@ const CurrencyAdjustmentsPage = () => {
                         </div>
                       </td>
                     </tr>
-                  ))}
+                  )))}
                 </tbody>
               </table>
             </div>
           </div>
+
+          {pagination.lastPage > 1 && (
+            <div className="flex items-center justify-between px-4 sm:px-5 py-3 border-t border-gray-200 dark:border-gray-700 text-xs text-gray-600 dark:text-gray-300">
+              <span>
+                Page {pagination.currentPage} of {pagination.lastPage} ({pagination.total} total)
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={pagination.currentPage <= 1 || isLoading}
+                  onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                  className="px-3 py-1 rounded-full border border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-700/50 disabled:opacity-40"
+                >
+                  Previous
+                </button>
+                <button
+                  type="button"
+                  disabled={pagination.currentPage >= pagination.lastPage || isLoading}
+                  onClick={() => setCurrentPage((p) => Math.min(pagination.lastPage, p + 1))}
+                  className="px-3 py-1 rounded-full border border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-700/50 disabled:opacity-40"
+                >
+                  Next
+                </button>
+              </div>
+            </div>
+          )}
         </Card>
       )}
 
@@ -316,26 +485,29 @@ const CurrencyAdjustmentsPage = () => {
             {/* Body */}
             <form onSubmit={handleSubmit}>
               <div className="px-5 py-5 space-y-4 max-h-[65vh] overflow-y-auto">
+                {formError && (
+                  <div className="p-3 rounded-lg bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 text-xs text-red-600 dark:text-red-300">
+                    {formError}
+                  </div>
+                )}
 
                 <Field label="Currency" required>
-                  <select
-                    className={inputCls}
-                    value={formData.currency}
-                    onChange={(e) => setField("currency", e.target.value)}
-                  >
-                    <option value="AED- UAE Dirham">AED — UAE Dirham</option>
-                    <option value="USD- US Dollar">USD — US Dollar</option>
-                    <option value="EUR- Euro">EUR — Euro</option>
-                    <option value="GBP- British Pound">GBP — British Pound</option>
-                  </select>
+                  <SearchableSelect
+                    value={formData.currencyCode}
+                    onChange={handleCurrencyChange}
+                    options={formOptions.currencies}
+                    placeholder={
+                      optionsLoading ? "Loading currencies…" : "Select a foreign currency…"
+                    }
+                    loading={optionsLoading}
+                    clearable={false}
+                  />
                 </Field>
 
                 <Field label="Date of adjustment" required>
-                  <input
-                    type="date"
-                    className={`${inputCls} tabular-nums`}
+                  <DateInput
                     value={formData.date}
-                    onChange={(e) => setField("date", e.target.value)}
+                    onChange={(val) => setField("date", val)}
                   />
                 </Field>
 
@@ -347,12 +519,13 @@ const CurrencyAdjustmentsPage = () => {
                     <input
                       type="number"
                       step="0.000001"
+                      min="0.000001"
                       className="flex-1 min-w-0 px-3 py-2 text-sm bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 text-gray-800 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-green-500/20 focus:border-green-400 transition tabular-nums"
                       value={formData.exchangeRate}
                       onChange={(e) => setField("exchangeRate", e.target.value)}
                     />
                     <span className="inline-flex items-center px-3 text-xs font-medium text-gray-500 bg-gray-50 dark:bg-gray-700/50 border border-l-0 border-gray-200 dark:border-gray-700 rounded-r-lg">
-                      INR
+                      {baseCurrency}
                     </span>
                   </div>
                 </Field>
@@ -360,11 +533,15 @@ const CurrencyAdjustmentsPage = () => {
                 <Field label="Notes" required>
                   <textarea
                     rows={3}
+                    maxLength={500}
                     className={inputCls}
                     placeholder="Max. 500 characters"
                     value={formData.notes}
                     onChange={(e) => setField("notes", e.target.value)}
                   />
+                  <span className="text-[11px] text-gray-400 text-right">
+                    {formData.notes.length}/500
+                  </span>
                 </Field>
               </div>
 
@@ -379,10 +556,10 @@ const CurrencyAdjustmentsPage = () => {
                 </button>
                 <button
                   type="submit"
-                  disabled={isLoading || !formData.notes}
+                  disabled={submitting || !formData.notes.trim() || !formData.currencyCode}
                   className="px-4 py-1.5 text-xs md:text-sm font-semibold text-white bg-green-500 hover:bg-green-600 rounded-full shadow-md hover:shadow-lg transition-all disabled:opacity-50 disabled:cursor-not-allowed"
                 >
-                  {isLoading ? "Saving…" : "Continue"}
+                  {submitting ? "Saving…" : "Continue"}
                 </button>
               </div>
             </form>
