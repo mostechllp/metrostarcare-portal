@@ -12,16 +12,39 @@ import {
   downloadBillPdf,
   exportBills,
   importBills,
+  downloadImportTemplate,
+  deleteBillAttachment,
   clearError,
 } from "../../store/slices/accounts/billsSlice";
 import {
-  Plus, Search,
-  Edit2, X, Printer, CheckCircle2, Sparkles,
-  ArrowUpDown, Eye, Trash2, FileText, Download, Upload,
-  Receipt, Columns, RefreshCw, AlertCircle,
+  Plus,
+  Search,
+  Edit2,
+  X,
+  Printer,
+  CheckCircle2,
+  Sparkles,
+  ArrowUpDown,
+  Eye,
+  Trash2,
+  FileText,
+  Download,
+  Upload,
+  Receipt,
+  Columns,
+  RefreshCw,
+  AlertCircle,
+  Paperclip,
+  MessageSquare,
+  MoreVertical,
+  File,
+  ExternalLink,
 } from "lucide-react";
 import ConfirmModal from "../../components/common/ConfirmModal";
 import CustomizeColumnsModal from "../../../components/common/CustomizeColumnsModal";
+import ExportModal from "../../../components/common/ExportModal";
+import ImportModal from "../../../components/common/ImportModal";
+import { showToast } from "../../../components/common/Toast";
 
 /* ---------- primitives ---------- */
 
@@ -41,6 +64,26 @@ const SORT_OPTIONS = [
   { value: "amount_asc", label: "Lowest Amount" },
 ];
 
+const BILL_IMPORT_COLUMNS = [
+  "Bill Number",
+  "Vendor",
+  "Bill Date",
+  "Due Date",
+  "Payment Terms",
+  "Accounts Payable",
+  "Subject",
+  "Currency",
+  "Status",
+  "Notes",
+  "Item Name",
+  "Item Description",
+  "Item Account",
+  "Quantity",
+  "Rate",
+  "Discount",
+  "Customer",
+];
+
 const Card = ({ children, className = "" }) => (
   <div
     className={`bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl shadow-soft ${className}`}
@@ -57,10 +100,14 @@ const SectionLabel = ({ children }) => (
 
 const IconAction = ({ icon: Icon, label, onClick, tone = "default" }) => {
   const tones = {
-    default: "text-gray-400 hover:text-gray-900 hover:bg-gray-100 dark:hover:text-gray-100 dark:hover:bg-gray-700",
-    danger: "text-red-500 hover:text-red-700 hover:bg-red-50 dark:text-red-400 dark:hover:text-red-300 dark:hover:bg-red-900/30",
-    primary: "text-blue-500 hover:text-blue-700 hover:bg-blue-50 dark:text-blue-400 dark:hover:text-blue-300 dark:hover:bg-blue-900/30",
-    warning: "text-orange-500 hover:text-orange-700 hover:bg-orange-50 dark:text-orange-400 dark:hover:text-orange-300 dark:hover:bg-orange-900/30",
+    default:
+      "text-gray-400 hover:text-gray-900 hover:bg-gray-100 dark:hover:text-gray-100 dark:hover:bg-gray-700",
+    danger:
+      "text-red-500 hover:text-red-700 hover:bg-red-50 dark:text-red-400 dark:hover:text-red-300 dark:hover:bg-red-900/30",
+    primary:
+      "text-blue-500 hover:text-blue-700 hover:bg-blue-50 dark:text-blue-400 dark:hover:text-blue-300 dark:hover:bg-blue-900/30",
+    warning:
+      "text-orange-500 hover:text-orange-700 hover:bg-orange-50 dark:text-orange-400 dark:hover:text-orange-300 dark:hover:bg-orange-900/30",
   };
   return (
     <button
@@ -76,16 +123,19 @@ const IconAction = ({ icon: Icon, label, onClick, tone = "default" }) => {
 
 const StatusPill = ({ status }) => {
   const styles = {
-    Draft:          "bg-gray-100 text-gray-600 dark:bg-gray-700 dark:text-gray-300",
-    Open:           "bg-green-100 text-green-600 dark:bg-green-900/30 dark:text-green-400",
-    "Partially Paid": "bg-amber-100 text-amber-600 dark:bg-amber-900/30 dark:text-amber-400",
-    Paid:           "bg-blue-100 text-blue-600 dark:bg-blue-900/30 dark:text-blue-400",
-    Overdue:        "bg-red-100 text-red-600 dark:bg-red-900/30 dark:text-red-400",
-    Closed:         "bg-gray-100 text-gray-600 dark:bg-gray-700 dark:text-gray-300",
+    Draft: "bg-gray-100 text-gray-600 dark:bg-gray-700 dark:text-gray-300",
+    Open: "bg-green-100 text-green-600 dark:bg-green-900/30 dark:text-green-400",
+    "Partially Paid":
+      "bg-amber-100 text-amber-600 dark:bg-amber-900/30 dark:text-amber-400",
+    Paid: "bg-blue-100 text-blue-600 dark:bg-blue-900/30 dark:text-blue-400",
+    Overdue: "bg-red-100 text-red-600 dark:bg-red-900/30 dark:text-red-400",
+    Closed: "bg-gray-100 text-gray-600 dark:bg-gray-700 dark:text-gray-300",
   };
   return (
     <span
-      className={`inline-block px-2 md:px-3 py-0.5 md:py-1 rounded-full text-[9px] md:text-xs font-semibold whitespace-nowrap capitalize ${styles[status] || styles.Draft}`}
+      className={`inline-block px-2 md:px-3 py-0.5 md:py-1 rounded-full text-[9px] md:text-xs font-semibold whitespace-nowrap capitalize ${
+        styles[status] || styles.Draft
+      }`}
     >
       {status}
     </span>
@@ -102,12 +152,54 @@ const GhostAction = ({ icon: Icon, label, onClick, disabled }) => (
   </button>
 );
 
+/* ---------- helpers ---------- */
+
+const downloadBlob = (blob, filename) => {
+  const url = window.URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  window.URL.revokeObjectURL(url);
+};
+
+const formatFileSize = (bytes) => {
+  const n = Number(bytes) || 0;
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+  return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+};
+
+const handleDownloadAttachment = async (url, filename) => {
+  if (!url) return;
+  try {
+    // Fetching the blob allows cross-origin download with a specific filename
+    const response = await fetch(url);
+    const blob = await response.blob();
+    const blobUrl = window.URL.createObjectURL(blob);
+
+    const a = document.createElement("a");
+    a.href = blobUrl;
+    a.download = filename || "attachment";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.URL.revokeObjectURL(blobUrl);
+  } catch (err) {
+    // Fallback: if CORS blocks the fetch, open in new tab
+    window.open(url, "_blank");
+  }
+};
+
 /* ---------- page ---------- */
 
 const BillsPage = () => {
   const navigate = useNavigate();
   const dispatch = useDispatch();
-  const importInputRef = useRef(null);
+  const fileInputRef = useRef(null);
+  const attachmentsPopRef = useRef(null);
 
   // ---- Real API state ----
   const {
@@ -118,6 +210,8 @@ const BillsPage = () => {
     summary,
     formOptions,
     submitting,
+    exporting,
+    importing,
   } = useSelector((s) => s.bills);
 
   // UI State
@@ -128,6 +222,11 @@ const BillsPage = () => {
   const [deleteError, setDeleteError] = useState(null);
   const [actionError, setActionError] = useState(null);
 
+  // Attachments popover state
+  const [attachmentsOpen, setAttachmentsOpen] = useState(false);
+  const [showInPortal, setShowInPortal] = useState(true);
+  const [deletingAttachmentId, setDeletingAttachmentId] = useState(null);
+
   // Filter & Sort State
   const [statusFilter, setStatusFilter] = useState("all");
   const [sortBy, setSortBy] = useState("date_desc");
@@ -135,12 +234,31 @@ const BillsPage = () => {
   // Column Customization State
   const [isColumnModalOpen, setIsColumnModalOpen] = useState(false);
   const [visibleColumns, setVisibleColumns] = useState(
-    ALL_COLUMNS.reduce((acc, col) => ({ ...acc, [col.id]: true }), {})
+    ALL_COLUMNS.reduce((acc, col) => ({ ...acc, [col.id]: true }), {}),
   );
+
+  // Import / Export modal state
+  const [isImportModalOpen, setIsImportModalOpen] = useState(false);
+  const [isExportModalOpen, setIsExportModalOpen] = useState(false);
 
   const toggleColumn = (id) => {
     setVisibleColumns((prev) => ({ ...prev, [id]: !prev[id] }));
   };
+
+  // Close attachments popover on outside click
+  useEffect(() => {
+    const handler = (e) => {
+      if (
+        attachmentsOpen &&
+        attachmentsPopRef.current &&
+        !attachmentsPopRef.current.contains(e.target)
+      ) {
+        setAttachmentsOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handler);
+    return () => document.removeEventListener("mousedown", handler);
+  }, [attachmentsOpen]);
 
   // ---- Load real data on mount + when filters/sort change ----
   useEffect(() => {
@@ -150,7 +268,7 @@ const BillsPage = () => {
         search: searchQuery || undefined,
         status: statusFilter === "all" ? undefined : statusFilter,
         sort_by: sortBy,
-      })
+      }),
     );
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dispatch, statusFilter, sortBy]);
@@ -169,7 +287,7 @@ const BillsPage = () => {
           search: searchQuery || undefined,
           status: statusFilter === "all" ? undefined : statusFilter,
           sort_by: sortBy,
-        })
+        }),
       );
     }, 350);
     return () => clearTimeout(t);
@@ -177,11 +295,17 @@ const BillsPage = () => {
   }, [searchQuery]);
 
   // Clear stale error on unmount
-  useEffect(() => () => { dispatch(clearError()); }, [dispatch]);
+  useEffect(
+    () => () => {
+      dispatch(clearError());
+    },
+    [dispatch],
+  );
 
   // When a row is clicked, fetch full detail (items, payments, attachments)
   const openBillDrawer = async (bill) => {
     setSelectedBill(bill);
+    setAttachmentsOpen(false);
     try {
       const full = await dispatch(fetchBillById(bill.id)).unwrap();
       setSelectedBill(full);
@@ -202,8 +326,10 @@ const BillsPage = () => {
     });
 
     result.sort((a, b) => {
-      if (sortBy === "date_desc") return new Date(b.date || 0) - new Date(a.date || 0);
-      if (sortBy === "date_asc") return new Date(a.date || 0) - new Date(b.date || 0);
+      if (sortBy === "date_desc")
+        return new Date(b.date || 0) - new Date(a.date || 0);
+      if (sortBy === "date_asc")
+        return new Date(a.date || 0) - new Date(b.date || 0);
       if (sortBy === "amount_desc") return b.total - a.total;
       if (sortBy === "amount_asc") return a.total - b.total;
       return 0;
@@ -227,7 +353,9 @@ const BillsPage = () => {
     } catch (err) {
       console.error("Failed to delete bill:", err);
       setIsDeleting(false);
-      setDeleteError(err?.message || "Failed to delete bill. Please try again.");
+      setDeleteError(
+        err?.message || "Failed to delete bill. Please try again.",
+      );
     }
   };
 
@@ -242,14 +370,9 @@ const BillsPage = () => {
     if (!selectedBill) return;
     try {
       const res = await dispatch(
-        downloadBillPdf({ id: selectedBill.id })
+        downloadBillPdf({ id: selectedBill.id }),
       ).unwrap();
-      const url = URL.createObjectURL(res.blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = res.filename;
-      a.click();
-      URL.revokeObjectURL(url);
+      downloadBlob(res.blob, res.filename);
     } catch (err) {
       setActionError(err?.message || "Failed to download PDF");
     }
@@ -259,7 +382,7 @@ const BillsPage = () => {
     if (!selectedBill) return;
     try {
       const updated = await dispatch(
-        updateBillStatus({ id: selectedBill.id, status: "Open" })
+        updateBillStatus({ id: selectedBill.id, status: "Open" }),
       ).unwrap();
       setSelectedBill(updated);
     } catch (err) {
@@ -270,8 +393,10 @@ const BillsPage = () => {
   const handleRecordPayment = async () => {
     if (!selectedBill) return;
     const amountStr = window.prompt(
-      `Enter payment amount (balance due: ₹${Number(selectedBill.balanceDue).toFixed(2)})`,
-      String(selectedBill.balanceDue)
+      `Enter payment amount (balance due: ₹${Number(
+        selectedBill.balanceDue,
+      ).toFixed(2)})`,
+      String(selectedBill.balanceDue),
     );
     if (!amountStr) return;
     const amount = Number(amountStr);
@@ -283,7 +408,7 @@ const BillsPage = () => {
           id: selectedBill.id,
           amount,
           paymentDate: new Date().toISOString().split("T")[0],
-        })
+        }),
       ).unwrap();
       if (res.bill) setSelectedBill(res.bill);
     } catch (err) {
@@ -291,70 +416,152 @@ const BillsPage = () => {
     }
   };
 
-  const handleExport = async (format) => {
+  // ---- Delete attachment ----
+  const handleDeleteAttachment = async (attachmentId) => {
+    if (!selectedBill?.id || !attachmentId) return;
+    setDeletingAttachmentId(attachmentId);
     try {
-      const res = await dispatch(
-        exportBills({
-          format,
-          search: searchQuery || undefined,
-          status: statusFilter === "all" ? undefined : statusFilter,
-          sort_by: sortBy,
-        })
+      await dispatch(
+        deleteBillAttachment({
+          billId: selectedBill.id,
+          attachmentId,
+        }),
       ).unwrap();
-      const url = URL.createObjectURL(res.blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = res.filename;
-      a.click();
-      URL.revokeObjectURL(url);
+      setSelectedBill((prev) => ({
+        ...prev,
+        attachments: (prev.attachments || []).filter(
+          (a) => a.id !== attachmentId,
+        ),
+      }));
     } catch (err) {
-      setActionError(err?.message || "Failed to export bills");
+      setActionError(err?.message || "Failed to delete attachment");
+    } finally {
+      setDeletingAttachmentId(null);
     }
   };
 
-  const handleImportFile = async (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    try {
-      await dispatch(importBills(file)).unwrap();
-      // refresh list
+  // ---- Export handler ----
+  const handleExport = async (format) => {
+    const result = await dispatch(
+      exportBills({
+        format: format === "excel" ? "xlsx" : format,
+        search: searchQuery || undefined,
+        status: statusFilter === "all" ? undefined : statusFilter,
+        sort_by: sortBy,
+      }),
+    );
+
+    if (exportBills.fulfilled.match(result)) {
+      const { blob, filename } = result.payload;
+      downloadBlob(blob, filename);
+      showToast("Export downloaded successfully", "success");
+    } else {
+      const msg = result.payload || "Export failed";
+      throw new Error(msg);
+    }
+  };
+
+  // ---- Import handler ----
+  const handleImport = async (formData) => {
+    const file = formData?.get?.("file") ?? formData;
+    if (!file) throw new Error("No file provided");
+
+    const result = await dispatch(importBills(file));
+    if (importBills.fulfilled.match(result)) {
       dispatch(
         fetchBills({
           page: 1,
           search: searchQuery || undefined,
           status: statusFilter === "all" ? undefined : statusFilter,
           sort_by: sortBy,
-        })
+        }),
       );
+      showToast("Bills imported successfully", "success");
+    } else {
+      throw new Error(result.payload || "Import failed");
+    }
+  };
+
+  const handleDownloadTemplate = async (format = "csv") => {
+    try {
+      const res = await dispatch(downloadImportTemplate(format)).unwrap();
+      downloadBlob(res.blob, res.filename);
     } catch (err) {
-      setActionError(err?.message || "Failed to import bills");
-    } finally {
-      e.target.value = "";
+      setActionError(err?.message || "Failed to download import template");
     }
   };
 
   // Prefer API summary; fall back to computed counts
   const total = summary?.total ?? pagination.total ?? bills.length;
-  const drafts = summary?.draft ?? summary?.drafts ?? bills.filter((b) => b.status === "Draft").length;
+  const drafts =
+    summary?.draft ??
+    summary?.drafts ??
+    bills.filter((b) => b.status === "Draft").length;
   const open = summary?.open ?? bills.filter((b) => b.status === "Open").length;
   const paid = summary?.paid ?? bills.filter((b) => b.status === "Paid").length;
 
   const hasActiveFilters = statusFilter !== "all";
 
-  // Status options from API form-options
-  const statusOptions =
-    formOptions.statuses?.length
-      ? formOptions.statuses
-      : ["Draft", "Open", "Partially Paid", "Paid", "Overdue", "Closed"];
+  const statusOptions = formOptions.statuses?.length
+    ? formOptions.statuses
+    : ["Draft", "Open", "Partially Paid", "Paid", "Overdue", "Closed"];
+
+  const attachments = selectedBill?.attachments || [];
 
   return (
     <div className="w-full overflow-x-hidden px-2 md:px-4">
+      {/* ---- Action error banner ---- */}
+      {actionError && !isImportModalOpen && !isExportModalOpen && (
+        <div className="flex items-start gap-2 px-4 py-3 mb-4 rounded-xl bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800/60 text-xs md:text-[12.5px] text-red-700 dark:text-red-300">
+          <AlertCircle size={14} className="mt-0.5 shrink-0" />
+          <span className="flex-1">{actionError}</span>
+          <button onClick={() => setActionError(null)} className="shrink-0">
+            <X size={14} />
+          </button>
+        </div>
+      )}
+
+      {/* Slice error banner */}
+      {error && !isImportModalOpen && !isExportModalOpen && (
+        <div className="flex items-start gap-2 px-4 py-3 mb-4 rounded-xl bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800/60 text-xs md:text-[12.5px] text-red-700 dark:text-red-300">
+          <AlertCircle size={14} className="mt-0.5 shrink-0" />
+          <span className="flex-1">{String(error)}</span>
+          <button
+            onClick={() => dispatch(clearError())}
+            className="shrink-0"
+            aria-label="Dismiss"
+          >
+            <X size={14} />
+          </button>
+        </div>
+      )}
+
       {/* ---- Stats Cards ---- */}
       <div className="stats-grid grid grid-cols-2 md:grid-cols-4 gap-3 md:gap-4 mb-6">
-        <MiniStat label="Total Bills" value={total} icon="fas fa-file-invoice" color="green" />
-        <MiniStat label="Drafts" value={drafts} icon="fas fa-pen-to-square" color="amber" />
-        <MiniStat label="Open" value={open} icon="fas fa-folder-open" color="blue" />
-        <MiniStat label="Paid" value={paid} icon="fas fa-check-circle" color="green" />
+        <MiniStat
+          label="Total Bills"
+          value={total}
+          icon="fas fa-file-invoice"
+          color="green"
+        />
+        <MiniStat
+          label="Drafts"
+          value={drafts}
+          icon="fas fa-pen-to-square"
+          color="amber"
+        />
+        <MiniStat
+          label="Open"
+          value={open}
+          icon="fas fa-folder-open"
+          color="blue"
+        />
+        <MiniStat
+          label="Paid"
+          value={paid}
+          icon="fas fa-check-circle"
+          color="green"
+        />
       </div>
 
       {/* ---- Header ---- */}
@@ -371,22 +578,14 @@ const BillsPage = () => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <input
-            ref={importInputRef}
-            type="file"
-            accept=".xlsx,.xls,.csv,.txt"
-            onChange={handleImportFile}
-            className="hidden"
-          />
           <button
-            onClick={() => importInputRef.current?.click()}
-            disabled={submitting}
-            className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 text-xs md:text-sm font-medium text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-full hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors disabled:opacity-50"
+            onClick={() => setIsImportModalOpen(true)}
+            className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 text-xs md:text-sm font-medium text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-full hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors"
           >
             <Download size={14} /> Import
           </button>
           <button
-            onClick={() => handleExport("xlsx")}
+            onClick={() => setIsExportModalOpen(true)}
             className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 text-xs md:text-sm font-medium text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-full hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors"
           >
             <Upload size={14} /> Export
@@ -401,24 +600,16 @@ const BillsPage = () => {
         </div>
       </div>
 
-      {/* ---- Action error banner ---- */}
-      {actionError && (
-        <div className="flex items-start gap-2 px-4 py-3 mb-4 rounded-xl bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800/60 text-xs md:text-[12.5px] text-red-700 dark:text-red-300">
-          <AlertCircle size={14} className="mt-0.5 shrink-0" />
-          <span className="flex-1">{actionError}</span>
-          <button onClick={() => setActionError(null)} className="shrink-0">
-            <X size={14} />
-          </button>
-        </div>
-      )}
-
       {/* ---- Loading / Error / Empty / Table ---- */}
       {loading && bills.length === 0 ? (
         <Card className="py-16 text-center">
-          <RefreshCw className="animate-spin mx-auto text-green-500 mb-3" size={22} />
+          <RefreshCw
+            className="animate-spin mx-auto text-green-500 mb-3"
+            size={22}
+          />
           <p className="text-sm text-gray-500">Loading bills…</p>
         </Card>
-      ) : error ? (
+      ) : error && bills.length === 0 ? (
         <Card className="py-16 px-6 text-center">
           <AlertCircle className="mx-auto text-red-500 mb-3" size={24} />
           <p className="text-sm font-medium text-gray-800 dark:text-gray-100 mb-1">
@@ -433,7 +624,7 @@ const BillsPage = () => {
                   search: searchQuery || undefined,
                   status: statusFilter === "all" ? undefined : statusFilter,
                   sort_by: sortBy,
-                })
+                }),
               )
             }
             className="inline-flex items-center gap-1.5 px-4 py-1.5 text-xs font-semibold text-white bg-green-500 hover:bg-green-600 rounded-full"
@@ -442,16 +633,18 @@ const BillsPage = () => {
           </button>
         </Card>
       ) : total === 0 ? (
-        <EmptyState onCreate={() => navigate("/admin/accounts/purchases/bills/new")} />
+        <EmptyState
+          onCreate={() => navigate("/admin/accounts/purchases/bills/new")}
+        />
       ) : (
         <Card className="overflow-hidden">
-
-          {/* 🌟 UNIFIED TOOLBAR ROW 🌟 */}
+          {/* Toolbar */}
           <div className="flex flex-wrap items-center gap-3 px-4 sm:px-5 py-3 border-b border-gray-200 dark:border-gray-700">
-
-            {/* Search */}
             <div className="relative w-full sm:w-56">
-              <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
+              <Search
+                size={14}
+                className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"
+              />
               <input
                 type="text"
                 placeholder="Search bills…"
@@ -473,21 +666,19 @@ const BillsPage = () => {
 
             <div className="h-5 w-px bg-gray-200 dark:bg-gray-700 hidden sm:block" />
 
-            {/* Inline Filters & Sort */}
             <div className="flex flex-wrap items-center gap-2 flex-1">
-
-              {/* Sort By */}
               <select
                 value={sortBy}
                 onChange={(e) => setSortBy(e.target.value)}
                 className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-600 rounded-full px-3 py-1 text-xs text-gray-700 dark:text-gray-200 outline-none focus:border-green-400 cursor-pointer font-medium"
               >
-                {SORT_OPTIONS.map(opt => (
-                  <option key={opt.value} value={opt.value}>{opt.label}</option>
+                {SORT_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
                 ))}
               </select>
 
-              {/* Status Filter — options from API */}
               <select
                 value={statusFilter}
                 onChange={(e) => setStatusFilter(e.target.value)}
@@ -497,7 +688,11 @@ const BillsPage = () => {
                 {statusOptions.map((s) => {
                   const val = typeof s === "string" ? s : s.value;
                   const lbl = typeof s === "string" ? s : s.label;
-                  return <option key={val} value={val}>{lbl}</option>;
+                  return (
+                    <option key={val} value={val}>
+                      {lbl}
+                    </option>
+                  );
                 })}
               </select>
 
@@ -531,21 +726,33 @@ const BillsPage = () => {
                       </th>
                     )}
                     {visibleColumns.vendor && (
-                      <th className="px-3 md:px-4 py-2 md:py-3 text-left text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400">Vendor</th>
+                      <th className="px-3 md:px-4 py-2 md:py-3 text-left text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400">
+                        Vendor
+                      </th>
                     )}
                     {visibleColumns.date && (
-                      <th className="px-3 md:px-4 py-2 md:py-3 text-left text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400">Date</th>
+                      <th className="px-3 md:px-4 py-2 md:py-3 text-left text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400">
+                        Date
+                      </th>
                     )}
                     {visibleColumns.dueDate && (
-                      <th className="px-3 md:px-4 py-2 md:py-3 text-left text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400">Due date</th>
+                      <th className="px-3 md:px-4 py-2 md:py-3 text-left text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400">
+                        Due date
+                      </th>
                     )}
                     {visibleColumns.total && (
-                      <th className="px-3 md:px-4 py-2 md:py-3 text-right text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400">Amount</th>
+                      <th className="px-3 md:px-4 py-2 md:py-3 text-right text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400">
+                        Amount
+                      </th>
                     )}
                     {visibleColumns.status && (
-                      <th className="px-3 md:px-4 py-2 md:py-3 text-left text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400">Status</th>
+                      <th className="px-3 md:px-4 py-2 md:py-3 text-left text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400">
+                        Status
+                      </th>
                     )}
-                    <th className="px-3 md:px-4 py-2 md:py-3 text-right text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400">Action</th>
+                    <th className="px-3 md:px-4 py-2 md:py-3 text-right text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400">
+                      Action
+                    </th>
                   </tr>
                 </thead>
 
@@ -627,7 +834,9 @@ const BillsPage = () => {
                               label="Edit"
                               tone="warning"
                               onClick={() =>
-                                navigate(`/admin/accounts/purchases/bills/edit/${bill.id}`)
+                                navigate(
+                                  `/admin/accounts/purchases/bills/edit/${bill.id}`,
+                                )
                               }
                             />
                             <IconAction
@@ -648,7 +857,7 @@ const BillsPage = () => {
         </Card>
       )}
 
-      {/* 🌟 REUSABLE CUSTOMIZE COLUMNS MODAL 🌟 */}
+      {/* ---- Customize Columns Modal ---- */}
       <CustomizeColumnsModal
         isOpen={isColumnModalOpen}
         onClose={() => setIsColumnModalOpen(false)}
@@ -666,25 +875,138 @@ const BillsPage = () => {
           />
           <aside className="fixed top-0 right-0 h-full w-full md:w-[65%] lg:w-[60%] bg-gray-50 dark:bg-gray-900 shadow-2xl z-50 flex flex-col border-l border-gray-200 dark:border-gray-700 animate-slide-in">
             {/* Header */}
-            <div className="px-5 sm:px-6 py-4 border-b border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 flex items-start justify-between gap-3">
-              <div className="min-w-0">
-                <p className="text-[11px] font-medium text-gray-500 uppercase tracking-wider">
-                  Bill
-                </p>
-                <div className="flex items-center gap-2 mt-0.5 flex-wrap">
+            <div className="px-5 sm:px-6 py-3 border-b border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 flex items-center justify-between gap-3">
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-2 flex-wrap">
                   <h2 className="text-base font-semibold text-gray-800 dark:text-gray-100 tracking-tight truncate">
                     {selectedBill.billNumber || selectedBill.vendor}
                   </h2>
                   <StatusPill status={selectedBill.status} />
                 </div>
               </div>
-              <button
-                onClick={() => setSelectedBill(null)}
-                className="p-1.5 text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-full transition-colors shrink-0"
-                aria-label="Close"
-              >
-                <X size={18} />
-              </button>
+
+              <div className="flex items-center gap-1 shrink-0">
+                {/* Paperclip + attachments popover */}
+                <div className="relative" ref={attachmentsPopRef}>
+                  <button
+                    onClick={() => setAttachmentsOpen((v) => !v)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-gray-700 dark:text-gray-200 border border-gray-200 dark:border-gray-700 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors"
+                    title="Attachments"
+                  >
+                    <Paperclip size={14} />
+                    <span className="tabular-nums">{attachments.length}</span>
+                  </button>
+
+                  {attachmentsOpen && (
+                    <div className="absolute right-0 top-full mt-2 w-80 sm:w-96 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl shadow-2xl z-50 overflow-hidden animate-fade-in">
+                      {/* Popover header */}
+                      <div className="flex items-center justify-between px-4 py-3 border-b border-gray-200 dark:border-gray-700">
+                        <h3 className="text-sm font-semibold text-gray-800 dark:text-gray-100">
+                          Attachments
+                        </h3>
+                        <button
+                          onClick={() => setAttachmentsOpen(false)}
+                          className="p-1 text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-md"
+                          aria-label="Close attachments"
+                        >
+                          <X size={14} />
+                        </button>
+                      </div>
+
+                      {/* File list */}
+                      {attachments.length === 0 ? (
+                        <div className="px-4 py-6 text-center text-xs text-gray-500">
+                          No attachments yet.
+                        </div>
+                      ) : (
+                        <ul className="divide-y divide-gray-100 dark:divide-gray-700 max-h-64 overflow-y-auto">
+                          {attachments.map((att) => {
+                            const name =
+                              att.file_name ||
+                              att.name ||
+                              `Attachment ${att.id}`;
+                            const fileUrl = att.url || att.file_path || "#";
+
+                            return (
+                              <li
+                                key={att.id}
+                                className="px-4 py-3 flex items-start gap-3 hover:bg-gray-50 dark:hover:bg-gray-700/40"
+                              >
+                                <div className="w-9 h-9 rounded-md bg-red-50 dark:bg-red-900/30 text-red-500 flex items-center justify-center shrink-0">
+                                  <FileText size={16} />
+                                </div>
+
+                                <div className="min-w-0 flex-1">
+                                  <a
+                                    href={fileUrl}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="block text-xs font-medium text-gray-800 dark:text-gray-100 truncate hover:underline"
+                                    title={name}
+                                  >
+                                    {name}
+                                  </a>
+                                  <p className="text-[11px] text-gray-500 mt-0.5">
+                                    File Size:{" "}
+                                    {att.file_size
+                                      ? formatFileSize(att.file_size)
+                                      : "—"}
+                                  </p>
+                                </div>
+
+                                <div className="flex items-center gap-1 shrink-0">
+                                  {/* Open in new tab */}
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      window.open(fileUrl, "_blank")
+                                    }
+                                    className="text-gray-400 hover:text-blue-600 dark:hover:text-blue-400 p-1.5 rounded-md transition-colors"
+                                    title="Open in new tab"
+                                    aria-label="Open in new tab"
+                                  >
+                                    <ExternalLink size={14} />
+                                  </button>
+
+                                  {/* Delete */}
+                                  <button
+                                    type="button"
+                                    disabled={deletingAttachmentId === att.id}
+                                    onClick={() =>
+                                      handleDeleteAttachment(att.id)
+                                    }
+                                    className="text-gray-400 hover:text-red-600 dark:hover:text-red-400 p-1.5 rounded-md transition-colors disabled:opacity-50"
+                                    aria-label="Delete attachment"
+                                    title="Delete attachment"
+                                  >
+                                    {deletingAttachmentId === att.id ? (
+                                      <RefreshCw
+                                        size={14}
+                                        className="animate-spin"
+                                      />
+                                    ) : (
+                                      <Trash2 size={14} />
+                                    )}
+                                  </button>
+                                </div>
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      )}
+                    </div>
+                  )}
+                </div>
+                {/* Close */}
+                <button
+                  onClick={() => setSelectedBill(null)}
+                  className="p-1.5 text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-lg transition-colors"
+                  title="Close"
+                  aria-label="Close drawer"
+                >
+                  <X size={16} />
+                </button>
+              </div>
             </div>
 
             {/* Body */}
@@ -693,13 +1015,19 @@ const BillsPage = () => {
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   onClick={() =>
-                    navigate(`/admin/accounts/purchases/bills/edit/${selectedBill.id}`)
+                    navigate(
+                      `/admin/accounts/purchases/bills/edit/${selectedBill.id}`,
+                    )
                   }
                   className="inline-flex items-center gap-1.5 px-4 py-1.5 text-xs md:text-sm font-semibold text-white bg-green-500 hover:bg-green-600 rounded-full shadow-md hover:shadow-lg transition-all"
                 >
                   <Edit2 size={13} /> Edit
                 </button>
-                <GhostAction icon={Printer} label="PDF / Print" onClick={handleDownloadPdf} />
+                <GhostAction
+                  icon={Printer}
+                  label="PDF / Print"
+                  onClick={handleDownloadPdf}
+                />
                 {selectedBill.status === "Draft" && (
                   <GhostAction
                     icon={CheckCircle2}
@@ -708,7 +1036,9 @@ const BillsPage = () => {
                     disabled={submitting}
                   />
                 )}
-                {["Open", "Partially Paid", "Overdue"].includes(selectedBill.status) && (
+                {["Open", "Partially Paid", "Overdue"].includes(
+                  selectedBill.status,
+                ) && (
                   <GhostAction
                     icon={CheckCircle2}
                     label="Record payment"
@@ -731,7 +1061,8 @@ const BillsPage = () => {
                         What's next?
                       </p>
                       <p className="text-xs text-gray-600 dark:text-gray-300 mt-0.5">
-                        Bill has been created. Convert to open to record a payment.
+                        Bill has been created. Convert to open to record a
+                        payment.
                       </p>
                       <button
                         onClick={handleConvertToOpen}
@@ -748,18 +1079,24 @@ const BillsPage = () => {
 
               <BillPreview bill={selectedBill} />
 
-              {/* Payments (real API) */}
+              {/* Payments */}
               {selectedBill.payments?.length > 0 && (
                 <Card className="p-4">
                   <SectionLabel>Payments</SectionLabel>
                   <ul className="divide-y divide-gray-100 dark:divide-gray-700">
                     {selectedBill.payments.map((p, i) => (
-                      <li key={p.id ?? i} className="py-2 flex items-center justify-between text-xs gap-2">
+                      <li
+                        key={p.id ?? i}
+                        className="py-2 flex items-center justify-between text-xs gap-2"
+                      >
                         <span className="text-gray-600 dark:text-gray-300">
                           {p.payment_date ?? p.paymentDate ?? p.date ?? "—"}
                         </span>
                         <span className="text-gray-500">
-                          {p.payment_mode ?? p.paymentMode ?? p.paid_through ?? ""}
+                          {p.payment_mode ??
+                            p.paymentMode ??
+                            p.paid_through ??
+                            ""}
                         </span>
                         <span className="font-semibold tabular-nums text-gray-800 dark:text-gray-100">
                           ₹{Number(p.amount ?? 0).toFixed(2)}
@@ -786,6 +1123,7 @@ const BillsPage = () => {
         </>
       )}
 
+      {/* ---- Delete confirmation ---- */}
       <ConfirmModal
         isOpen={!!deleteTarget}
         onClose={handleCloseDeleteModal}
@@ -795,35 +1133,62 @@ const BillsPage = () => {
           deleteError
             ? deleteError
             : isDeleting
-            ? "Deleting bill, please wait…"
-            : `Are you sure you want to delete bill ${deleteTarget?.billNumber || ""}? This action cannot be undone.`
+              ? "Deleting bill, please wait…"
+              : `Are you sure you want to delete bill ${
+                  deleteTarget?.billNumber || ""
+                }? This action cannot be undone.`
         }
         confirmText={isDeleting ? "Deleting…" : "Delete"}
         variant="danger"
         isLoading={isDeleting}
       />
+
+      {/* ---- Import Modal ---- */}
+      <ImportModal
+        isOpen={isImportModalOpen}
+        onClose={() => setIsImportModalOpen(false)}
+        onImport={handleImport}
+        onSuccess={() => {}}
+        title="Import Bills"
+        subtitle="Upload an Excel or CSV file to bulk-create bills."
+        expectedColumns={BILL_IMPORT_COLUMNS}
+      />
+
+      {/* ---- Export Modal ---- */}
+      <ExportModal
+        isOpen={isExportModalOpen}
+        onClose={() => setIsExportModalOpen(false)}
+        title="Export Bills"
+        subtitle="Download your bill list as a file."
+        totalRecords={total}
+        formats={["csv", "excel", "pdf"]}
+        defaultFormat="csv"
+        onExport={handleExport}
+      />
     </div>
   );
 };
 
-/* ---------- sub-components ---------- */
+/* ---------- sub-components (unchanged, included for completeness) ---------- */
 
 const MiniStat = ({ label, value, icon, color }) => {
-  const bg = {
-    green: "bg-green-100 dark:bg-green-900/30",
-    blue: "bg-blue-100 dark:bg-blue-900/30",
-    amber: "bg-amber-100 dark:bg-amber-900/30",
-    red: "bg-red-100 dark:bg-red-900/30",
-    violet: "bg-violet-100 dark:bg-violet-900/30",
-  }[color] || "bg-gray-100 dark:bg-gray-700";
+  const bg =
+    {
+      green: "bg-green-100 dark:bg-green-900/30",
+      blue: "bg-blue-100 dark:bg-blue-900/30",
+      amber: "bg-amber-100 dark:bg-amber-900/30",
+      red: "bg-red-100 dark:bg-red-900/30",
+      violet: "bg-violet-100 dark:bg-violet-900/30",
+    }[color] || "bg-gray-100 dark:bg-gray-700";
 
-  const fg = {
-    green: "text-green-600 dark:text-green-400",
-    blue: "text-blue-600 dark:text-blue-400",
-    amber: "text-amber-600 dark:text-amber-400",
-    red: "text-red-600 dark:text-red-400",
-    violet: "text-violet-600 dark:text-violet-400",
-  }[color] || "text-gray-600 dark:text-gray-400";
+  const fg =
+    {
+      green: "text-green-600 dark:text-green-400",
+      blue: "text-blue-600 dark:text-blue-400",
+      amber: "text-amber-600 dark:text-amber-400",
+      red: "text-red-600 dark:text-red-400",
+      violet: "text-violet-600 dark:text-violet-400",
+    }[color] || "text-gray-600 dark:text-gray-400";
 
   return (
     <div className="bg-white dark:bg-gray-800 rounded-xl p-3 md:p-4 border border-gray-200 dark:border-gray-700 transition-all hover:-translate-y-0.5 hover:shadow-soft">
@@ -858,8 +1223,8 @@ const EmptyState = ({ onCreate }) => {
           Pay bills on time
         </h2>
         <p className="text-sm text-gray-500 mt-1.5 mb-6">
-          If you've purchased something and don't have to pay immediately, record
-          it as a bill.
+          If you've purchased something and don't have to pay immediately,
+          record it as a bill.
         </p>
         <button
           onClick={onCreate}
@@ -876,7 +1241,9 @@ const EmptyState = ({ onCreate }) => {
             <React.Fragment key={s.label}>
               <LifeStep icon={s.icon} label={s.label} tone={s.tone} />
               {i < steps.length - 1 && (
-                <span className="text-gray-300 dark:text-gray-700 text-xs">→</span>
+                <span className="text-gray-300 dark:text-gray-700 text-xs">
+                  →
+                </span>
               )}
             </React.Fragment>
           ))}
@@ -894,7 +1261,10 @@ const EmptyState = ({ onCreate }) => {
             key={b}
             className="flex items-start gap-2 text-sm text-gray-600 dark:text-gray-300"
           >
-            <CheckCircle2 size={14} className="text-green-500 mt-0.5 shrink-0" />
+            <CheckCircle2
+              size={14}
+              className="text-green-500 mt-0.5 shrink-0"
+            />
             <span>{b}</span>
           </div>
         ))}
@@ -913,7 +1283,9 @@ const LifeStep = ({ icon: Icon, label, tone }) => {
   };
   return (
     <div
-      className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full border text-xs font-medium ${tones[tone || "default"]}`}
+      className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full border text-xs font-medium ${
+        tones[tone || "default"]
+      }`}
     >
       <Icon size={13} />
       <span className="whitespace-nowrap">{label}</span>
@@ -964,7 +1336,9 @@ const BillPreview = ({ bill }) => (
       <div className="text-right space-y-0.5 text-gray-500">
         <p>
           Bill date{" "}
-          <span className="text-gray-800 dark:text-gray-100 ml-1">{bill.date}</span>
+          <span className="text-gray-800 dark:text-gray-100 ml-1">
+            {bill.date}
+          </span>
         </p>
         <p>
           Due date{" "}

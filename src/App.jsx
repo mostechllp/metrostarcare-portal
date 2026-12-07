@@ -822,6 +822,7 @@ function App() {
 
           <Route path="accounts/banking" element={<BankingPage />} />
           <Route path="accounts/banking/new" element={<BankingForm />} />
+          <Route path="accounts/banking/:id" element={<BankingForm />} />
 
           <Route
             path="accounts/accountant/manual-journals"
