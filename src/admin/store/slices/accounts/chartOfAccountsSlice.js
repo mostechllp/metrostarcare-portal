@@ -1,137 +1,430 @@
 import { createSlice, createAsyncThunk } from "@reduxjs/toolkit";
+import apiClient from "../../../../utils/apiClient";
 
-const mockApi = (data) => new Promise((resolve) => setTimeout(() => resolve(data), 500));
+const BASE = "/accounts/chart-of-accounts";
 
-export const addAccount = createAsyncThunk(
-  "chartOfAccounts/addAccount",
-  async (formData, { rejectWithValue }) => {
+/* ---------- helpers ---------- */
+
+const apiError = (err, fallback) => {
+  const data = err.response?.data;
+  const firstFieldError = data?.errors && Object.values(data.errors).flat()[0];
+  return firstFieldError || data?.message || err.message || fallback;
+};
+
+const apiErrorPayload = (err, fallback) => {
+  const data = err.response?.data;
+  return {
+    message: apiError(err, fallback),
+    errors: data?.errors || {},
+  };
+};
+
+const inferBalanceType = (typeOrCategory = "") => {
+  const lower = String(typeOrCategory).toLowerCase();
+  if (
+    lower.includes("asset") ||
+    lower.includes("cash") ||
+    lower.includes("bank") ||
+    lower.includes("receivable") ||
+    lower.includes("expense") ||
+    lower.includes("cost of goods") ||
+    lower.includes("stock")
+  ) {
+    return "Dr";
+  }
+  return "Cr";
+};
+
+const toBool = (val) => {
+  if (typeof val === "string") {
+    const normalized = val.trim().toLowerCase();
+    return normalized !== "" && normalized !== "0" && normalized !== "false" && normalized !== "null";
+  }
+  return Boolean(val);
+};
+
+const fromBackendAccount = (acc) => {
+  if (!acc) return null;
+  const type = acc.type ?? acc.account_type ?? "";
+  const category = acc.category ?? acc.account_category ?? "";
+  const statusRaw = acc.status ?? (acc.is_active === false ? "inactive" : "active");
+  const isActive =
+    acc.is_active !== undefined
+      ? toBool(acc.is_active)
+      : String(statusRaw).toLowerCase() === "active";
+
+  return {
+    id: acc.id,
+    name: acc.name ?? acc.account_name ?? "",
+    code: acc.code ?? acc.account_code ?? "",
+    type,
+    category,
+    parentId: acc.parent_id ?? acc.parentId ?? acc.parent?.id ?? null,
+    parent:
+      acc.parent_name ??
+      acc.parent?.name ??
+      (typeof acc.parent === "string" ? acc.parent : ""),
+    description: acc.description ?? "",
+    balance: Number(acc.closing_balance ?? acc.balance ?? 0),
+    balanceType: acc.balance_type ?? acc.balanceType ?? inferBalanceType(type || category),
+    status: String(statusRaw).toLowerCase(),
+    isActive,
+    watchlist: toBool(acc.watchlist ?? acc.is_watchlist),
+    isSystem: toBool(acc.is_system ?? acc.isSystem),
+    hasSubAccounts: toBool(
+      acc.has_sub_accounts ??
+        ((acc.sub_accounts_count ?? 0) > 0 ||
+          (Array.isArray(acc.sub_accounts) && acc.sub_accounts.length > 0))
+    ),
+    subAccounts: Array.isArray(acc.sub_accounts)
+      ? acc.sub_accounts.map(fromBackendAccount).filter(Boolean)
+      : [],
+    transactions: Array.isArray(acc.transactions) ? acc.transactions : [],
+    documentsCount: Number(acc.documents_count ?? acc.documentsCount ?? 0),
+    createdAt: acc.created_at ?? null,
+    updatedAt: acc.updated_at ?? null,
+  };
+};
+
+const toBackendPayload = (formData) => ({
+  account_name: formData.name?.trim() || "",
+  account_type: formData.type,
+  ...(formData.category ? { category: formData.category } : {}),
+  account_code: formData.code?.trim() || null,
+  parent_id: formData.parent_id || formData.parentId || null,
+  description: formData.description?.trim() || null,
+  watchlist: Boolean(formData.watchlist),
+});
+
+const extractListAndPagination = (body) => {
+  // Supports { data: [...], meta: {...} }, { data: { data: [...], current_page, ... } }, or [...]
+  const root = body?.data && !Array.isArray(body.data) && Array.isArray(body.data.data)
+    ? body.data
+    : body;
+
+  const rawList = Array.isArray(root)
+    ? root
+    : Array.isArray(root?.data)
+      ? root.data
+      : Array.isArray(root?.accounts)
+        ? root.accounts
+        : [];
+
+  const meta = root?.meta || root || {};
+  const pagination = {
+    currentPage: Number(meta.current_page ?? 1),
+    lastPage: Number(meta.last_page ?? 1),
+    total: Number(meta.total ?? rawList.length),
+    perPage: Number(meta.per_page ?? (rawList.length || 25)),
+  };
+
+  const summary = body?.summary ?? root?.summary ?? null;
+
+  return {
+    accounts: rawList.map(fromBackendAccount).filter(Boolean),
+    pagination,
+    summary,
+  };
+};
+
+/* ---------- thunks ---------- */
+
+// 1. GET /accounts/chart-of-accounts
+export const fetchAccounts = createAsyncThunk(
+  "chartOfAccounts/fetchAccounts",
+  async (params = {}, { rejectWithValue }) => {
+    const cleanParams = Object.fromEntries(
+      Object.entries(params).filter(
+        ([, v]) => v !== "" && v !== null && v !== undefined && v !== "all"
+      )
+    );
     try {
-      const response = await mockApi({ 
-        id: Date.now().toString(), 
-        ...formData, 
-        balance: 0, 
-        transactions: [] 
-      });
-      return response;
+      const { data } = await apiClient.get(BASE, { params: cleanParams });
+      return extractListAndPagination(data);
     } catch (err) {
-      return rejectWithValue(err.message || "Failed to create account");
+      return rejectWithValue(apiError(err, "Failed to fetch chart of accounts"));
     }
   }
 );
 
+// 2. GET /accounts/chart-of-accounts/form-options
+export const fetchFormOptions = createAsyncThunk(
+  "chartOfAccounts/fetchFormOptions",
+  async (_, { rejectWithValue }) => {
+    try {
+      const { data } = await apiClient.get(`${BASE}/form-options`);
+      const payload = data?.data ?? data ?? {};
+      const rawGrouped = payload.grouped_types ?? payload.grouped_categories ?? payload.categories ?? {};
+      const groupedTypes = Array.isArray(rawGrouped)
+        ? rawGrouped
+        : Object.entries(rawGrouped).map(([label, types]) => ({
+            label,
+            types: Array.isArray(types) ? types : [],
+          }));
+      const categories = groupedTypes.map((g) => g.label || g.name || g.category).filter(Boolean);
+
+      return {
+        types: payload.account_types ?? payload.types ?? [],
+        categories,
+        groupedTypes,
+        parentAccounts: (payload.parent_accounts ?? payload.parents ?? [])
+          .map(fromBackendAccount)
+          .filter(Boolean),
+      };
+    } catch (err) {
+      return rejectWithValue(apiError(err, "Failed to load form options"));
+    }
+  }
+);
+
+// 3. POST /accounts/chart-of-accounts
+export const addAccount = createAsyncThunk(
+  "chartOfAccounts/addAccount",
+  async (formData, { rejectWithValue }) => {
+    const payload = toBackendPayload(formData);
+    try {
+      const { data } = await apiClient.post(BASE, payload);
+      const raw = data?.data ?? data?.account ?? data;
+      return fromBackendAccount(raw);
+    } catch (err) {
+      return rejectWithValue(apiErrorPayload(err, "Failed to create account"));
+    }
+  }
+);
+
+// 4. GET /accounts/chart-of-accounts/{chartOfAccount}
+export const fetchAccountById = createAsyncThunk(
+  "chartOfAccounts/fetchAccountById",
+  async (id, { rejectWithValue }) => {
+    try {
+      const { data } = await apiClient.get(`${BASE}/${id}`);
+      const raw = data?.data ?? data?.account ?? data;
+      return fromBackendAccount(raw);
+    } catch (err) {
+      return rejectWithValue(apiError(err, "Failed to load account details"));
+    }
+  }
+);
+
+// 5. PUT /accounts/chart-of-accounts/{chartOfAccount}
+export const updateAccount = createAsyncThunk(
+  "chartOfAccounts/updateAccount",
+  async ({ id, formData }, { rejectWithValue }) => {
+    const payload = toBackendPayload(formData);
+    try {
+      const { data } = await apiClient.put(`${BASE}/${id}`, payload);
+      const raw = data?.data ?? data?.account ?? data;
+      return fromBackendAccount(raw);
+    } catch (err) {
+      return rejectWithValue(apiErrorPayload(err, "Failed to update account"));
+    }
+  }
+);
+
+// 6. PATCH /accounts/chart-of-accounts/{chartOfAccount}/status
+export const toggleAccountStatus = createAsyncThunk(
+  "chartOfAccounts/toggleAccountStatus",
+  async ({ id, status }, { rejectWithValue }) => {
+    const payload = status ? { status } : {};
+    try {
+      const { data } = await apiClient.patch(`${BASE}/${id}/status`, payload);
+      const raw = data?.data ?? data?.account ?? data;
+      return raw?.id ? fromBackendAccount(raw) : { id, status: raw?.status };
+    } catch (err) {
+      return rejectWithValue(apiError(err, "Failed to update account status"));
+    }
+  }
+);
+
+// 7. DELETE /accounts/chart-of-accounts/{chartOfAccount}
 export const deleteAccount = createAsyncThunk(
   "chartOfAccounts/deleteAccount",
   async (id, { rejectWithValue }) => {
     try {
-      await mockApi(id);
+      await apiClient.delete(`${BASE}/${id}`);
       return id;
     } catch (err) {
-      return rejectWithValue(err.message || "Failed to delete account");
+      return rejectWithValue(apiError(err, "Failed to delete account"));
     }
   }
 );
 
-// Real Static Data matching Image 1
+/* ---------- slice ---------- */
+
 const initialState = {
-  accounts: [
-    { id: "a1", name: "TDS Receivable", type: "Other Current Asset", code: "", parent: "", description: "", balance: 0 },
-    { id: "a2", name: "Advance Tax", type: "Other Current Asset", code: "", parent: "", description: "", balance: 0 },
-    { id: "a3", name: "Prepaid Expenses", type: "Other Current Asset", code: "", parent: "", description: "", balance: 0 },
-    { id: "a4", name: "Employee Advance", type: "Other Current Asset", code: "", parent: "", description: "", balance: 0 },
-    { id: "a5", name: "Petty Cash", type: "Cash", code: "", parent: "", description: "", balance: 0 },
-    { id: "a6", name: "Undeposited Funds", type: "Cash", code: "", parent: "", description: "", balance: 0 },
-    { id: "a7", name: "xdfsf", type: "Bank", code: "", parent: "", description: "", balance: 0 },
-    { id: "a8", name: "Accounts Receivable", type: "Accounts Receivable", code: "", parent: "", description: "", balance: 0 },
-    { id: "a9", name: "Furniture and Equipment", type: "Fixed Asset", code: "", parent: "", description: "", balance: 0 },
-    { id: "a10", name: "TDS Payable", type: "Other Current Liability", code: "", parent: "", description: "", balance: 0 },
-    { id: "a11", name: "Tax Payable", type: "Other Current Liability", code: "", parent: "", description: "", balance: 0 },
-    { id: "a12", name: "Employee Reimbursements", type: "Other Current Liability", code: "", parent: "", description: "", balance: 0 },
-    { id: "a13", name: "Opening Balance Adjustments", type: "Other Current Liability", code: "", parent: "", description: "", balance: 0 },
-    { id: "a14", name: "Unearned Revenue", type: "Other Current Liability", code: "", parent: "", description: "", balance: 0 },
-    { id: "a15", name: "Accounts Payable", type: "Accounts Payable", code: "", parent: "", description: "", balance: 0 },
-    { id: "a16", name: "Mortgages", type: "Non Current Liability", code: "", parent: "", description: "", balance: 0 },
-    { id: "a17", name: "Construction Loans", type: "Non Current Liability", code: "", parent: "", description: "", balance: 0 },
-    { id: "a18", name: "Dimension Adjustments", type: "Other Liability", code: "", parent: "", description: "", balance: 0 },
-    { id: "a19", name: "Owner's Equity", type: "Equity", code: "", parent: "", description: "", balance: 0 },
-    { id: "a20", name: "Investments", type: "Equity", code: "", parent: "", description: "", balance: 0 },
-    { id: "a21", name: "Distributions", type: "Equity", code: "", parent: "", description: "", balance: 0 },
-    { id: "a22", name: "Capital Stock", type: "Equity", code: "", parent: "", description: "", balance: 0 },
-    { id: "a23", name: "Dividends Paid", type: "Equity", code: "", parent: "", description: "", balance: 0 },
-    { id: "a24", name: "Drawings", type: "Equity", code: "", parent: "", description: "", balance: 0 },
-    { id: "a25", name: "Retained Earnings", type: "Equity", code: "", parent: "", description: "", balance: 0 },
-    { id: "a26", name: "Opening Balance Offset", type: "Equity", code: "", parent: "", description: "", balance: 0 },
-    { id: "a27", name: "Other Charges", type: "Income", code: "", parent: "", description: "", balance: 0 },
-    { id: "a28", name: "Shipping Charge", type: "Income", code: "", parent: "", description: "", balance: 0 },
-    { id: "a29", name: "Discount", type: "Income", code: "", parent: "", description: "", balance: 0 },
-    { id: "a30", name: "Late Fee Income", type: "Income", code: "", parent: "", description: "", balance: 0 },
-    { id: "a31", name: "Interest Income", type: "Income", code: "", parent: "", description: "", balance: 0 },
-    { id: "a32", name: "General Income", type: "Income", code: "", parent: "", description: "", balance: 0 },
-    { id: "a33", name: "Sales", type: "Income", code: "", parent: "", description: "", balance: 0 },
-    { id: "a34", name: "Raw Materials And Consumables", type: "Expense", code: "", parent: "", description: "", balance: 0 },
-    { id: "a35", name: "Merchandise", type: "Expense", code: "", parent: "", description: "", balance: 0 },
-    { id: "a36", name: "Transportation Expense", type: "Expense", code: "", parent: "", description: "", balance: 0 },
-    { id: "a37", name: "Depreciation And Amortisation", type: "Expense", code: "", parent: "", description: "", balance: 0 },
-    { id: "a38", name: "Office Supplies", type: "Expense", code: "", parent: "", description: "", balance: 0 },
-    { id: "a39", name: "Advertising And Marketing", type: "Expense", code: "", parent: "", description: "", balance: 0 },
-    { id: "a40", name: "Contract Assets", type: "Expense", code: "", parent: "", description: "", balance: 0 },
-    { id: "a41", name: "Bank Fees and Charges", type: "Expense", code: "", parent: "", description: "", balance: 0 },
-    { id: "a42", name: "Purchase Discounts", type: "Expense", code: "", parent: "", description: "", balance: 0 },
-    { id: "a43", name: "Fuel/Mileage Expenses", type: "Expense", code: "", parent: "", description: "", balance: 0 },
-    { id: "a44", name: "Janitorial Expense", type: "Expense", code: "", parent: "", description: "", balance: 0 },
-    { id: "a45", name: "IT and Internet Expenses", type: "Expense", code: "", parent: "", description: "", balance: 0 },
-    { id: "a46", name: "Depreciation Expense", type: "Expense", code: "", parent: "", description: "", balance: 0 },
-    { id: "a47", name: "Consultant Expense", type: "Expense", code: "", parent: "", description: "", balance: 0 },
-    { id: "a48", name: "Repairs and Maintenance", type: "Expense", code: "", parent: "", description: "", balance: 0 },
-    { id: "a49", name: "Meals and Entertainment", type: "Expense", code: "", parent: "", description: "", balance: 0 },
-    { id: "a50", name: "Salaries and Employee Wages", type: "Expense", code: "", parent: "", description: "", balance: 0 },
-    { id: "a51", name: "Credit Card Charges", type: "Expense", code: "", parent: "", description: "", balance: 0 },
-    { id: "a52", name: "Printing and Stationery", type: "Expense", code: "", parent: "", description: "", balance: 0 },
-    { id: "a53", name: "Other Expenses", type: "Expense", code: "", parent: "", description: "", balance: 0 },
-    { id: "a54", name: "Lodging", type: "Expense", code: "", parent: "", description: "", balance: 0 },
-    { id: "a55", name: "Bad Debt", type: "Expense", code: "", parent: "", description: "", balance: 0 },
-    { id: "a56", name: "Automobile Expense", type: "Expense", code: "", parent: "", description: "", balance: 0 },
-    { id: "a57", name: "Telephone Expense", type: "Expense", code: "", parent: "", description: "", balance: 0 },
-    { id: "a58", name: "Uncategorized", type: "Expense", code: "", parent: "", description: "", balance: 0 },
-    { id: "a59", name: "Travel Expense", type: "Expense", code: "", parent: "", description: "", balance: 0 },
-    { id: "a60", name: "Postage", type: "Expense", code: "", parent: "", description: "", balance: 0 },
-    { id: "a61", name: "Rent Expense", type: "Expense", code: "", parent: "", description: "", balance: 0 },
-    { id: "a62", name: "Materials", type: "Cost Of Goods Sold", code: "", parent: "", description: "", balance: 0 },
-    { id: "a63", name: "Job Costing", type: "Cost Of Goods Sold", code: "", parent: "", description: "", balance: 0 },
-    { id: "a64", name: "Subcontractor", type: "Cost Of Goods Sold", code: "", parent: "", description: "", balance: 0 },
-    { id: "a65", name: "Labor", type: "Cost Of Goods Sold", code: "", parent: "", description: "", balance: 0 },
-    { id: "a66", name: "Cost of Goods Sold", type: "Cost Of Goods Sold", code: "", parent: "", description: "", balance: 0 },
-    { id: "a67", name: "Exchange Gain or Loss", type: "Other Expense", code: "", parent: "", description: "", balance: 0 },
-    { id: "a68", name: "Inventory Asset", type: "Stock", code: "", parent: "", description: "", balance: 0 },
-  ],
+  accounts: [],
+  pagination: {
+    currentPage: 1,
+    lastPage: 1,
+    total: 0,
+    perPage: 25,
+  },
+  summary: null,
+  formOptions: {
+    types: [],
+    categories: [],
+    groupedTypes: [],
+    parentAccounts: [],
+  },
+  selectedAccount: null,
   loading: false,
+  loadingOptions: false,
+  loadingDetail: false,
+  submitting: false,
   error: null,
+  fieldErrors: {},
 };
 
 const chartOfAccountsSlice = createSlice({
   name: "chartOfAccounts",
   initialState,
-  reducers: {},
+  reducers: {
+    clearSelectedAccount: (state) => {
+      state.selectedAccount = null;
+    },
+    clearErrors: (state) => {
+      state.error = null;
+      state.fieldErrors = {};
+    },
+  },
   extraReducers: (builder) => {
     builder
-      .addCase(addAccount.pending, (state) => { state.loading = true; state.error = null; })
-      .addCase(addAccount.fulfilled, (state, action) => {
+      // fetchAccounts
+      .addCase(fetchAccounts.pending, (state) => {
+        state.loading = true;
+        state.error = null;
+      })
+      .addCase(fetchAccounts.fulfilled, (state, action) => {
         state.loading = false;
-        state.accounts.push(action.payload);
+        state.accounts = action.payload.accounts;
+        state.pagination = action.payload.pagination;
+        if (action.payload.summary) {
+          state.summary = action.payload.summary;
+        }
+      })
+      .addCase(fetchAccounts.rejected, (state, action) => {
+        state.loading = false;
+        state.error = action.payload || "Failed to fetch accounts";
+      })
+
+      // fetchFormOptions
+      .addCase(fetchFormOptions.pending, (state) => {
+        state.loadingOptions = true;
+      })
+      .addCase(fetchFormOptions.fulfilled, (state, action) => {
+        state.loadingOptions = false;
+        state.formOptions = action.payload;
+      })
+      .addCase(fetchFormOptions.rejected, (state) => {
+        state.loadingOptions = false;
+      })
+
+      // addAccount
+      .addCase(addAccount.pending, (state) => {
+        state.submitting = true;
+        state.error = null;
+        state.fieldErrors = {};
+      })
+      .addCase(addAccount.fulfilled, (state, action) => {
+        state.submitting = false;
+        if (action.payload) {
+          state.accounts.unshift(action.payload);
+          state.pagination.total += 1;
+        }
       })
       .addCase(addAccount.rejected, (state, action) => {
-        state.loading = false;
-        state.error = action.payload;
+        state.submitting = false;
+        state.error = action.payload?.message || "Failed to create account";
+        state.fieldErrors = action.payload?.errors || {};
       })
-      .addCase(deleteAccount.pending, (state) => { state.loading = true; state.error = null; })
+
+      // fetchAccountById
+      .addCase(fetchAccountById.pending, (state) => {
+        state.loadingDetail = true;
+        state.error = null;
+      })
+      .addCase(fetchAccountById.fulfilled, (state, action) => {
+        state.loadingDetail = false;
+        state.selectedAccount = action.payload;
+        if (action.payload) {
+          const idx = state.accounts.findIndex((a) => a.id === action.payload.id);
+          if (idx !== -1) state.accounts[idx] = action.payload;
+        }
+      })
+      .addCase(fetchAccountById.rejected, (state, action) => {
+        state.loadingDetail = false;
+        state.error = action.payload || "Failed to load account details";
+      })
+
+      // updateAccount
+      .addCase(updateAccount.pending, (state) => {
+        state.submitting = true;
+        state.error = null;
+        state.fieldErrors = {};
+      })
+      .addCase(updateAccount.fulfilled, (state, action) => {
+        state.submitting = false;
+        if (action.payload) {
+          const idx = state.accounts.findIndex((a) => a.id === action.payload.id);
+          if (idx !== -1) state.accounts[idx] = action.payload;
+          if (state.selectedAccount?.id === action.payload.id) {
+            state.selectedAccount = action.payload;
+          }
+        }
+      })
+      .addCase(updateAccount.rejected, (state, action) => {
+        state.submitting = false;
+        state.error = action.payload?.message || "Failed to update account";
+        state.fieldErrors = action.payload?.errors || {};
+      })
+
+      // toggleAccountStatus
+      .addCase(toggleAccountStatus.fulfilled, (state, action) => {
+        const updated = action.payload;
+        if (!updated?.id) return;
+        const idx = state.accounts.findIndex((a) => a.id === updated.id);
+        if (idx !== -1) {
+          if (updated.name) {
+            state.accounts[idx] = updated;
+          } else {
+            const nextStatus = updated.status || (state.accounts[idx].isActive ? "inactive" : "active");
+            state.accounts[idx].status = String(nextStatus).toLowerCase();
+            state.accounts[idx].isActive = state.accounts[idx].status === "active";
+          }
+        }
+        if (state.selectedAccount?.id === updated.id) {
+          if (updated.name) {
+            state.selectedAccount = updated;
+          } else {
+            const nextStatus = updated.status || (state.selectedAccount.isActive ? "inactive" : "active");
+            state.selectedAccount.status = String(nextStatus).toLowerCase();
+            state.selectedAccount.isActive = state.selectedAccount.status === "active";
+          }
+        }
+      })
+      .addCase(toggleAccountStatus.rejected, (state, action) => {
+        state.error = action.payload || "Failed to update status";
+      })
+
+      // deleteAccount
+      .addCase(deleteAccount.pending, (state) => {
+        state.submitting = true;
+        state.error = null;
+      })
       .addCase(deleteAccount.fulfilled, (state, action) => {
-        state.loading = false;
+        state.submitting = false;
         state.accounts = state.accounts.filter((a) => a.id !== action.payload);
+        state.pagination.total = Math.max(0, state.pagination.total - 1);
+        if (state.selectedAccount?.id === action.payload) {
+          state.selectedAccount = null;
+        }
       })
       .addCase(deleteAccount.rejected, (state, action) => {
-        state.loading = false;
-        state.error = action.payload;
+        state.submitting = false;
+        state.error = action.payload || "Failed to delete account";
       });
   },
 });
 
+export const { clearSelectedAccount, clearErrors } = chartOfAccountsSlice.actions;
 export default chartOfAccountsSlice.reducer;

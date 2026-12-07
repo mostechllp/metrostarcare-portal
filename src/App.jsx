@@ -327,9 +327,6 @@ const PurchaseOrdersForm = lazy(
   () => import("./admin/components/accounts/purchaseOrders/PurchaseOrderForm"),
 );
 
-const ChartOfAccounts = lazy(
-  () => import("./admin/pages/accounts/ChartOfAccounts"),
-);
 const JournalEntries = lazy(
   () => import("./admin/pages/accounts/JournalEntries"),
 );
@@ -882,7 +879,7 @@ function App() {
 
           <Route
             path="accounts/chart-of-accounts"
-            element={<ChartOfAccounts />}
+            element={<ChartOfAccountsPage />}
           />
 
           <Route path="accounts/documents" element={<AccountDocumentsPage />} />
@@ -1378,7 +1375,7 @@ function App() {
 
           <Route
             path="accounts/chart-of-accounts"
-            element={<ChartOfAccounts />}
+            element={<ChartOfAccountsPage />}
           />
 
           <Route path="accounts/documents" element={<AccountDocumentsPage />} />
