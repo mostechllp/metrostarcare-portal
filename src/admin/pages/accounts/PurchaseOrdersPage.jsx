@@ -900,7 +900,7 @@ const PurchaseOrdersPage = () => {
                                   </button>
 
                                   {/* Delete */}
-                                  <button
+                                  {/* <button
                                     type="button"
                                     disabled={deletingAttachmentId === att.id}
                                     onClick={() => handleDeleteAttachment(att.id)}
@@ -913,7 +913,7 @@ const PurchaseOrdersPage = () => {
                                     ) : (
                                       <Trash2 size={14} />
                                     )}
-                                  </button>
+                                  </button> */}
                                 </div>
                               </li>
                             );
