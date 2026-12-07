@@ -22,7 +22,6 @@ const buildItemPayload = (item) => ({
   account: item.account ?? null,
   qty: toNumber(item.quantity ?? item.qty),
   rate: toNumber(item.rate),
-
 });
 
 const buildOrderPayload = (d) => ({
@@ -109,8 +108,7 @@ const fromBackendOrder = (o) => {
 
 const apiError = (err, fallback) => {
   const data = err.response?.data;
-  const firstFieldError =
-    data?.errors && Object.values(data.errors).flat()[0];
+  const firstFieldError = data?.errors && Object.values(data.errors).flat()[0];
   return firstFieldError || data?.message || err.message || fallback;
 };
 
@@ -132,9 +130,7 @@ const extractBlobError = async (err, fallback) => {
 
 const extractFilename = (headers, fallback) => {
   const disposition = headers?.["content-disposition"] || "";
-  const match = disposition.match(
-    /filename[^;=\n]*=((['"]).*?\2|[^;\n]*)/i
-  );
+  const match = disposition.match(/filename[^;=\n]*=((['"]).*?\2|[^;\n]*)/i);
   if (match && match[1]) return match[1].replace(/['"]/g, "").trim();
   return fallback;
 };
@@ -151,7 +147,7 @@ export const fetchPurchaseOrders = createAsyncThunk(
       const paginator = data?.data ?? data;
       const list = Array.isArray(paginator)
         ? paginator
-        : paginator?.data ?? [];
+        : (paginator?.data ?? []);
       return {
         list: list.map(fromBackendOrder),
         meta: {
@@ -163,11 +159,9 @@ export const fetchPurchaseOrders = createAsyncThunk(
         summary: data?.summary ?? null,
       };
     } catch (err) {
-      return rejectWithValue(
-        apiError(err, "Failed to fetch purchase orders")
-      );
+      return rejectWithValue(apiError(err, "Failed to fetch purchase orders"));
     }
-  }
+  },
 );
 
 export const fetchPurchaseOrderFormOptions = createAsyncThunk(
@@ -184,28 +178,41 @@ export const fetchPurchaseOrderFormOptions = createAsyncThunk(
             : {
                 value: v.id ?? v.value,
                 label: v.name ?? v.display_name ?? v.vendor_name ?? v.label,
-              }
+              },
         ),
         items: (p.items || []).map((it) =>
           typeof it === "string"
-            ? { value: it, label: it }
+            ? {
+                value: it,
+                label: it,
+                rate: 0,
+                description: "",
+                account: "",
+                currency: null,
+              }
             : {
                 value: it.id ?? it.value,
                 label: it.name ?? it.label ?? "",
-                rate: toNumber(it.selling_price ?? it.purchase_rate ?? it.rate),
-                account: it.account ?? it.purchase_account ?? "",
-                description: it.description ?? "",
-              }
+                rate: toNumber(
+                  it.cost_price ??
+                    it.selling_price ??
+                    it.purchase_rate ??
+                    it.rate,
+                ),
+                currency: it.cost_currency ?? it.currency ?? null,
+                description: it.purchase_description ?? it.description ?? "",
+                account: it.purchase_account ?? it.account ?? "",
+              },
         ),
         accounts: (p.accounts || []).map((a) =>
-          typeof a === "string" ? { value: a, label: a } : a
+          typeof a === "string" ? { value: a, label: a } : a,
         ),
         currencies: Array.isArray(p.currencies) ? p.currencies : ["INR"],
         paymentTerms: (p.payment_terms || []).map((t) =>
-          typeof t === "string" ? { value: t, label: t } : t
+          typeof t === "string" ? { value: t, label: t } : t,
         ),
         shipmentPreferences: (p.shipment_preferences || []).map((s) =>
-          typeof s === "string" ? { value: s, label: s } : s
+          typeof s === "string" ? { value: s, label: s } : s,
         ),
         statuses:
           Array.isArray(p.statuses) && p.statuses.length
@@ -219,10 +226,10 @@ export const fetchPurchaseOrderFormOptions = createAsyncThunk(
       };
     } catch (err) {
       return rejectWithValue(
-        apiError(err, "Failed to load purchase order form options")
+        apiError(err, "Failed to load purchase order form options"),
       );
     }
-  }
+  },
 );
 
 export const fetchPurchaseOrderById = createAsyncThunk(
@@ -232,11 +239,9 @@ export const fetchPurchaseOrderById = createAsyncThunk(
       const { data } = await apiClient.get(`${BASE}/${id}`);
       return fromBackendOrder(data.data ?? data);
     } catch (err) {
-      return rejectWithValue(
-        apiError(err, "Failed to fetch purchase order")
-      );
+      return rejectWithValue(apiError(err, "Failed to fetch purchase order"));
     }
-  }
+  },
 );
 
 export const addPurchaseOrder = createAsyncThunk(
@@ -247,11 +252,9 @@ export const addPurchaseOrder = createAsyncThunk(
       const { data } = await apiClient.post(BASE, payload);
       return fromBackendOrder(data.data ?? data);
     } catch (err) {
-      return rejectWithValue(
-        apiError(err, "Failed to create purchase order")
-      );
+      return rejectWithValue(apiError(err, "Failed to create purchase order"));
     }
-  }
+  },
 );
 
 export const updatePurchaseOrder = createAsyncThunk(
@@ -262,11 +265,9 @@ export const updatePurchaseOrder = createAsyncThunk(
       const { data } = await apiClient.put(`${BASE}/${id}`, payload);
       return fromBackendOrder(data.data ?? data);
     } catch (err) {
-      return rejectWithValue(
-        apiError(err, "Failed to update purchase order")
-      );
+      return rejectWithValue(apiError(err, "Failed to update purchase order"));
     }
-  }
+  },
 );
 
 export const deletePurchaseOrder = createAsyncThunk(
@@ -276,11 +277,9 @@ export const deletePurchaseOrder = createAsyncThunk(
       await apiClient.delete(`${BASE}/${id}`);
       return id;
     } catch (err) {
-      return rejectWithValue(
-        apiError(err, "Failed to delete purchase order")
-      );
+      return rejectWithValue(apiError(err, "Failed to delete purchase order"));
     }
-  }
+  },
 );
 
 export const updatePurchaseOrderStatus = createAsyncThunk(
@@ -293,10 +292,10 @@ export const updatePurchaseOrderStatus = createAsyncThunk(
       return fromBackendOrder(data.data ?? data ?? { id, status });
     } catch (err) {
       return rejectWithValue(
-        apiError(err, "Failed to update purchase order status")
+        apiError(err, "Failed to update purchase order status"),
       );
     }
-  }
+  },
 );
 
 export const convertPurchaseOrderToBill = createAsyncThunk(
@@ -310,17 +309,15 @@ export const convertPurchaseOrderToBill = createAsyncThunk(
         orderId: id,
         billId: bill?.id ?? raw.bill_id ?? null,
         bill,
-        order: raw.purchase_order
-          ? fromBackendOrder(raw.purchase_order)
-          : null,
+        order: raw.purchase_order ? fromBackendOrder(raw.purchase_order) : null,
         message: data?.message || "Converted to bill",
       };
     } catch (err) {
       return rejectWithValue(
-        apiError(err, "Failed to convert purchase order to bill")
+        apiError(err, "Failed to convert purchase order to bill"),
       );
     }
-  }
+  },
 );
 
 export const uploadPurchaseOrderAttachments = createAsyncThunk(
@@ -334,19 +331,17 @@ export const uploadPurchaseOrderAttachments = createAsyncThunk(
       const { data } = await apiClient.post(
         `${BASE}/${purchaseOrderId}/attachments`,
         fd,
-        { headers: { "Content-Type": "multipart/form-data" } }
+        { headers: { "Content-Type": "multipart/form-data" } },
       );
       const raw = data?.data ?? data;
       return {
         purchaseOrderId,
-        attachments: Array.isArray(raw) ? raw : raw?.attachments ?? [raw],
+        attachments: Array.isArray(raw) ? raw : (raw?.attachments ?? [raw]),
       };
     } catch (err) {
-      return rejectWithValue(
-        apiError(err, "Failed to upload attachments")
-      );
+      return rejectWithValue(apiError(err, "Failed to upload attachments"));
     }
-  }
+  },
 );
 
 export const deletePurchaseOrderAttachment = createAsyncThunk(
@@ -354,15 +349,13 @@ export const deletePurchaseOrderAttachment = createAsyncThunk(
   async ({ purchaseOrderId, attachmentId }, { rejectWithValue }) => {
     try {
       await apiClient.delete(
-        `${BASE}/${purchaseOrderId}/attachments/${attachmentId}`
+        `${BASE}/${purchaseOrderId}/attachments/${attachmentId}`,
       );
       return { purchaseOrderId, attachmentId };
     } catch (err) {
-      return rejectWithValue(
-        apiError(err, "Failed to delete attachment")
-      );
+      return rejectWithValue(apiError(err, "Failed to delete attachment"));
     }
-  }
+  },
 );
 
 export const exportPurchaseOrders = createAsyncThunk(
@@ -387,15 +380,15 @@ export const exportPurchaseOrders = createAsyncThunk(
         blob: res.data,
         filename: extractFilename(
           res.headers,
-          `purchase_orders_${dateStr}.${ext}`
+          `purchase_orders_${dateStr}.${ext}`,
         ),
       };
     } catch (err) {
       return rejectWithValue(
-        await extractBlobError(err, "Failed to export purchase orders")
+        await extractBlobError(err, "Failed to export purchase orders"),
       );
     }
-  }
+  },
 );
 
 export const downloadPurchaseOrderImportTemplate = createAsyncThunk(
@@ -410,15 +403,15 @@ export const downloadPurchaseOrderImportTemplate = createAsyncThunk(
         blob: res.data,
         filename: extractFilename(
           res.headers,
-          `purchase-orders-template.${format}`
+          `purchase-orders-template.${format}`,
         ),
       };
     } catch (err) {
       return rejectWithValue(
-        await extractBlobError(err, "Failed to download import template")
+        await extractBlobError(err, "Failed to download import template"),
       );
     }
-  }
+  },
 );
 
 export const importPurchaseOrders = createAsyncThunk(
@@ -435,11 +428,9 @@ export const importPurchaseOrders = createAsyncThunk(
       });
       return data.data ?? data ?? {};
     } catch (err) {
-      return rejectWithValue(
-        apiError(err, "Failed to import purchase orders")
-      );
+      return rejectWithValue(apiError(err, "Failed to import purchase orders"));
     }
-  }
+  },
 );
 
 export const fetchPurchaseOrderNumberSettings = createAsyncThunk(
@@ -449,11 +440,9 @@ export const fetchPurchaseOrderNumberSettings = createAsyncThunk(
       const { data } = await apiClient.get(`${BASE}/number-settings`);
       return data.data ?? data;
     } catch (err) {
-      return rejectWithValue(
-        apiError(err, "Failed to fetch number settings")
-      );
+      return rejectWithValue(apiError(err, "Failed to fetch number settings"));
     }
-  }
+  },
 );
 
 export const updatePurchaseOrderNumberSettings = createAsyncThunk(
@@ -468,11 +457,9 @@ export const updatePurchaseOrderNumberSettings = createAsyncThunk(
       });
       return data.data ?? data;
     } catch (err) {
-      return rejectWithValue(
-        apiError(err, "Failed to update number settings")
-      );
+      return rejectWithValue(apiError(err, "Failed to update number settings"));
     }
-  }
+  },
 );
 
 export const fetchPurchaseOrderEmailPreview = createAsyncThunk(
@@ -482,18 +469,24 @@ export const fetchPurchaseOrderEmailPreview = createAsyncThunk(
       const { data } = await apiClient.get(`${BASE}/${id}/email-preview`);
       return data?.data ?? data ?? {};
     } catch (err) {
-      return rejectWithValue(
-        apiError(err, "Failed to load email preview")
-      );
+      return rejectWithValue(apiError(err, "Failed to load email preview"));
     }
-  }
+  },
 );
 
 export const sendPurchaseOrderEmail = createAsyncThunk(
   "purchaseOrders/sendPurchaseOrderEmail",
   async (
-    { id, to, cc = [], subject, message, attachPdf = true, includeShareLink = true },
-    { rejectWithValue }
+    {
+      id,
+      to,
+      cc = [],
+      subject,
+      message,
+      attachPdf = true,
+      includeShareLink = true,
+    },
+    { rejectWithValue },
   ) => {
     try {
       const { data } = await apiClient.post(`${BASE}/${id}/send`, {
@@ -510,18 +503,16 @@ export const sendPurchaseOrderEmail = createAsyncThunk(
         message: data?.message || "Purchase order sent successfully.",
       };
     } catch (err) {
-      return rejectWithValue(
-        apiError(err, "Failed to send purchase order")
-      );
+      return rejectWithValue(apiError(err, "Failed to send purchase order"));
     }
-  }
+  },
 );
 
 export const getOrCreatePurchaseOrderShareLink = createAsyncThunk(
   "purchaseOrders/getOrCreatePurchaseOrderShareLink",
   async (
     { id, regenerate = false, expiresInDays = 30, method = "post" },
-    { rejectWithValue }
+    { rejectWithValue },
   ) => {
     try {
       const res =
@@ -536,11 +527,9 @@ export const getOrCreatePurchaseOrderShareLink = createAsyncThunk(
         ...(res.data?.data ?? res.data ?? {}),
       };
     } catch (err) {
-      return rejectWithValue(
-        apiError(err, "Failed to generate share link")
-      );
+      return rejectWithValue(apiError(err, "Failed to generate share link"));
     }
-  }
+  },
 );
 
 export const deletePurchaseOrderShareLink = createAsyncThunk(
@@ -550,11 +539,9 @@ export const deletePurchaseOrderShareLink = createAsyncThunk(
       await apiClient.delete(`${BASE}/${id}/share`);
       return id;
     } catch (err) {
-      return rejectWithValue(
-        apiError(err, "Failed to delete share link")
-      );
+      return rejectWithValue(apiError(err, "Failed to delete share link"));
     }
-  }
+  },
 );
 
 /* ---------- slice ---------- */
@@ -792,12 +779,9 @@ const purchaseOrdersSlice = createSlice({
         s.error = a.payload;
       });
 
-    builder.addCase(
-      downloadPurchaseOrderImportTemplate.rejected,
-      (s, a) => {
-        s.error = a.payload;
-      }
-    );
+    builder.addCase(downloadPurchaseOrderImportTemplate.rejected, (s, a) => {
+      s.error = a.payload;
+    });
 
     /* number settings */
     builder
@@ -883,6 +867,5 @@ const purchaseOrdersSlice = createSlice({
   },
 });
 
-export const { clearError, clearSelectedOrder } =
-  purchaseOrdersSlice.actions;
+export const { clearError, clearSelectedOrder } = purchaseOrdersSlice.actions;
 export default purchaseOrdersSlice.reducer;

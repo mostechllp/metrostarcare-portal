@@ -57,7 +57,7 @@ const buildCustomerPayload = (customerData) => {
     billing_address: toBackendAddress(customerData.billingAddress),
     shipping_address: toBackendAddress(customerData.shippingAddress),
     remarks: customerData.remarks || null,
-    attachment_document_id: d.attachment_document_id ?? null,
+    attachment_document_id: customerData.attachment_document_id ?? null,
   };
 };
 
