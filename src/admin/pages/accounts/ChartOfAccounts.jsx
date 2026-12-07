@@ -470,12 +470,6 @@ const ChartOfAccountsPage = () => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <GhostBtn
-            type="button"
-            className="border border-gray-200 dark:border-gray-700"
-          >
-            <UserPlus size={13} /> Find accountants
-          </GhostBtn>
 
           <button
             type="button"

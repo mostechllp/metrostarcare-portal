@@ -134,9 +134,6 @@ const JournalForm = () => {
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
-          <button className="inline-flex items-center gap-1.5 px-4 py-1.5 text-xs md:text-sm font-medium text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-full hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors">
-            Choose template
-          </button>
           <button
             onClick={() => navigate("/admin/accounts/accountant/manual-journals")}
             className="p-2 text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-full transition-colors"
@@ -147,20 +144,6 @@ const JournalForm = () => {
         </div>
       </div>
 
-      {/* ---- Info banner ---- */}
-      <div className="mb-4 flex items-start gap-2.5 px-4 py-2.5 rounded-xl bg-green-50 dark:bg-green-900/20 border border-green-200/80 dark:border-green-800/60 text-xs md:text-[12.5px] text-gray-700 dark:text-gray-300">
-        <Sparkles size={14} className="text-green-600 dark:text-green-400 mt-0.5 shrink-0" />
-        <p className="leading-relaxed">
-          Every line must be a debit or a credit. The total debits and credits must balance
-          before the journal can be saved.{" "}
-          <a
-            href="#"
-            className="font-semibold text-green-700 dark:text-green-400 underline underline-offset-2 hover:no-underline"
-          >
-            Learn more →
-          </a>
-        </p>
-      </div>
 
       {/* ---- Form ---- */}
       <form onSubmit={handleSubmit} className="space-y-4">
