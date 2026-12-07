@@ -108,6 +108,7 @@ const toBackendPayload = (d) => {
       gst_percent: Number(it.tax) || 0,
       amount: (Number(it.qty) || 0) * (Number(it.rate) || 0),
     })),
+    attachment_document_id: d.attachment_document_id ?? null,
   };
 };
 

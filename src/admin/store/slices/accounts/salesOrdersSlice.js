@@ -184,6 +184,7 @@ const toBackendPayload = (d) => {
       amount: num(it.qty) * num(it.rate),
       sort_order: i,
     })),
+    attachment_document_id: d.attachment_document_id ?? null,
   };
 };
 

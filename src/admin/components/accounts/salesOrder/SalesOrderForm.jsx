@@ -1,7 +1,7 @@
 // src/admin/pages/accounts/SalesOrderForm.jsx
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
-import { useNavigate, useParams, Link } from "react-router-dom";
+import { useNavigate, useParams, Link, useLocation } from "react-router-dom";
 import { useDispatch, useSelector } from "react-redux";
 import {
   createSalesOrder,
@@ -27,6 +27,7 @@ import {
   Loader2,
   AlertCircle,
   Paperclip,
+  FileText,
 } from "lucide-react";
 import { inputCls } from "../ui";
 import SearchableSelect from "../../../../components/common/SearchableSelect";
@@ -69,11 +70,13 @@ const emptyItem = (currency = "INR") => ({
 
 // find an option whose value or label matches (case-insensitive)
 const matchOption = (options, wanted) => {
-  if (wanted === undefined || wanted === null || wanted === "") return undefined;
+  if (wanted === undefined || wanted === null || wanted === "")
+    return undefined;
   const w = String(wanted).toLowerCase();
   const hit = options.find(
     (o) =>
-      String(o.value).toLowerCase() === w || String(o.label).toLowerCase() === w,
+      String(o.value).toLowerCase() === w ||
+      String(o.label).toLowerCase() === w,
   );
   return hit?.value;
 };
@@ -286,6 +289,17 @@ const SalesOrderForm = () => {
   const { id } = useParams();
   const isEdit = Boolean(id);
 
+  const location = useLocation();
+  const sourceDocument = location.state?.sourceDocument || null;
+
+  const [attachmentId, setAttachmentId] = useState(sourceDocument?.id || null);
+  const [attachmentMeta, setAttachmentMeta] = useState(sourceDocument);
+
+  const clearAttachment = () => {
+    setAttachmentId(null);
+    setAttachmentMeta(null);
+  };
+
   const slice = useSelector((s) => s.salesOrders) || {};
   const formOptions = slice.formOptions || {};
   const selectedOrder = slice.selectedOrder;
@@ -302,11 +316,26 @@ const SalesOrderForm = () => {
   const defaultsApplied = useRef(false);
 
   /* ---- option lists (safe while options are still loading) ---- */
-  const customerOptions = useMemo(() => formOptions.customers || [], [formOptions.customers]);
-  const itemOptions = useMemo(() => formOptions.items || [], [formOptions.items]);
-  const salespersonOptions = useMemo(() => formOptions.salespersons || [], [formOptions.salespersons]);
-  const paymentTermOptions = useMemo(() => formOptions.paymentTerms || [], [formOptions.paymentTerms]);
-  const deliveryOptions = useMemo(() => formOptions.deliveryMethods || [], [formOptions.deliveryMethods]);
+  const customerOptions = useMemo(
+    () => formOptions.customers || [],
+    [formOptions.customers],
+  );
+  const itemOptions = useMemo(
+    () => formOptions.items || [],
+    [formOptions.items],
+  );
+  const salespersonOptions = useMemo(
+    () => formOptions.salespersons || [],
+    [formOptions.salespersons],
+  );
+  const paymentTermOptions = useMemo(
+    () => formOptions.paymentTerms || [],
+    [formOptions.paymentTerms],
+  );
+  const deliveryOptions = useMemo(
+    () => formOptions.deliveryMethods || [],
+    [formOptions.deliveryMethods],
+  );
   const currencies = useMemo(() => {
     const c = formOptions.currencies;
     return c && c.length ? c : [{ value: "INR", label: "INR" }];
@@ -390,9 +419,12 @@ const SalesOrderForm = () => {
       return {
         ...prev,
         orderNumber: nextNumber || prev.orderNumber,
-        orderDate: toDate(d.order_date ?? d.sales_order_date ?? d.date) || prev.orderDate,
+        orderDate:
+          toDate(d.order_date ?? d.sales_order_date ?? d.date) ||
+          prev.orderDate,
         expectedShipmentDate:
-          toDate(d.expected_shipment_date ?? d.shipment_date) || prev.expectedShipmentDate,
+          toDate(d.expected_shipment_date ?? d.shipment_date) ||
+          prev.expectedShipmentDate,
         currency: cur,
         paymentTerms:
           matchOption(paymentTermOptions, d.payment_terms) ??
@@ -447,7 +479,10 @@ const SalesOrderForm = () => {
   }, [isEdit, selectedOrder, id, initialized, defaultCurrency]);
 
   /* ---- calculations ---- */
-  const subtotal = formData.items.reduce((a, i) => a + num(i.qty) * num(i.rate), 0);
+  const subtotal = formData.items.reduce(
+    (a, i) => a + num(i.qty) * num(i.rate),
+    0,
+  );
   const taxTotal = formData.items.reduce(
     (a, i) => a + num(i.qty) * num(i.rate) * (num(i.tax) / 100),
     0,
@@ -456,9 +491,11 @@ const SalesOrderForm = () => {
     formData.discountType === "percentage"
       ? subtotal * (num(formData.discount) / 100)
       : num(formData.discount);
-  const finalTotal = subtotal + taxTotal - discountAmount + num(formData.adjustment);
+  const finalTotal =
+    subtotal + taxTotal - discountAmount + num(formData.adjustment);
 
-  const primaryCurrency = formData.items[0]?.currency || formData.currency || defaultCurrency;
+  const primaryCurrency =
+    formData.items[0]?.currency || formData.currency || defaultCurrency;
   const taxLabel = getTaxLabel(primaryCurrency);
 
   /* ---- item handlers ---- */
@@ -545,7 +582,10 @@ const SalesOrderForm = () => {
       showToast(`"${tooBig.name}" is larger than 5 MB`, "error");
       return;
     }
-    if (existingAttachments.length + newFiles.length + picked.length > MAX_FILES) {
+    if (
+      existingAttachments.length + newFiles.length + picked.length >
+      MAX_FILES
+    ) {
       showToast(`You can attach up to ${MAX_FILES} files`, "error");
       return;
     }
@@ -562,21 +602,31 @@ const SalesOrderForm = () => {
       ).unwrap();
       setExistingAttachments((prev) => prev.filter((a) => a.id !== att.id));
     } catch (err) {
-      showToast(typeof err === "string" ? err : "Could not remove file", "error");
+      showToast(
+        typeof err === "string" ? err : "Could not remove file",
+        "error",
+      );
     }
   };
 
   /* ---- order number settings ---- */
   const handleSaveNumberSettings = async (data) => {
     try {
-      const saved = await dispatch(updateSalesOrderNumberPreferences(data)).unwrap();
+      const saved = await dispatch(
+        updateSalesOrderNumberPreferences(data),
+      ).unwrap();
       setField(
         "orderNumber",
-        saved.autoGenerate ? `${saved.prefix || ""}${saved.nextNumber || ""}` : "",
+        saved.autoGenerate
+          ? `${saved.prefix || ""}${saved.nextNumber || ""}`
+          : "",
       );
       showToast("Number settings saved", "success");
     } catch (err) {
-      showToast(typeof err === "string" ? err : "Could not save settings", "error");
+      showToast(
+        typeof err === "string" ? err : "Could not save settings",
+        "error",
+      );
     }
   };
 
@@ -596,7 +646,9 @@ const SalesOrderForm = () => {
       showToast("Order date is required", "error");
       return;
     }
-    const lines = formData.items.filter((it) => it.itemId || (it.name || "").trim());
+    const lines = formData.items.filter(
+      (it) => it.itemId || (it.name || "").trim(),
+    );
     if (lines.length === 0) {
       showToast("Add at least one line item", "error");
       return;
@@ -610,6 +662,7 @@ const SalesOrderForm = () => {
       subtotal,
       taxTotal,
       total: finalTotal,
+      attachment_document_id: attachmentId,
     };
 
     setSaving(true);
@@ -618,7 +671,10 @@ const SalesOrderForm = () => {
         ? await dispatch(updateSalesOrder({ id, ...payload })).unwrap()
         : await dispatch(createSalesOrder(payload)).unwrap();
 
-      showToast(isEdit ? "Sales order updated" : "Sales order created", "success");
+      showToast(
+        isEdit ? "Sales order updated" : "Sales order created",
+        "success",
+      );
 
       const orderId = saved?.id ?? id;
       if (newFiles.length > 0 && orderId) {
@@ -664,11 +720,17 @@ const SalesOrderForm = () => {
       <div className="flex flex-wrap justify-between items-start mb-4 md:mb-6 gap-3">
         <div className="min-w-0">
           <nav className="flex items-center gap-1.5 text-[11px] text-gray-500 mb-1.5 flex-wrap">
-            <Link to="/admin/dashboard" className="hover:text-gray-800 dark:hover:text-gray-200 transition-colors">
+            <Link
+              to="/admin/dashboard"
+              className="hover:text-gray-800 dark:hover:text-gray-200 transition-colors"
+            >
               Home
             </Link>
             <ChevronRight size={11} className="text-gray-400" />
-            <Link to={LIST_PATH} className="hover:text-gray-800 dark:hover:text-gray-200 transition-colors">
+            <Link
+              to={LIST_PATH}
+              className="hover:text-gray-800 dark:hover:text-gray-200 transition-colors"
+            >
               Sales orders
             </Link>
             <ChevronRight size={11} className="text-gray-400" />
@@ -701,14 +763,19 @@ const SalesOrderForm = () => {
         <div className="mb-4 flex items-start gap-2 px-4 py-2.5 rounded-xl bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 text-xs md:text-sm text-red-700 dark:text-red-300">
           <AlertCircle size={16} className="shrink-0 mt-0.5" />
           <span>
-            {typeof error === "string" ? error : error?.message || "Something went wrong"}
+            {typeof error === "string"
+              ? error
+              : error?.message || "Something went wrong"}
           </span>
         </div>
       )}
 
       <form onSubmit={handleSubmit} className="space-y-4">
         {/* ---- Customer & meta ---- */}
-        <Card title="Customer & details" description="Who the order is for and its reference numbers">
+        <Card
+          title="Customer & details"
+          description="Who the order is for and its reference numbers"
+        >
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-x-6 gap-y-5">
             <div className="lg:col-span-2 space-y-4">
               <Field label="Customer" required>
@@ -718,7 +785,11 @@ const SalesOrderForm = () => {
                       value={formData.customerId ?? ""}
                       onChange={handleCustomerChange}
                       options={customerOptions}
-                      placeholder={formOptions.loaded ? "Select a customer…" : "Loading customers…"}
+                      placeholder={
+                        formOptions.loaded
+                          ? "Select a customer…"
+                          : "Loading customers…"
+                      }
                       searchPlaceholder="Search customers..."
                     />
                   </div>
@@ -812,26 +883,49 @@ const SalesOrderForm = () => {
         </Card>
 
         {/* ---- Line items ---- */}
-        <Card title="Line items" description="Add the products or services being ordered" className="!py-0">
+        <Card
+          title="Line items"
+          description="Add the products or services being ordered"
+          className="!py-0"
+        >
           <div className="overflow-x-auto -mx-5 sm:-mx-6 px-5 sm:px-6">
             <table className="w-full min-w-[850px] border-collapse text-xs md:text-[12.5px]">
               <thead>
                 <tr className="bg-gray-50 dark:bg-gray-700/50 border-y border-gray-200 dark:border-gray-700">
-                  <th className="text-center text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400 py-2.5 w-10">#</th>
-                  <th className="text-left text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400 py-2.5 px-3">Item</th>
-                  <th className="text-right text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400 py-2.5 px-3 w-24">Qty</th>
-                  <th className="text-right text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400 py-2.5 px-3 w-32">Rate</th>
-                  <th className="text-left text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400 py-2.5 px-3 w-28">Currency</th>
-                  <th className="text-right text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400 py-2.5 px-3 w-24">{taxLabel}</th>
-                  <th className="text-right text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400 py-2.5 px-3 w-32">Amount</th>
+                  <th className="text-center text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400 py-2.5 w-10">
+                    #
+                  </th>
+                  <th className="text-left text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400 py-2.5 px-3">
+                    Item
+                  </th>
+                  <th className="text-right text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400 py-2.5 px-3 w-24">
+                    Qty
+                  </th>
+                  <th className="text-right text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400 py-2.5 px-3 w-32">
+                    Rate
+                  </th>
+                  <th className="text-left text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400 py-2.5 px-3 w-28">
+                    Currency
+                  </th>
+                  <th className="text-right text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400 py-2.5 px-3 w-24">
+                    {taxLabel}
+                  </th>
+                  <th className="text-right text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400 py-2.5 px-3 w-32">
+                    Amount
+                  </th>
                   <th className="w-10 py-2.5" />
                 </tr>
               </thead>
 
               <tbody>
                 {formData.items.map((item, index) => (
-                  <tr key={item.id} className="align-top group border-b border-gray-200 dark:border-gray-700">
-                    <td className="text-center py-3 text-gray-400 tabular-nums">{index + 1}</td>
+                  <tr
+                    key={item.id}
+                    className="align-top group border-b border-gray-200 dark:border-gray-700"
+                  >
+                    <td className="text-center py-3 text-gray-400 tabular-nums">
+                      {index + 1}
+                    </td>
 
                     <td className="py-3 px-3">
                       <SearchableSelect
@@ -846,7 +940,9 @@ const SalesOrderForm = () => {
                         placeholder="Description (optional)"
                         className="w-full mt-1 px-2 py-1 text-[11.5px] bg-transparent border border-transparent hover:border-gray-200 dark:hover:border-gray-600 focus:border-green-400 focus:bg-white dark:focus:bg-gray-900 rounded-md text-gray-600 dark:text-gray-300 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-green-500/20 transition"
                         value={item.description}
-                        onChange={(e) => handleItemChange(index, "description", e.target.value)}
+                        onChange={(e) =>
+                          handleItemChange(index, "description", e.target.value)
+                        }
                       />
                     </td>
 
@@ -857,7 +953,9 @@ const SalesOrderForm = () => {
                         step="any"
                         className={numberInputCls}
                         value={item.qty}
-                        onChange={(e) => handleItemChange(index, "qty", e.target.value)}
+                        onChange={(e) =>
+                          handleItemChange(index, "qty", e.target.value)
+                        }
                       />
                     </td>
 
@@ -868,14 +966,18 @@ const SalesOrderForm = () => {
                         step="0.01"
                         className={numberInputCls}
                         value={item.rate}
-                        onChange={(e) => handleItemChange(index, "rate", e.target.value)}
+                        onChange={(e) =>
+                          handleItemChange(index, "rate", e.target.value)
+                        }
                       />
                     </td>
 
                     <td className="py-3 px-3">
                       <SearchableSelect
                         value={item.currency}
-                        onChange={(val) => handleItemChange(index, "currency", val)}
+                        onChange={(val) =>
+                          handleItemChange(index, "currency", val)
+                        }
                         options={currencies}
                         clearable={false}
                       />
@@ -888,7 +990,9 @@ const SalesOrderForm = () => {
                         step="any"
                         className={numberInputCls}
                         value={item.tax}
-                        onChange={(e) => handleItemChange(index, "tax", e.target.value)}
+                        onChange={(e) =>
+                          handleItemChange(index, "tax", e.target.value)
+                        }
                       />
                     </td>
 
@@ -956,7 +1060,9 @@ const SalesOrderForm = () => {
 
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5 flex-1">
-                  <span className="text-gray-600 dark:text-gray-300 whitespace-nowrap">Discount</span>
+                  <span className="text-gray-600 dark:text-gray-300 whitespace-nowrap">
+                    Discount
+                  </span>
                   <input
                     type="number"
                     min="0"
@@ -982,11 +1088,16 @@ const SalesOrderForm = () => {
                 </span>
               </div>
 
-              <SummaryRow label={taxLabel.replace(" %", "")} value={taxTotal.toFixed(2)} />
+              <SummaryRow
+                label={taxLabel.replace(" %", "")}
+                value={taxTotal.toFixed(2)}
+              />
 
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5">
-                  <span className="text-gray-600 dark:text-gray-300">Adjustment</span>
+                  <span className="text-gray-600 dark:text-gray-300">
+                    Adjustment
+                  </span>
                   <input
                     type="number"
                     step="any"
@@ -1013,7 +1124,10 @@ const SalesOrderForm = () => {
         </div>
 
         {/* ---- Attachments ---- */}
-        <Card title="Attachments" description={`Up to ${MAX_FILES} files, 5 MB each`}>
+        <Card
+          title="Attachments"
+          description={`Up to ${MAX_FILES} files, 5 MB each`}
+        >
           {(existingAttachments.length > 0 || newFiles.length > 0) && (
             <ul className="mb-3 space-y-1.5">
               {existingAttachments.map((att) => (
@@ -1023,7 +1137,9 @@ const SalesOrderForm = () => {
                 >
                   <Paperclip size={13} className="text-gray-400 shrink-0" />
                   <span className="truncate flex-1">{att.name}</span>
-                  <span className="text-gray-400 shrink-0">{formatSize(att.size)}</span>
+                  <span className="text-gray-400 shrink-0">
+                    {formatSize(att.size)}
+                  </span>
                   <button
                     type="button"
                     onClick={() => removeExistingAttachment(att)}
@@ -1041,7 +1157,9 @@ const SalesOrderForm = () => {
                 >
                   <Paperclip size={13} className="text-green-600 shrink-0" />
                   <span className="truncate flex-1">{file.name}</span>
-                  <span className="text-gray-400 shrink-0">{formatSize(file.size)}</span>
+                  <span className="text-gray-400 shrink-0">
+                    {formatSize(file.size)}
+                  </span>
                   <button
                     type="button"
                     onClick={() => removeNewFile(i)}
@@ -1055,7 +1173,13 @@ const SalesOrderForm = () => {
             </ul>
           )}
 
-          <input ref={fileInputRef} type="file" multiple className="hidden" onChange={handlePickFiles} />
+          <input
+            ref={fileInputRef}
+            type="file"
+            multiple
+            className="hidden"
+            onChange={handlePickFiles}
+          />
           <button
             type="button"
             onClick={() => fileInputRef.current?.click()}
@@ -1064,6 +1188,26 @@ const SalesOrderForm = () => {
             <Upload size={13} /> Upload file
           </button>
         </Card>
+
+        {attachmentMeta && (
+          <div className="flex items-center gap-2 rounded-lg border border-gray-200 p-3">
+            <FileText size={16} className="text-red-500" />
+            <span className="text-sm truncate flex-1">
+              {attachmentMeta.name}
+            </span>
+            <a
+              href={attachmentMeta.url}
+              target="_blank"
+              rel="noreferrer"
+              className="text-xs text-blue-600"
+            >
+              View
+            </a>
+            <button type="button" onClick={clearAttachment}>
+              <X size={14} />
+            </button>
+          </div>
+        )}
 
         {/* ---- Footer ---- */}
         <div className="sticky bottom-0 -mx-4 sm:-mx-6 lg:-mx-8 px-4 sm:px-6 lg:px-8 py-3 bg-gradient-to-t from-gray-50 dark:from-gray-900 via-gray-50/95 dark:via-gray-900/95 to-transparent">
@@ -1075,16 +1219,17 @@ const SalesOrderForm = () => {
             >
               Cancel
             </button>
-            {formData.status !== "confirmed" && formData.status !== "invoiced" && (
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => submit("confirmed")}
-                className="px-4 py-1.5 text-xs md:text-sm font-medium text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-full hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors disabled:opacity-60"
-              >
-                Save &amp; confirm
-              </button>
-            )}
+            {formData.status !== "confirmed" &&
+              formData.status !== "invoiced" && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => submit("confirmed")}
+                  className="px-4 py-1.5 text-xs md:text-sm font-medium text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-full hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors disabled:opacity-60"
+                >
+                  Save &amp; confirm
+                </button>
+              )}
             <button
               type="submit"
               disabled={busy}

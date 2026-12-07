@@ -1,6 +1,6 @@
 // src/admin/pages/accounts/PurchaseOrderForm.jsx
 import { useState, useEffect, useMemo, useRef } from "react";
-import { useNavigate, useParams, Link } from "react-router-dom";
+import { useNavigate, useParams, Link, useLocation } from "react-router-dom";
 import { useDispatch, useSelector } from "react-redux";
 import {
   addPurchaseOrder,
@@ -17,6 +17,7 @@ import {
 import {
   X, Plus, Trash2, Search, GripVertical, Upload, Settings, ChevronRight,
   Loader2, Paperclip, Info,
+  FileText,
 } from "lucide-react";
 import { inputCls } from "../ui";
 import SearchableSelect from "../../../../components/common/SearchableSelect";
@@ -97,6 +98,17 @@ const PurchaseOrderForm = () => {
   const { id } = useParams();
   const isEdit = Boolean(id);
   const fileInputRef = useRef(null);
+
+  const location = useLocation();
+  const sourceDocument = location.state?.sourceDocument || null;
+
+  const [attachmentId, setAttachmentId] = useState(sourceDocument?.id || null);
+  const [attachmentMeta, setAttachmentMeta] = useState(sourceDocument);
+
+  const clearAttachment = () => {
+    setAttachmentId(null);
+    setAttachmentMeta(null);
+  };
 
   const formOptions = useSelector((state) => state.purchaseOrders.formOptions);
   const storeSelected = useSelector((state) => state.purchaseOrders.selectedOrder);
@@ -367,6 +379,7 @@ const PurchaseOrderForm = () => {
       status: statusOverride || formData.status,
       total,
       subTotal,
+      attachment_document_id: attachmentId,
     };
 
     try {
@@ -880,6 +893,15 @@ const PurchaseOrderForm = () => {
             </div>
           </Card>
         </div>
+
+        {attachmentMeta && (
+        <div className="flex items-center gap-2 rounded-lg border border-gray-200 p-3">
+          <FileText size={16} className="text-red-500" />
+          <span className="text-sm truncate flex-1">{attachmentMeta.name}</span>
+          <a href={attachmentMeta.url} target="_blank" rel="noreferrer" className="text-xs text-blue-600">View</a>
+          <button type="button" onClick={clearAttachment}><X size={14} /></button>
+        </div>
+      )}
 
         {/* ---- Footer ---- */}
         <div className="sticky bottom-0 -mx-4 sm:-mx-6 lg:-mx-8 px-4 sm:px-6 lg:px-8 py-3 bg-gradient-to-t from-gray-50 dark:from-gray-900 via-gray-50/95 dark:via-gray-900/95 to-transparent">

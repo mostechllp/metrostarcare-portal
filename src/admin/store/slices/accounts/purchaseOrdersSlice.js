@@ -22,6 +22,7 @@ const buildItemPayload = (item) => ({
   account: item.account ?? null,
   qty: toNumber(item.quantity ?? item.qty),
   rate: toNumber(item.rate),
+
 });
 
 const buildOrderPayload = (d) => ({
@@ -45,6 +46,7 @@ const buildOrderPayload = (d) => ({
   notes: d.notes ?? null,
   terms: d.termsAndConditions ?? d.terms ?? null,
   items: (d.items || []).map(buildItemPayload),
+  attachment_document_id: d.attachment_document_id ?? null,
 });
 
 /* ---- snake_case → camelCase (UI shape) ---- */

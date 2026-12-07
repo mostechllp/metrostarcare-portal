@@ -1,6 +1,6 @@
 // src/admin/pages/accounts/BillForm.jsx
 import { useState, useEffect, useMemo, useRef } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { useDispatch, useSelector } from "react-redux";
 import {
   addBill,
@@ -21,6 +21,7 @@ import {
   Info,
   Loader2,
   Paperclip,
+  FileText,
 } from "lucide-react";
 import { inputCls } from "../ui";
 import SearchableSelect from "../../../../components/common/SearchableSelect";
@@ -112,6 +113,17 @@ const BillForm = () => {
   const { id } = useParams();
   const isEdit = Boolean(id);
   const fileInputRef = useRef(null);
+
+  const location = useLocation();
+  const sourceDocument = location.state?.sourceDocument || null;
+
+  const [attachmentId, setAttachmentId] = useState(sourceDocument?.id || null);
+  const [attachmentMeta, setAttachmentMeta] = useState(sourceDocument);
+
+  const clearAttachment = () => {
+    setAttachmentId(null);
+    setAttachmentMeta(null);
+  };
 
   const formOptions = useSelector((state) => state.bills.formOptions);
   const storeSelected = useSelector((state) => state.bills.selectedBill);
@@ -208,15 +220,15 @@ const BillForm = () => {
     defaultPaymentTerms,
   ]);
 
-    useEffect(() => {
+  useEffect(() => {
     if (!isEdit || !existingBill) return;
     const hydratedItems = existingBill.items?.length
       ? existingBill.items.map((it, idx) => {
           // Find the item in the catalog by matching the name (since item_id is null in your API response)
           const matchedCatalogItem = itemCatalog.find(
-            (c) => c.label === it.name || c.name === it.name
+            (c) => c.label === it.name || c.name === it.name,
           );
-          
+
           return {
             id: it.id ?? `item-${idx}`,
             itemId: it.itemId || matchedCatalogItem?.value || null, // <-- Fallback to matched catalog ID
@@ -494,6 +506,7 @@ const BillForm = () => {
       items: lines,
       status: finalStatus,
       attachments: newAttachments,
+      attachment_document_id: attachmentId,
     };
 
     try {
@@ -957,6 +970,25 @@ const BillForm = () => {
                     </ul>
                   )}
                 </Field>
+                {attachmentMeta && (
+                  <div className="flex items-center gap-2 rounded-lg border border-gray-200 p-3">
+                    <FileText size={16} className="text-red-500" />
+                    <span className="text-sm truncate flex-1">
+                      {attachmentMeta.name}
+                    </span>
+                    <a
+                      href={attachmentMeta.url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="text-xs text-blue-600"
+                    >
+                      View
+                    </a>
+                    <button type="button" onClick={clearAttachment}>
+                      <X size={14} />
+                    </button>
+                  </div>
+                )}
               </div>
             </Card>
 

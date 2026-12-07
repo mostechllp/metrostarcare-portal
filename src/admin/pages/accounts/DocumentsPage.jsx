@@ -1,6 +1,7 @@
 // src/admin/pages/accounts/DocumentsPage.jsx
 import React, { useState, useRef, useEffect, useMemo } from "react";
 import { useDispatch, useSelector } from "react-redux";
+import { useNavigate } from "react-router-dom";
 import {
   fetchDocumentsSummary,
   fetchFolders,
@@ -97,6 +98,18 @@ const CONVERT_TYPES = {
     dateKey: "invoice_date",
     hasItems: true,
   },
+};
+
+const ADD_TO_ROUTES = {
+  bill:            "/admin/accounts/purchases/bills/new",
+  expense:         "/admin/accounts/purchases/expenses/new",
+  purchase_order:  "/admin/accounts/purchases/purchase-orders/new",
+  vendor_credit:   "/admin/accounts/purchases/vendor-credits/new",
+  quote:           "/admin/accounts/sales/quotes/new",
+  sales_order:     "/admin/accounts/sales/orders/new",
+  invoice:         "/admin/accounts/sales/invoices/new",
+  vendor:          "/admin/accounts/purchases/vendors/new",
+  customer:          "/admin/accounts/sales/customers/new"
 };
 
 const inputCls =
@@ -369,6 +382,7 @@ const DocumentsPage = () => {
   const dispatch = useDispatch();
   const { folders, documents, summary, loading, uploading, error } =
     useSelector((state) => state.accountDocuments);
+    const navigate = useNavigate();
 
   const [activeView, setActiveView] = useState("all-documents");
   const [activeFolder, setActiveFolder] = useState(null);
@@ -465,6 +479,23 @@ const DocumentsPage = () => {
     setSelectedDoc(null);
     setOpenMenu(null);
   };
+
+  const goToAddForm = (type) => {
+  const to = ADD_TO_ROUTES[type];
+  if (!to) return;
+  setOpenMenu(null);
+  navigate(to, {
+    state: {
+      sourceDocument: {
+        id: selectedDoc.id,
+        name: selectedDoc.name,
+        url: selectedDoc.url,
+        size: selectedDoc.size,
+        mime_type: selectedDoc.mime_type, // if your API returns it
+      },
+    },
+  });
+};
 
   const handleFolderClick = (folder) => {
     setActiveFolder(folder);
@@ -1165,42 +1196,39 @@ const DocumentsPage = () => {
                         Add to <ChevronDown size={12} />
                       </button>
                       <Dropdown isOpen={openMenu === "add"} align="left">
-                        <DropdownItem onClick={() => openConvert("bill")}>
+                        <DropdownItem onClick={() => goToAddForm("bill")}>
                           New Bill
                         </DropdownItem>
-                        <DropdownItem onClick={() => openConvert("expense")}>
+                        <DropdownItem onClick={() => goToAddForm("expense")}>
                           New Expense
                         </DropdownItem>
                         <DropdownItem
-                          onClick={() => openConvert("purchase_order")}
+                          onClick={() => goToAddForm("purchase_order")}
                         >
                           New Purchase Order
                         </DropdownItem>
                         <DropdownItem
-                          onClick={() => openConvert("vendor_credit")}
+                          onClick={() => goToAddForm("vendor_credit")}
                         >
                           New Vendor Credits
                         </DropdownItem>
                         <div className="border-t border-gray-100 dark:border-gray-700 my-1"></div>
-                        <DropdownItem onClick={() => setOpenMenu(null)}>
+                        <DropdownItem onClick={() => goToAddForm("customer")}>
                           Customer
                         </DropdownItem>
-                        <DropdownItem onClick={() => setOpenMenu(null)}>
+                        <DropdownItem onClick={() => goToAddForm("vendor")}>
                           Vendor
                         </DropdownItem>
-                        <DropdownItem onClick={() => setOpenMenu(null)}>
-                          Account
-                        </DropdownItem>
                         <div className="border-t border-gray-100 dark:border-gray-700 my-1"></div>
-                        <DropdownItem onClick={() => openConvert("quote")}>
+                        <DropdownItem onClick={() => goToAddForm("quote")}>
                           New Quote
                         </DropdownItem>
                         <DropdownItem
-                          onClick={() => openConvert("sales_order")}
+                          onClick={() => goToAddForm("sales_order")}
                         >
                           New Sales Order
                         </DropdownItem>
-                        <DropdownItem onClick={() => openConvert("invoice")}>
+                        <DropdownItem onClick={() => goToAddForm("invoice")}>
                           New Invoice
                         </DropdownItem>
                       </Dropdown>

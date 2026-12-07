@@ -43,6 +43,7 @@ const buildBillPayload = (d) => ({
   notes: d.notes ?? null,
   terms_and_conditions: d.termsAndConditions ?? null,
   items: (d.items || []).map(buildItemPayload),
+  attachment_document_id: d.attachment_document_id ?? null,
 });
 
 /* ---- snake_case → camelCase (UI shape) ---- */
