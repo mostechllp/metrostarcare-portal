@@ -1,6 +1,6 @@
 // src/admin/pages/accounts/CustomerForm.jsx
 import React, { useState, useEffect, useMemo, useRef } from "react";
-import { useNavigate, useParams, Link } from "react-router-dom";
+import { useNavigate, useParams, Link, useLocation } from "react-router-dom";
 import { useDispatch, useSelector } from "react-redux";
 import {
   createCustomer,
@@ -22,6 +22,7 @@ import {
   XCircle,
   Loader2,
   AlertCircle,
+  FileText,
 } from "lucide-react";
 import { inputCls } from "../ui";
 import SearchableSelect from "../../../../components/common/SearchableSelect";
@@ -184,7 +185,8 @@ const isValidPinCode = (value, config) => {
   if (!v) return true;
   if (config?.phoneLength?.length) {
     const numeric = v.replace(/\s+/g, "");
-    if (/^\d+$/.test(numeric)) return config.phoneLength.includes(numeric.length);
+    if (/^\d+$/.test(numeric))
+      return config.phoneLength.includes(numeric.length);
   }
   return v.length <= 12 && /^[A-Za-z0-9\s-]+$/.test(v);
 };
@@ -226,7 +228,8 @@ const buildFieldErrors = (data, countryConfig) => {
     data.shippingAddress.pinCode &&
     !isValidPinCode(data.shippingAddress.pinCode, countryConfig)
   ) {
-    errs["shippingAddress.pinCode"] = `Enter a valid ${countryConfig.zipLabel}.`;
+    errs["shippingAddress.pinCode"] =
+      `Enter a valid ${countryConfig.zipLabel}.`;
   }
   if (
     data.shippingAddress.phone &&
@@ -253,18 +256,31 @@ const validateForm = () => {
   }
 
   // billing
-  if (formData.billingAddress.pinCode && !isValidPinCode(formData.billingAddress.pinCode, countryConfig)) {
+  if (
+    formData.billingAddress.pinCode &&
+    !isValidPinCode(formData.billingAddress.pinCode, countryConfig)
+  ) {
     errs["billingAddress.pinCode"] = `Enter a valid ${countryConfig.zipLabel}.`;
   }
-  if (formData.billingAddress.phone && !isValidPhone(formData.billingAddress.phone, countryConfig)) {
+  if (
+    formData.billingAddress.phone &&
+    !isValidPhone(formData.billingAddress.phone, countryConfig)
+  ) {
     errs["billingAddress.phone"] = "Enter a valid phone number.";
   }
 
   // shipping
-  if (formData.shippingAddress.pinCode && !isValidPinCode(formData.shippingAddress.pinCode, countryConfig)) {
-    errs["shippingAddress.pinCode"] = `Enter a valid ${countryConfig.zipLabel}.`;
+  if (
+    formData.shippingAddress.pinCode &&
+    !isValidPinCode(formData.shippingAddress.pinCode, countryConfig)
+  ) {
+    errs["shippingAddress.pinCode"] =
+      `Enter a valid ${countryConfig.zipLabel}.`;
   }
-  if (formData.shippingAddress.phone && !isValidPhone(formData.shippingAddress.phone, countryConfig)) {
+  if (
+    formData.shippingAddress.phone &&
+    !isValidPhone(formData.shippingAddress.phone, countryConfig)
+  ) {
     errs["shippingAddress.phone"] = "Enter a valid phone number.";
   }
 
@@ -324,7 +340,7 @@ const PhoneInput = ({
   placeholder,
   error,
   maxDigits = 15,
-  onBlur
+  onBlur,
 }) => {
   const handleChange = (e) => {
     const digits = e.target.value.replace(/\D/g, "").slice(0, maxDigits);
@@ -467,6 +483,17 @@ const CustomerForm = () => {
   const { id } = useParams();
   const isEdit = Boolean(id);
 
+  const location = useLocation();
+  const sourceDocument = location.state?.sourceDocument || null;
+
+  const [attachmentId, setAttachmentId] = useState(sourceDocument?.id || null);
+  const [attachmentMeta, setAttachmentMeta] = useState(sourceDocument);
+
+  const clearAttachment = () => {
+    setAttachmentId(null);
+    setAttachmentMeta(null);
+  };
+
   const {
     customers = [],
     selectedCustomer = null,
@@ -488,7 +515,7 @@ const CustomerForm = () => {
   }, [customers, selectedCustomer, id]);
 
   const [touched, setTouched] = useState({});
-const markTouched = (key) => setTouched((t) => ({ ...t, [key]: true }));
+  const markTouched = (key) => setTouched((t) => ({ ...t, [key]: true }));
 
   const [activeTab, setActiveTab] = useState("Other details");
   const [submitError, setSubmitError] = useState(null);
@@ -543,13 +570,13 @@ const markTouched = (key) => setTouched((t) => ({ ...t, [key]: true }));
   );
 
   const liveErrors = useMemo(() => {
-  const all = buildFieldErrors(formData, countryConfig);
-  const visible = {};
-  for (const k of Object.keys(all)) {
-    if (touched[k]) visible[k] = all[k];
-  }
-  return visible;
-}, [formData, countryConfig, touched]);
+    const all = buildFieldErrors(formData, countryConfig);
+    const visible = {};
+    for (const k of Object.keys(all)) {
+      if (touched[k]) visible[k] = all[k];
+    }
+    return visible;
+  }, [formData, countryConfig, touched]);
 
   const setField = (key, value) =>
     setFormData((prev) => ({ ...prev, [key]: value }));
@@ -689,7 +716,7 @@ const markTouched = (key) => setTouched((t) => ({ ...t, [key]: true }));
         existingCustomer.contactPersonName ??
         existingCustomer.contact_person_name ??
         "",
-        remarks: existingCustomer.remarks ?? "",
+      remarks: existingCustomer.remarks ?? "",
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [existingCustomer, formOptions.loaded]);
@@ -759,103 +786,117 @@ const markTouched = (key) => setTouched((t) => ({ ...t, [key]: true }));
   };
 
   const handleExchangeRateChange = (code, rate) =>
-  setFormData((prev) => ({
-    ...prev,
-    exchangeRates: {
-      ...prev.exchangeRates,
-      [code]: rate === "" ? "" : Number(rate),
-    },
-  }));
+    setFormData((prev) => ({
+      ...prev,
+      exchangeRates: {
+        ...prev.exchangeRates,
+        [code]: rate === "" ? "" : Number(rate),
+      },
+    }));
   /* ---------- submit ---------- */
   const handleSubmit = async (e) => {
-  e?.preventDefault();
-  setSubmitError(null);
+    e?.preventDefault();
+    setSubmitError(null);
 
-  if (!formOptions.loaded) {
-    setSubmitError("Options are still loading, please wait a moment…");
-    return;
-  }
+    if (!formOptions.loaded) {
+      setSubmitError("Options are still loading, please wait a moment…");
+      return;
+    }
 
-  const finalDisplayName =
-    `${formData.salutation ? formData.salutation + " " : ""}${formData.firstName} ${formData.lastName}`.trim();
-  if (!finalDisplayName) {
-    setSubmitError("Display name is required. Please enter a name.");
-    return;
-  }
+    const finalDisplayName =
+      `${formData.salutation ? formData.salutation + " " : ""}${formData.firstName} ${formData.lastName}`.trim();
+    if (!finalDisplayName) {
+      setSubmitError("Display name is required. Please enter a name.");
+      return;
+    }
 
-  // --- Validations ---
+    // --- Validations ---
 
-  if (formData.type === "Business" && !formData.companyName.trim()) {
-    setSubmitError("Company name is required for business customers.");
-    return;
-  }
+    if (formData.type === "Business" && !formData.companyName.trim()) {
+      setSubmitError("Company name is required for business customers.");
+      return;
+    }
 
-  // --- Build payload ---
-  const payload = {
-    ...formData,
-    displayName: finalDisplayName,
-    openingBalance: Number(formData.openingBalance) || 0,
-    // ✅ send contact persons inline for CREATE only
-    contactPersons: isEdit ? undefined : localContactPersons,
-  };
+    // --- Build payload ---
+    const payload = {
+      ...formData,
+      displayName: finalDisplayName,
+      openingBalance: Number(formData.openingBalance) || 0,
+      // ✅ send contact persons inline for CREATE only
+      contactPersons: isEdit ? undefined : localContactPersons,
+      attachment_document_id: attachmentId,
+    };
 
-  const action = isEdit
-    ? updateCustomer({ id, ...payload })
-    : createCustomer(payload);
+    const action = isEdit
+      ? updateCustomer({ id, ...payload })
+      : createCustomer(payload);
 
-  const result = await dispatch(action);
+    const result = await dispatch(action);
 
-  if (!result.type.endsWith("/fulfilled")) {
-    setSubmitError(result.payload || "Something went wrong. Please try again.");
-    return;
-  }
-
-  // ---- On EDIT: diff contact persons via dedicated endpoints ----
-  if (isEdit) {
-    const existingList = contactPersons[id] ?? [];
-    const existingIds = existingList.map((p) => p.id);
-
-    const toCreate = localContactPersons.filter((cp) => !cp.id);
-    const toUpdate = localContactPersons.filter((cp) => {
-      if (!cp.id) return false;
-      const original = existingList.find((p) => p.id === cp.id);
-      if (!original) return false;
-      return (
-        (original.salutation ?? "") !== (cp.salutation ?? "") ||
-        (original.firstName ?? original.first_name ?? "") !== (cp.firstName ?? "") ||
-        (original.lastName ?? original.last_name ?? "") !== (cp.lastName ?? "") ||
-        (original.email ?? "") !== (cp.email ?? "") ||
-        (original.workPhone ?? original.work_phone ?? "") !== (cp.workPhone ?? "") ||
-        (original.mobile ?? "") !== (cp.mobile ?? "")
-      );
-    });
-    const localIds = new Set(localContactPersons.map((cp) => cp.id).filter(Boolean));
-    const toDelete = existingIds.filter((eid) => !localIds.has(eid));
-
-    try {
-      for (const cp of toCreate) {
-        await dispatch(createContactPerson({ customerId: id, ...cp })).unwrap();
-      }
-      for (const cp of toUpdate) {
-        await dispatch(updateContactPerson({ customerId: id, id: cp.id, ...cp })).unwrap();
-      }
-      for (const delId of toDelete) {
-        await dispatch(deleteContactPerson({ customerId: id, id: delId })).unwrap();
-      }
-    } catch (err) {
+    if (!result.type.endsWith("/fulfilled")) {
       setSubmitError(
-        typeof err === "string"
-          ? err
-          : "Customer saved, but contact persons could not be updated. Please retry from the edit screen.",
+        result.payload || "Something went wrong. Please try again.",
       );
       return;
     }
 
-    dispatch(clearContactPersons(id));
-  }
+    // ---- On EDIT: diff contact persons via dedicated endpoints ----
+    if (isEdit) {
+      const existingList = contactPersons[id] ?? [];
+      const existingIds = existingList.map((p) => p.id);
 
-  navigate("/admin/accounts/sales/customers");
-};
+      const toCreate = localContactPersons.filter((cp) => !cp.id);
+      const toUpdate = localContactPersons.filter((cp) => {
+        if (!cp.id) return false;
+        const original = existingList.find((p) => p.id === cp.id);
+        if (!original) return false;
+        return (
+          (original.salutation ?? "") !== (cp.salutation ?? "") ||
+          (original.firstName ?? original.first_name ?? "") !==
+            (cp.firstName ?? "") ||
+          (original.lastName ?? original.last_name ?? "") !==
+            (cp.lastName ?? "") ||
+          (original.email ?? "") !== (cp.email ?? "") ||
+          (original.workPhone ?? original.work_phone ?? "") !==
+            (cp.workPhone ?? "") ||
+          (original.mobile ?? "") !== (cp.mobile ?? "")
+        );
+      });
+      const localIds = new Set(
+        localContactPersons.map((cp) => cp.id).filter(Boolean),
+      );
+      const toDelete = existingIds.filter((eid) => !localIds.has(eid));
+
+      try {
+        for (const cp of toCreate) {
+          await dispatch(
+            createContactPerson({ customerId: id, ...cp }),
+          ).unwrap();
+        }
+        for (const cp of toUpdate) {
+          await dispatch(
+            updateContactPerson({ customerId: id, id: cp.id, ...cp }),
+          ).unwrap();
+        }
+        for (const delId of toDelete) {
+          await dispatch(
+            deleteContactPerson({ customerId: id, id: delId }),
+          ).unwrap();
+        }
+      } catch (err) {
+        setSubmitError(
+          typeof err === "string"
+            ? err
+            : "Customer saved, but contact persons could not be updated. Please retry from the edit screen.",
+        );
+        return;
+      }
+
+      dispatch(clearContactPersons(id));
+    }
+
+    navigate("/admin/accounts/sales/customers");
+  };
 
   /* ---- contact persons handlers (local only) ---- */
   const addContactPerson = () => {
@@ -1034,30 +1075,30 @@ const markTouched = (key) => setTouched((t) => ({ ...t, [key]: true }));
               </Field>
             </div>
 
-           <div className="grid grid-cols-1 md:grid-cols-2 gap-x-5 gap-y-4">
-  <Field label="Work phone">
-    <PhoneInput
-      prefix={countryConfig.dialCode}
-      value={formData.workPhone}
-      onChange={(e) => setField("workPhone", e.target.value)}
-      placeholder="Work phone"
-      maxDigits={maxPhoneDigits(countryConfig)}
-      error={liveErrors.workPhone}
-      onBlur={() => markTouched?.("workPhone")}
-    />
-  </Field>
-  <Field label="Mobile">
-    <PhoneInput
-      prefix={countryConfig.dialCode}
-      value={formData.mobile}
-      onChange={(e) => setField("mobile", e.target.value)}
-      placeholder="Mobile"
-      maxDigits={maxPhoneDigits(countryConfig)}
-      error={liveErrors.mobile}
-      onBlur={() => markTouched?.("mobile")}
-    />
-  </Field>
-</div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-x-5 gap-y-4">
+              <Field label="Work phone">
+                <PhoneInput
+                  prefix={countryConfig.dialCode}
+                  value={formData.workPhone}
+                  onChange={(e) => setField("workPhone", e.target.value)}
+                  placeholder="Work phone"
+                  maxDigits={maxPhoneDigits(countryConfig)}
+                  error={liveErrors.workPhone}
+                  onBlur={() => markTouched?.("workPhone")}
+                />
+              </Field>
+              <Field label="Mobile">
+                <PhoneInput
+                  prefix={countryConfig.dialCode}
+                  value={formData.mobile}
+                  onChange={(e) => setField("mobile", e.target.value)}
+                  placeholder="Mobile"
+                  maxDigits={maxPhoneDigits(countryConfig)}
+                  error={liveErrors.mobile}
+                  onBlur={() => markTouched?.("mobile")}
+                />
+              </Field>
+            </div>
           </div>
         </Card>
 
@@ -1190,7 +1231,6 @@ const markTouched = (key) => setTouched((t) => ({ ...t, [key]: true }));
                     onChange={(e) => setField("openingBalance", e.target.value)}
                   />
                 </Field>
-                
 
                 <Field label="Payment terms">
                   <SearchableSelect
@@ -1225,32 +1265,32 @@ const markTouched = (key) => setTouched((t) => ({ ...t, [key]: true }));
             )}
 
             {activeTab === "Address" && (
-  <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-    <AddressBlock
-      title="Billing address"
-      address={formData.billingAddress}
-      onChange={(k, v) => setAddressField("billingAddress", k, v)}
-      config={countryConfig}
-      errors={{
-        pinCode: liveErrors["billingAddress.pinCode"],
-        phone: liveErrors["billingAddress.phone"],
-      }}
-    />
-    <AddressBlock
-      title="Shipping address"
-      address={formData.shippingAddress}
-      onChange={(k, v) => setAddressField("shippingAddress", k, v)}
-      onCopyBilling={() =>
-        setField("shippingAddress", { ...formData.billingAddress })
-      }
-      config={countryConfig}
-      errors={{
-        pinCode: liveErrors["shippingAddress.pinCode"],
-        phone: liveErrors["shippingAddress.phone"],
-      }}
-    />
-  </div>
-)}
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                <AddressBlock
+                  title="Billing address"
+                  address={formData.billingAddress}
+                  onChange={(k, v) => setAddressField("billingAddress", k, v)}
+                  config={countryConfig}
+                  errors={{
+                    pinCode: liveErrors["billingAddress.pinCode"],
+                    phone: liveErrors["billingAddress.phone"],
+                  }}
+                />
+                <AddressBlock
+                  title="Shipping address"
+                  address={formData.shippingAddress}
+                  onChange={(k, v) => setAddressField("shippingAddress", k, v)}
+                  onCopyBilling={() =>
+                    setField("shippingAddress", { ...formData.billingAddress })
+                  }
+                  config={countryConfig}
+                  errors={{
+                    pinCode: liveErrors["shippingAddress.pinCode"],
+                    phone: liveErrors["shippingAddress.phone"],
+                  }}
+                />
+              </div>
+            )}
 
             {activeTab === "Contact persons" && (
               <div>
@@ -1442,18 +1482,38 @@ const markTouched = (key) => setTouched((t) => ({ ...t, [key]: true }));
             )}
 
             {activeTab === "Remarks" && (
-  <Field label="Remarks (internal notes)">
-    <textarea
-      rows={5}
-      className={inputCls}
-      placeholder="Add any internal notes about this customer…"
-      value={formData.remarks}
-      onChange={(e) => setField("remarks", e.target.value)}
-    />
-  </Field>
-)}
+              <Field label="Remarks (internal notes)">
+                <textarea
+                  rows={5}
+                  className={inputCls}
+                  placeholder="Add any internal notes about this customer…"
+                  value={formData.remarks}
+                  onChange={(e) => setField("remarks", e.target.value)}
+                />
+              </Field>
+            )}
           </div>
         </Card>
+
+        {attachmentMeta && (
+          <div className="flex items-center gap-2 rounded-lg border border-gray-200 p-3">
+            <FileText size={16} className="text-red-500" />
+            <span className="text-sm truncate flex-1">
+              {attachmentMeta.name}
+            </span>
+            <a
+              href={attachmentMeta.url}
+              target="_blank"
+              rel="noreferrer"
+              className="text-xs text-blue-600"
+            >
+              View
+            </a>
+            <button type="button" onClick={clearAttachment}>
+              <X size={14} />
+            </button>
+          </div>
+        )}
 
         {/* Footer */}
         <div className="sticky bottom-0 -mx-4 sm:-mx-6 lg:-mx-8 px-4 sm:px-6 lg:px-8 py-3 bg-gradient-to-t from-gray-50 dark:from-gray-900 via-gray-50/95 dark:via-gray-900/95 to-transparent">

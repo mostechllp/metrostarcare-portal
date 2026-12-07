@@ -1,6 +1,6 @@
 // src/admin/pages/accounts/InvoiceForm.jsx
 import React, { useState, useEffect, useMemo, useRef } from "react";
-import { useNavigate, useParams, Link } from "react-router-dom";
+import { useNavigate, useParams, Link, useLocation } from "react-router-dom";
 import { useDispatch, useSelector } from "react-redux";
 import {
   createInvoice,
@@ -110,6 +110,17 @@ const InvoiceForm = () => {
   const isEdit = Boolean(id);
   const fileInputRef = useRef(null);
   const initializedRef = useRef(false);
+
+  const location = useLocation();
+  const sourceDocument = location.state?.sourceDocument || null;
+
+  const [attachmentId, setAttachmentId] = useState(sourceDocument?.id || null);
+  const [attachmentMeta, setAttachmentMeta] = useState(sourceDocument);
+
+  const clearAttachment = () => {
+    setAttachmentId(null);
+    setAttachmentMeta(null);
+  };
 
   const formOptions = useSelector((s) => s.invoices.formOptions);
   const selectedInvoice = useSelector((s) => s.invoices.selectedInvoice);
@@ -314,6 +325,7 @@ const InvoiceForm = () => {
       total: finalTotal,
       balanceDue: finalTotal,
       newFiles,
+      attachment_document_id: attachmentId,
     };
 
     const result = isEdit
@@ -782,6 +794,26 @@ const InvoiceForm = () => {
           )}
         </Card>
 
+        {attachmentMeta && (
+              <div className="flex items-center gap-2 rounded-lg border border-gray-200 p-3">
+                <FileText size={16} className="text-red-500" />
+                <span className="text-sm truncate flex-1">
+                  {attachmentMeta.name}
+                </span>
+                <a
+                  href={attachmentMeta.url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-xs text-blue-600"
+                >
+                  View
+                </a>
+                <button type="button" onClick={clearAttachment}>
+                  <X size={14} />
+                </button>
+              </div>
+            )}
+
         <div className="sticky bottom-0 -mx-4 sm:-mx-6 lg:-mx-8 px-4 sm:px-6 lg:px-8 py-3 bg-gradient-to-t from-gray-50 dark:from-gray-900 via-gray-50/95 dark:via-gray-900/95 to-transparent">
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pt-2">
             <div className="flex flex-wrap items-center gap-3 text-[11.5px] text-gray-500">
@@ -799,6 +831,8 @@ const InvoiceForm = () => {
                 </span>
               </span>
             </div>
+
+            
             <div className="flex flex-wrap items-center justify-end gap-2">
               <button
                 type="button"

@@ -86,6 +86,7 @@ const toBackendPayload = (d) => {
     currency: it.currency || d.currency || "INR",
     tax: Number(it.tax) || 0,
   })),
+  attachment_document_id: d.attachment_document_id ?? null,
 };
 
   // Note: if you need to send attachments, you must convert this object to FormData

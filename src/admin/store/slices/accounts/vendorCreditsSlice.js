@@ -49,6 +49,7 @@ const buildVendorCreditPayload = (d) => ({
   internal_notes: d.notes ?? null,
   notes: d.notes ?? null,
   status: capitalize(d.status || "Draft"),
+  attachment_document_id: d.attachment_document_id ?? null,
 });
 
 /* ---- snake_case → camelCase (UI shape) ---- */

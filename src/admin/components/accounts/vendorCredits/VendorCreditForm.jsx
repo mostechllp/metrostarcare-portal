@@ -1,6 +1,6 @@
 // src/admin/components/accounts/vendorCredits/VendorCreditForm.jsx
 import React, { useState, useEffect, useMemo, useRef } from "react";
-import { useNavigate, useParams, Link } from "react-router-dom";
+import { useNavigate, useParams, Link, useLocation } from "react-router-dom";
 import { useDispatch, useSelector } from "react-redux";
 import {
   addVendorCredit,
@@ -23,6 +23,7 @@ import {
   Sparkles,
   Loader2,
   Paperclip,
+  FileText,
 } from "lucide-react";
 import { inputCls } from "../ui";
 import DateInput from "../../common/DateInput";
@@ -87,7 +88,7 @@ const computeTotals = ({
     (s, i) =>
       s +
       Math.max(0, Number(i.quantity) || 0) * Math.max(0, Number(i.rate) || 0),
-    0
+    0,
   );
   const discPct = Math.min(100, Math.max(0, Number(discount) || 0));
   const discountAmount = (subTotal * discPct) / 100;
@@ -98,7 +99,7 @@ const computeTotals = ({
   if (taxId) {
     if (taxList?.length) {
       const selectedTax = taxList.find(
-        (t) => String(t.value) === String(taxId)
+        (t) => String(t.value) === String(taxId),
       );
       const taxRate = Number(selectedTax?.rate) || 0;
       taxAmount = (afterDiscount * taxRate) / 100;
@@ -121,6 +122,17 @@ const VendorCreditForm = () => {
   const dispatch = useDispatch();
   const { id } = useParams();
   const fileInputRef = useRef(null);
+
+  const location = useLocation();
+  const sourceDocument = location.state?.sourceDocument || null;
+
+  const [attachmentId, setAttachmentId] = useState(sourceDocument?.id || null);
+  const [attachmentMeta, setAttachmentMeta] = useState(sourceDocument);
+
+  const clearAttachment = () => {
+    setAttachmentId(null);
+    setAttachmentMeta(null);
+  };
 
   const {
     vendorCredits,
@@ -201,7 +213,7 @@ const VendorCreditForm = () => {
         prefix: src.prefix ?? "VC-",
         nextNumber: src.next_number ?? src.nextNumber ?? "000001",
         restartFiscalYear: Boolean(
-          src.restart_fiscal_year ?? src.restartFiscalYear
+          src.restart_fiscal_year ?? src.restartFiscalYear,
         ),
       });
     }
@@ -234,7 +246,7 @@ const VendorCreditForm = () => {
     const hydratedItems = existingCredit.items?.length
       ? existingCredit.items.map((it, idx) => {
           const matchedCatalogItem = (formOptions.items || []).find(
-            (c) => c.label === it.name || c.name === it.name
+            (c) => c.label === it.name || c.name === it.name,
           );
           return {
             ...it,
@@ -281,7 +293,8 @@ const VendorCreditForm = () => {
 
   const recalcAndSet = (updater) => {
     setFormData((prev) => {
-      const next = typeof updater === "function" ? updater(prev) : { ...prev, ...updater };
+      const next =
+        typeof updater === "function" ? updater(prev) : { ...prev, ...updater };
       const clampedDiscount =
         next.discount === ""
           ? ""
@@ -300,7 +313,8 @@ const VendorCreditForm = () => {
     });
   };
 
-  const setField = (key, value) => setFormData((prev) => ({ ...prev, [key]: value }));
+  const setField = (key, value) =>
+    setFormData((prev) => ({ ...prev, [key]: value }));
 
   const computedCreditNumber = useMemo(() => {
     if (!numberSettings.autoGenerate) return "";
@@ -317,7 +331,9 @@ const VendorCreditForm = () => {
   }, [computedCreditNumber, numberSettings.autoGenerate, id]);
 
   const handleVendorChange = (vendorId) => {
-    const v = formOptions.vendors.find((x) => String(x.value) === String(vendorId));
+    const v = formOptions.vendors.find(
+      (x) => String(x.value) === String(vendorId),
+    );
     setFormData((prev) => ({
       ...prev,
       vendorId: vendorId || "",
@@ -336,7 +352,7 @@ const VendorCreditForm = () => {
         const updated = { ...item, [field]: safeVal };
         if (field === "itemId") {
           const preset = formOptions.items.find(
-            (p) => String(p.value) === String(value)
+            (p) => String(p.value) === String(value),
           );
           if (preset) {
             updated.name = preset.label;
@@ -358,7 +374,7 @@ const VendorCreditForm = () => {
 
   const handleItemSelect = (index, val) => {
     const match = (formOptions.items || []).find(
-      (it) => String(it.value) === String(val)
+      (it) => String(it.value) === String(val),
     );
     recalcAndSet((prev) => {
       const next = prev.items.map((item, idx) => {
@@ -424,7 +440,7 @@ const VendorCreditForm = () => {
     if (!id) return;
     try {
       await dispatch(
-        deleteVendorCreditAttachment({ creditId: id, attachmentId })
+        deleteVendorCreditAttachment({ creditId: id, attachmentId }),
       ).unwrap();
       setFormData((prev) => ({
         ...prev,
@@ -432,7 +448,9 @@ const VendorCreditForm = () => {
       }));
     } catch (err) {
       setSubmitError(
-        typeof err === "string" ? err : err?.message || "Failed to delete attachment."
+        typeof err === "string"
+          ? err
+          : err?.message || "Failed to delete attachment.",
       );
     }
   };
@@ -447,7 +465,7 @@ const VendorCreditForm = () => {
           prefix: res.prefix ?? "VC-",
           nextNumber: res.next_number ?? res.nextNumber ?? "000001",
           restartFiscalYear: Boolean(
-            res.restart_fiscal_year ?? res.restartFiscalYear
+            res.restart_fiscal_year ?? res.restartFiscalYear,
           ),
         });
       }
@@ -465,7 +483,7 @@ const VendorCreditForm = () => {
             "000001",
           restartFiscalYear: Boolean(
             storeNumberSettings.restart_fiscal_year ??
-              storeNumberSettings.restartFiscalYear
+            storeNumberSettings.restartFiscalYear,
           ),
         });
       }
@@ -506,6 +524,7 @@ const VendorCreditForm = () => {
       items: validItems,
       status: overrideStatus || formData.status,
       attachments: newAttachments,
+      attachment_document_id: attachmentId,
     };
 
     try {
@@ -514,7 +533,7 @@ const VendorCreditForm = () => {
       navigate("/admin/accounts/purchases/vendor-credits");
     } catch (err) {
       setSubmitError(
-        typeof err === "string" ? err : err?.message || "Something went wrong."
+        typeof err === "string" ? err : err?.message || "Something went wrong.",
       );
     } finally {
       setIsSubmitting(false);
@@ -574,7 +593,10 @@ const VendorCreditForm = () => {
 
       {/* ---- Prefill banner ---- */}
       <div className="mb-4 flex items-start gap-2.5 px-4 py-2.5 rounded-xl bg-green-50 dark:bg-green-900/20 border border-green-200/80 dark:border-green-800/60 text-xs md:text-[12.5px] text-gray-700 dark:text-gray-300">
-        <Sparkles size={14} className="text-green-600 dark:text-green-400 mt-0.5 shrink-0" />
+        <Sparkles
+          size={14}
+          className="text-green-600 dark:text-green-400 mt-0.5 shrink-0"
+        />
         <p className="leading-relaxed">
           Applying a vendor credit reduces the amount owed on your bills.
         </p>
@@ -604,14 +626,19 @@ const VendorCreditForm = () => {
           )}
 
           {/* ---- Vendor & details ---- */}
-          <Card title="Vendor & details" description="Who the credit note is from">
+          <Card
+            title="Vendor & details"
+            description="Who the credit note is from"
+          >
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-x-5 gap-y-4">
               <Field label="Vendor" required className="lg:col-span-3">
                 <SearchableSelect
                   value={formData.vendorId}
                   onChange={handleVendorChange}
                   options={formOptions.vendors}
-                  placeholder={optionsLoading ? "Loading vendors…" : "Select a vendor…"}
+                  placeholder={
+                    optionsLoading ? "Loading vendors…" : "Select a vendor…"
+                  }
                   loading={optionsLoading}
                   disabled={isClosed}
                 />
@@ -623,7 +650,9 @@ const VendorCreditForm = () => {
                     type="text"
                     className={`${inputCls} pr-9`}
                     value={formData.creditNoteNumber}
-                    onChange={(e) => setField("creditNoteNumber", e.target.value)}
+                    onChange={(e) =>
+                      setField("creditNoteNumber", e.target.value)
+                    }
                     disabled={isClosed}
                     placeholder="Auto-generated"
                   />
@@ -736,7 +765,11 @@ const VendorCreditForm = () => {
                           className="w-full mt-1 px-2 py-1 text-[11.5px] bg-transparent border border-transparent hover:border-gray-200 dark:hover:border-gray-600 focus:border-green-400 focus:bg-white dark:focus:bg-gray-900 rounded-md text-gray-600 dark:text-gray-300 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-green-500/20 transition"
                           value={item.description}
                           onChange={(e) =>
-                            handleItemChange(index, "description", e.target.value)
+                            handleItemChange(
+                              index,
+                              "description",
+                              e.target.value,
+                            )
                           }
                           disabled={isClosed}
                         />
@@ -882,7 +915,7 @@ const VendorCreditForm = () => {
                             type="button"
                             onClick={() =>
                               setNewAttachments((prev) =>
-                                prev.filter((_, i) => i !== idx)
+                                prev.filter((_, i) => i !== idx),
                               )
                             }
                             className="text-gray-400 hover:text-red-600 p-1"
@@ -959,7 +992,10 @@ const VendorCreditForm = () => {
                     </div>
                   </div>
                   <span className="font-medium text-gray-700 dark:text-gray-300 tabular-nums">
-                    {formData.taxType === "TDS" && Number(formData.taxAmount) > 0 ? "-" : ""}
+                    {formData.taxType === "TDS" &&
+                    Number(formData.taxAmount) > 0
+                      ? "-"
+                      : ""}
                     {Number(formData.taxAmount || 0).toFixed(2)}
                   </span>
                 </div>
@@ -1006,13 +1042,35 @@ const VendorCreditForm = () => {
                     )}
                   </div>
                   <span className="text-lg font-bold text-green-600 dark:text-green-400 tabular-nums">
-                    {formData.currency === "INR" ? "₹" : `${formData.currency} `}
+                    {formData.currency === "INR"
+                      ? "₹"
+                      : `${formData.currency} `}
                     {Number(formData.total || 0).toFixed(2)}
                   </span>
                 </div>
               </div>
             </Card>
           </div>
+
+          {attachmentMeta && (
+            <div className="flex items-center gap-2 rounded-lg border border-gray-200 p-3">
+              <FileText size={16} className="text-red-500" />
+              <span className="text-sm truncate flex-1">
+                {attachmentMeta.name}
+              </span>
+              <a
+                href={attachmentMeta.url}
+                target="_blank"
+                rel="noreferrer"
+                className="text-xs text-blue-600"
+              >
+                View
+              </a>
+              <button type="button" onClick={clearAttachment}>
+                <X size={14} />
+              </button>
+            </div>
+          )}
 
           {/* ---- Sticky footer ---- */}
           <div className="sticky bottom-0 -mx-4 sm:-mx-6 lg:-mx-8 px-4 sm:px-6 lg:px-8 py-3 bg-gradient-to-t from-gray-50 dark:from-gray-900 via-gray-50/95 dark:via-gray-900/95 to-transparent">
@@ -1071,14 +1129,14 @@ const VendorCreditForm = () => {
                 prefix: data.prefix,
                 next_number: data.nextNumber,
                 restart_fiscal_year: data.restartFiscalYear,
-              })
+              }),
             ).unwrap();
             dispatch(fetchVendorCreditFormOptions());
           } catch (err) {
             setSubmitError(
               typeof err === "string"
                 ? err
-                : err?.message || "Failed to update number settings."
+                : err?.message || "Failed to update number settings.",
             );
           }
           if (data.autoGenerate) {
