@@ -138,13 +138,10 @@ export const fetchAccounts = createAsyncThunk(
         ([, v]) => v !== "" && v !== null && v !== undefined && v !== "all"
       )
     );
-    console.log("[COA API] GET /accounts/chart-of-accounts request:", cleanParams);
     try {
       const { data } = await apiClient.get(BASE, { params: cleanParams });
-      console.log("[COA API] GET /accounts/chart-of-accounts response:", data);
       return extractListAndPagination(data);
     } catch (err) {
-      console.log("[COA API] GET /accounts/chart-of-accounts error:", err.response?.data || err.message);
       return rejectWithValue(apiError(err, "Failed to fetch chart of accounts"));
     }
   }
@@ -154,10 +151,8 @@ export const fetchAccounts = createAsyncThunk(
 export const fetchFormOptions = createAsyncThunk(
   "chartOfAccounts/fetchFormOptions",
   async (_, { rejectWithValue }) => {
-    console.log("[COA API] GET /accounts/chart-of-accounts/form-options request");
     try {
       const { data } = await apiClient.get(`${BASE}/form-options`);
-      console.log("[COA API] GET /accounts/chart-of-accounts/form-options response:", data);
       const payload = data?.data ?? data ?? {};
       const rawGrouped = payload.grouped_types ?? payload.grouped_categories ?? payload.categories ?? {};
       const groupedTypes = Array.isArray(rawGrouped)
@@ -177,10 +172,6 @@ export const fetchFormOptions = createAsyncThunk(
           .filter(Boolean),
       };
     } catch (err) {
-      console.log(
-        "[COA API] GET /accounts/chart-of-accounts/form-options error:",
-        err.response?.data || err.message
-      );
       return rejectWithValue(apiError(err, "Failed to load form options"));
     }
   }
@@ -191,14 +182,11 @@ export const addAccount = createAsyncThunk(
   "chartOfAccounts/addAccount",
   async (formData, { rejectWithValue }) => {
     const payload = toBackendPayload(formData);
-    console.log("[COA API] POST /accounts/chart-of-accounts request:", payload);
     try {
       const { data } = await apiClient.post(BASE, payload);
-      console.log("[COA API] POST /accounts/chart-of-accounts response:", data);
       const raw = data?.data ?? data?.account ?? data;
       return fromBackendAccount(raw);
     } catch (err) {
-      console.log("[COA API] POST /accounts/chart-of-accounts error:", err.response?.data || err.message);
       return rejectWithValue(apiErrorPayload(err, "Failed to create account"));
     }
   }
@@ -208,17 +196,11 @@ export const addAccount = createAsyncThunk(
 export const fetchAccountById = createAsyncThunk(
   "chartOfAccounts/fetchAccountById",
   async (id, { rejectWithValue }) => {
-    console.log(`[COA API] GET /accounts/chart-of-accounts/${id} request`);
     try {
       const { data } = await apiClient.get(`${BASE}/${id}`);
-      console.log(`[COA API] GET /accounts/chart-of-accounts/${id} response:`, data);
       const raw = data?.data ?? data?.account ?? data;
       return fromBackendAccount(raw);
     } catch (err) {
-      console.log(
-        `[COA API] GET /accounts/chart-of-accounts/${id} error:`,
-        err.response?.data || err.message
-      );
       return rejectWithValue(apiError(err, "Failed to load account details"));
     }
   }
@@ -229,17 +211,11 @@ export const updateAccount = createAsyncThunk(
   "chartOfAccounts/updateAccount",
   async ({ id, formData }, { rejectWithValue }) => {
     const payload = toBackendPayload(formData);
-    console.log(`[COA API] PUT /accounts/chart-of-accounts/${id} request:`, payload);
     try {
       const { data } = await apiClient.put(`${BASE}/${id}`, payload);
-      console.log(`[COA API] PUT /accounts/chart-of-accounts/${id} response:`, data);
       const raw = data?.data ?? data?.account ?? data;
       return fromBackendAccount(raw);
     } catch (err) {
-      console.log(
-        `[COA API] PUT /accounts/chart-of-accounts/${id} error:`,
-        err.response?.data || err.message
-      );
       return rejectWithValue(apiErrorPayload(err, "Failed to update account"));
     }
   }
@@ -250,17 +226,11 @@ export const toggleAccountStatus = createAsyncThunk(
   "chartOfAccounts/toggleAccountStatus",
   async ({ id, status }, { rejectWithValue }) => {
     const payload = status ? { status } : {};
-    console.log(`[COA API] PATCH /accounts/chart-of-accounts/${id}/status request:`, payload);
     try {
       const { data } = await apiClient.patch(`${BASE}/${id}/status`, payload);
-      console.log(`[COA API] PATCH /accounts/chart-of-accounts/${id}/status response:`, data);
       const raw = data?.data ?? data?.account ?? data;
       return raw?.id ? fromBackendAccount(raw) : { id, status: raw?.status };
     } catch (err) {
-      console.log(
-        `[COA API] PATCH /accounts/chart-of-accounts/${id}/status error:`,
-        err.response?.data || err.message
-      );
       return rejectWithValue(apiError(err, "Failed to update account status"));
     }
   }
@@ -270,16 +240,10 @@ export const toggleAccountStatus = createAsyncThunk(
 export const deleteAccount = createAsyncThunk(
   "chartOfAccounts/deleteAccount",
   async (id, { rejectWithValue }) => {
-    console.log(`[COA API] DELETE /accounts/chart-of-accounts/${id} request`);
     try {
-      const { data } = await apiClient.delete(`${BASE}/${id}`);
-      console.log(`[COA API] DELETE /accounts/chart-of-accounts/${id} response:`, data);
+      await apiClient.delete(`${BASE}/${id}`);
       return id;
     } catch (err) {
-      console.log(
-        `[COA API] DELETE /accounts/chart-of-accounts/${id} error:`,
-        err.response?.data || err.message
-      );
       return rejectWithValue(apiError(err, "Failed to delete account"));
     }
   }
