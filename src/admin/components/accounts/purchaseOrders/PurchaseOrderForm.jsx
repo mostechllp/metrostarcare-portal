@@ -15,12 +15,21 @@ import {
   clearSelectedOrder,
 } from "../../../store/slices/accounts/purchaseOrdersSlice";
 import {
-  X, Plus, Trash2, Search, GripVertical, Upload, Settings, ChevronRight,
-  Loader2, Paperclip, Info,
+  X,
+  Plus,
+  Trash2,
+  Search,
+  Upload,
+  Settings,
+  ChevronRight,
+  Loader2,
+  Paperclip,
+  Info,
   FileText,
 } from "lucide-react";
 import { inputCls } from "../ui";
 import SearchableSelect from "../../../../components/common/SearchableSelect";
+import DateInput from "../../../components/common/DateInput";
 import TransactionNumberSettingsModal from "../common/TransactionNumberSettingsModal";
 
 const toOptions = (arr = []) =>
@@ -45,6 +54,24 @@ const computeTotals = (
   const total = afterDiscount + signedTax + (Number(adjustment) || 0);
   return { subTotal, discountAmount, taxAmount, total };
 };
+
+const numberInputCls =
+  "w-full px-2 py-1.5 !text-[12.5px] !text-right bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-md text-gray-800 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-green-500/30 focus:border-green-400 transition tabular-nums " +
+  "[appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none";
+
+const emptyItem = (defaultCurrency = "INR") => ({
+  id: `item-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+  itemId: null,
+  name: "",
+  description: "",
+  account: "",
+  quantity: 1,
+  rate: 0,
+  discount: 0,
+  amount: 0,
+  currency: defaultCurrency,
+  customer: "",
+});
 
 /* ---------- primitives ---------- */
 
@@ -111,7 +138,9 @@ const PurchaseOrderForm = () => {
   };
 
   const formOptions = useSelector((state) => state.purchaseOrders.formOptions);
-  const storeSelected = useSelector((state) => state.purchaseOrders.selectedOrder);
+  const storeSelected = useSelector(
+    (state) => state.purchaseOrders.selectedOrder
+  );
   const listOrder = useSelector((state) =>
     state.purchaseOrders.orders?.find((o) => String(o.id) === String(id))
   );
@@ -120,8 +149,12 @@ const PurchaseOrderForm = () => {
       ? storeSelected
       : listOrder;
 
-  const numberSettings = useSelector((state) => state.purchaseOrders.numberSettings);
-  const detailLoading = useSelector((state) => state.purchaseOrders.detailLoading);
+  const numberSettings = useSelector(
+    (state) => state.purchaseOrders.numberSettings
+  );
+  const detailLoading = useSelector(
+    (state) => state.purchaseOrders.detailLoading
+  );
   const submitting = useSelector((state) => state.purchaseOrders.submitting);
   const sliceError = useSelector((state) => state.purchaseOrders.error);
 
@@ -132,6 +165,7 @@ const PurchaseOrderForm = () => {
     paymentTerms = [],
     shipmentPreferences = [],
     taxTypes = ["TDS", "TCS"],
+    currencies = ["INR"],
     nextPoNumber = "",
     defaultCurrency = "INR",
     defaultPaymentTerms = "Due on receipt",
@@ -157,9 +191,7 @@ const PurchaseOrderForm = () => {
     shipmentPreference: "",
     notes: "",
     termsAndConditions: "Payment is due immediately upon receipt.",
-    items: [
-      { id: "item-0", itemId: null, name: "", description: "", account: "", quantity: 1, rate: 0, amount: 0 },
-    ],
+    items: [emptyItem(defaultCurrency || "INR")],
     discount: 0,
     discountType: "percentage",
     taxType: "TDS",
@@ -192,7 +224,8 @@ const PurchaseOrderForm = () => {
         ...prev,
         orderNumber: prev.orderNumber || nextPoNumber || "",
         currency: prev.currency || defaultCurrency || "INR",
-        paymentTerms: prev.paymentTerms || defaultPaymentTerms || "Due on receipt",
+        paymentTerms:
+          prev.paymentTerms || defaultPaymentTerms || "Due on receipt",
       }));
     }
   }, [isEdit, optionsLoaded, nextPoNumber, defaultCurrency, defaultPaymentTerms]);
@@ -200,19 +233,25 @@ const PurchaseOrderForm = () => {
   useEffect(() => {
     if (!isEdit || !existingOrder) return;
     const hydratedItems = existingOrder.items?.length
-      ? existingOrder.items.map((it, idx) => ({
-          id: it.id ?? `item-${idx}`,
-          itemId: it.itemId ?? null,
-          name: it.name || "",
-          description: it.description || "",
-          account: it.account || "",
-          quantity: Number(it.quantity) || 0,
-          rate: Number(it.rate) || 0,
-          amount: Number(it.amount) || 0,
-        }))
-      : [
-          { id: "item-0", itemId: null, name: "", description: "", account: "", quantity: 1, rate: 0, amount: 0 },
-        ];
+      ? existingOrder.items.map((it, idx) => {
+          const matchedCatalogItem = itemCatalog.find(
+            (c) => c.label === it.name || c.name === it.name
+          );
+          return {
+            id: it.id ?? `item-${idx}`,
+            itemId: it.itemId || matchedCatalogItem?.value || null,
+            name: it.name || "",
+            description: it.description || "",
+            account: it.account || "",
+            quantity: Number(it.quantity) || 0,
+            rate: Number(it.rate) || 0,
+            discount: Number(it.discount) || 0,
+            amount: Number(it.amount) || 0,
+            currency: it.currency || existingOrder.currency || defaultCurrency,
+            customer: it.customer || "",
+          };
+        })
+      : [emptyItem(defaultCurrency)];
 
     setFormData({
       orderNumber: existingOrder.orderNumber || "",
@@ -221,12 +260,14 @@ const PurchaseOrderForm = () => {
       referenceNumber: existingOrder.referenceNumber || "",
       date: existingOrder.date || today,
       deliveryDate: existingOrder.deliveryDate || "",
-      paymentTerms: existingOrder.paymentTerms || defaultPaymentTerms || "Due on receipt",
+      paymentTerms:
+        existingOrder.paymentTerms || defaultPaymentTerms || "Due on receipt",
       deliveryAddress: existingOrder.deliveryAddress || "",
       shipmentPreference: existingOrder.shipmentPreference || "",
       notes: existingOrder.notes || "",
       termsAndConditions:
-        existingOrder.termsAndConditions || "Payment is due immediately upon receipt.",
+        existingOrder.termsAndConditions ||
+        "Payment is due immediately upon receipt.",
       items: hydratedItems,
       discount: Number(existingOrder.discount) || 0,
       discountType: existingOrder.discountType || "percentage",
@@ -237,7 +278,7 @@ const PurchaseOrderForm = () => {
       status: existingOrder.status || "Draft",
       currency: existingOrder.currency || defaultCurrency || "INR",
     });
-  }, [isEdit, existingOrder, today, defaultCurrency, defaultPaymentTerms]);
+  }, [isEdit, existingOrder, today, defaultCurrency, defaultPaymentTerms, itemCatalog]);
 
   useEffect(() => {
     if (!sliceError) return;
@@ -266,6 +307,37 @@ const PurchaseOrderForm = () => {
           { value: "Net 30", label: "Net 30" },
         ];
   }, [paymentTerms]);
+  const shipmentPreferenceOptions = useMemo(
+    () => toOptions(shipmentPreferences),
+    [shipmentPreferences]
+  );
+
+  /**
+   * Normalize the PO item catalog into the shape SearchableSelect + auto-fill
+   * expects. Your API returns cost_price / purchase_description /
+   * purchase_account / cost_currency; we expose `rate`, `description`,
+   * `account`, `currency` so `handleItemSelect` can prefill in one shot —
+   * same shape BillForm uses.
+   */
+ const itemOptions = useMemo(
+  () =>
+    (itemCatalog || []).map((it) => ({
+      ...it,
+      value: it.value ?? it.id,
+      label: it.label ?? it.name ?? "",
+      rate: Number(it.rate ?? it.cost_price ?? it.selling_price ?? 0) || 0,
+      description: it.description ?? it.purchase_description ?? "",
+      account: it.account ?? it.purchase_account ?? "",
+      currency: it.currency ?? it.cost_currency ?? defaultCurrency,
+    })),
+  [itemCatalog, defaultCurrency]
+);
+
+  const currencyOptions = useMemo(() => {
+    const raw = Array.isArray(currencies) ? currencies : [];
+    if (!raw.length) return [{ value: defaultCurrency, label: defaultCurrency }];
+    return raw.map((c) => (typeof c === "string" ? { value: c, label: c } : c));
+  }, [currencies, defaultCurrency]);
 
   const selectedVendorValue = useMemo(() => {
     if (formData.vendorId != null) return formData.vendorId;
@@ -285,51 +357,75 @@ const PurchaseOrderForm = () => {
   const setField = (key, value) =>
     setFormData((prev) => ({ ...prev, [key]: value }));
 
+  const recomputeItemAmount = (item) => {
+    const qty = Number(item.quantity) || 0;
+    const rate = Number(item.rate) || 0;
+    const disc = Number(item.discount) || 0;
+    return qty * rate * (1 - disc / 100);
+  };
+
   const handleItemChange = (index, field, value) => {
-    const next = formData.items.map((item, i) => (i === index ? { ...item } : item));
+    const next = formData.items.map((item, i) =>
+      i === index ? { ...item } : item
+    );
     next[index][field] = value;
-
-    if (field === "name") {
-      const catalogMatch = itemCatalog.find(
-        (it) => String(it.label).toLowerCase() === String(value).toLowerCase()
-      );
-      if (catalogMatch) {
-        next[index].itemId = catalogMatch.value ?? null;
-        if (!next[index].rate && catalogMatch.rate) next[index].rate = catalogMatch.rate;
-        if (!next[index].account && catalogMatch.account) next[index].account = catalogMatch.account;
-        if (!next[index].description && catalogMatch.description) {
-          next[index].description = catalogMatch.description;
-        }
-      }
-    }
-
-    if (["quantity", "rate", "name"].includes(field)) {
-      next[index].amount =
-        (Number(next[index].quantity) || 0) * (Number(next[index].rate) || 0);
+    if (["quantity", "rate", "discount"].includes(field)) {
+      next[index].amount = recomputeItemAmount(next[index]);
     }
     setField("items", next);
   };
 
+  /**
+   * Picking an item from the catalog prefills rate / description / account /
+   * currency. Matches BillForm's `handleItemSelect`: only overwrite fields
+   * that are still empty so we don't clobber anything the user typed by hand
+   * *before* selecting — but rate is always taken from the catalog when it's
+   * a fresh pick, because that's the whole point of selecting from the
+   * catalog.
+   */
+  const handleItemSelect = (index, val) => {
+  // Accept either a raw value or an option object from SearchableSelect
+  const rawValue =
+    val && typeof val === "object" && "value" in val ? val.value : val;
+  const match = itemOptions.find(
+    (it) => String(it.value) === String(rawValue)
+  );
+
+  setFormData((prev) => {
+    const items = [...prev.items];
+    if (match) {
+      const current = items[index] || {};
+      const updated = {
+        ...current,
+        itemId: match.value,
+        name: match.label,
+        rate: Number(match.rate) || 0,
+        description:
+          match.description || current.description || "",
+        account: match.account || current.account || "",
+        currency: match.currency || prev.currency,
+        quantity: Number(current.quantity) || 1,
+      };
+      updated.amount = recomputeItemAmount(updated);
+      items[index] = updated;
+    } else {
+      items[index] = { ...items[index], itemId: null, name: "" };
+    }
+    return { ...prev, items };
+  });
+};
+
   const addItemRow = () =>
-    setField("items", [
-      ...formData.items,
-      {
-        id: `item-${formData.items.length}-${Math.random().toString(36).slice(2, 6)}`,
-        itemId: null,
-        name: "",
-        description: "",
-        account: "",
-        quantity: 1,
-        rate: 0,
-        amount: 0,
-      },
-    ]);
+    setFormData((prev) => ({
+      ...prev,
+      items: [...prev.items, emptyItem(prev.currency || defaultCurrency)],
+    }));
 
   const removeItemRow = (index) =>
-    setField(
-      "items",
-      formData.items.filter((_, i) => i !== index)
-    );
+    setFormData((prev) => ({
+      ...prev,
+      items: prev.items.filter((_, i) => i !== index),
+    }));
 
   const { subTotal, discountAmount, taxAmount, total } = computeTotals(
     formData.items,
@@ -385,7 +481,9 @@ const PurchaseOrderForm = () => {
     try {
       let savedOrder;
       if (isEdit) {
-        savedOrder = await dispatch(updatePurchaseOrder({ id, ...finalData })).unwrap();
+        savedOrder = await dispatch(
+          updatePurchaseOrder({ id, ...finalData })
+        ).unwrap();
       } else {
         savedOrder = await dispatch(addPurchaseOrder(finalData)).unwrap();
       }
@@ -458,488 +556,564 @@ const PurchaseOrderForm = () => {
           <Loader2 size={26} className="animate-spin text-green-500" />
         </Card>
       ) : (
-      <form onSubmit={handleSubmit} className="space-y-4">
-        {displayError && (
-          <div className="flex items-start gap-2 px-4 py-3 rounded-xl bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800/60 text-xs md:text-[12.5px] text-red-700 dark:text-red-300">
-            <Info size={14} className="mt-0.5 shrink-0" />
-            <span className="flex-1">{String(displayError)}</span>
-            <button
-              type="button"
-              onClick={() => {
-                setLocalError(null);
-                dispatch(clearError());
-              }}
-              aria-label="Dismiss"
-            >
-              <X size={15} />
-            </button>
-          </div>
-        )}
-
-        {/* ---- Vendor & details ---- */}
-        <Card
-          title="Vendor & details"
-          description="Who the order is for and its reference numbers"
-        >
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-x-6 gap-y-5">
-            <div className="lg:col-span-2 space-y-4">
-              <Field label="Vendor" required>
-                <div className="flex gap-2">
-                  <div className="flex-1">
-                    <SearchableSelect
-                      options={vendorOptions}
-                      value={selectedVendorValue}
-                      onChange={handleVendorSelect}
-                      placeholder="Select a vendor…"
-                    />
-                  </div>
-                  <button
-                    type="button"
-                    className="px-3 py-2 text-xs md:text-sm font-medium text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-full hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors"
-                  >
-                    <Search size={14} />
-                  </button>
-                </div>
-              </Field>
-
-              <Field label="Delivery address" required>
-                <textarea
-                  rows={3}
-                  className={inputCls}
-                  value={formData.deliveryAddress}
-                  onChange={(e) => setField("deliveryAddress", e.target.value)}
-                />
-              </Field>
+        <form onSubmit={handleSubmit} className="space-y-4">
+          {displayError && (
+            <div className="flex items-start gap-2 px-4 py-3 rounded-xl bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800/60 text-xs md:text-[12.5px] text-red-700 dark:text-red-300">
+              <Info size={14} className="mt-0.5 shrink-0" />
+              <span className="flex-1">{String(displayError)}</span>
+              <button
+                type="button"
+                onClick={() => {
+                  setLocalError(null);
+                  dispatch(clearError());
+                }}
+                aria-label="Dismiss"
+              >
+                <X size={15} />
+              </button>
             </div>
+          )}
 
-            <div className="space-y-4">
-              <Field label="Purchase order #" required>
-                <div className="relative">
-                  <input
-                    type="text"
-                    className={`${inputCls} pr-10`}
-                    value={formData.orderNumber}
-                    onChange={(e) => setField("orderNumber", e.target.value)}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setIsNumberSettingsOpen(true)}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-green-500 hover:text-green-700 transition-colors"
-                    title="Configure Purchase Order Number"
-                  >
-                    <Settings size={16} />
-                  </button>
-                </div>
-              </Field>
-              <Field label="Reference #">
-                <input
-                  type="text"
-                  className={inputCls}
-                  value={formData.referenceNumber}
-                  onChange={(e) => setField("referenceNumber", e.target.value)}
-                />
-              </Field>
-              <div className="grid grid-cols-2 gap-3">
-                <Field label="Date">
-                  <input
-                    type="date"
-                    className={inputCls}
-                    value={formData.date}
-                    onChange={(e) => setField("date", e.target.value)}
-                  />
+          {/* ---- Vendor & details ---- */}
+          <Card
+            title="Vendor & details"
+            description="Who the order is for and its reference numbers"
+          >
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-x-6 gap-y-5">
+              <div className="lg:col-span-2 space-y-4">
+                <Field label="Vendor" required>
+                  <div className="flex gap-2">
+                    <div className="flex-1">
+                      <SearchableSelect
+                        options={vendorOptions}
+                        value={selectedVendorValue}
+                        onChange={handleVendorSelect}
+                        placeholder="Select a vendor…"
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      className="px-3 py-2 text-xs md:text-sm font-medium text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-full hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors"
+                    >
+                      <Search size={14} />
+                    </button>
+                  </div>
                 </Field>
-                <Field label="Delivery date">
-                  <input
-                    type="date"
+
+                <Field label="Delivery address" required>
+                  <textarea
+                    rows={3}
                     className={inputCls}
-                    value={formData.deliveryDate}
-                    onChange={(e) => setField("deliveryDate", e.target.value)}
+                    value={formData.deliveryAddress}
+                    onChange={(e) =>
+                      setField("deliveryAddress", e.target.value)
+                    }
                   />
                 </Field>
               </div>
+
+              <div className="space-y-4">
+                <Field label="Purchase order #" required>
+                  <div className="relative">
+                    <input
+                      type="text"
+                      className={`${inputCls} pr-10`}
+                      value={formData.orderNumber}
+                      onChange={(e) =>
+                        setField("orderNumber", e.target.value)
+                      }
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setIsNumberSettingsOpen(true)}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-green-500 hover:text-green-700 transition-colors"
+                      title="Configure Purchase Order Number"
+                    >
+                      <Settings size={16} />
+                    </button>
+                  </div>
+                </Field>
+                <Field label="Reference #">
+                  <input
+                    type="text"
+                    className={inputCls}
+                    value={formData.referenceNumber}
+                    onChange={(e) =>
+                      setField("referenceNumber", e.target.value)
+                    }
+                  />
+                </Field>
+                <div className="grid grid-cols-2 gap-3">
+                  <Field label="Date">
+                    <DateInput
+                      value={formData.date}
+                      onChange={(val) => setField("date", val)}
+                    />
+                  </Field>
+                  <Field label="Delivery date">
+                    <DateInput
+                      value={formData.deliveryDate}
+                      onChange={(val) => setField("deliveryDate", val)}
+                    />
+                  </Field>
+                </div>
+              </div>
             </div>
-          </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-x-6 gap-y-5 mt-5 pt-5 border-t border-gray-200 dark:border-gray-700">
-            <Field label="Payment terms">
-              <select
-                className={inputCls}
-                value={formData.paymentTerms}
-                onChange={(e) => setField("paymentTerms", e.target.value)}
-              >
-                {paymentTermOptions.map((opt) => (
-                  <option key={opt.value} value={opt.value}>
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
-            </Field>
-            <Field label="Shipment preference">
-              <input
-                type="text"
-                list="po-shipment-preferences"
-                className={inputCls}
-                value={formData.shipmentPreference}
-                onChange={(e) => setField("shipmentPreference", e.target.value)}
-                placeholder="Choose the shipment preference"
-              />
-            </Field>
-          </div>
-        </Card>
-
-        {/* ---- Line items ---- */}
-        <Card
-          title="Line items"
-          description="What is being ordered"
-          className="!py-0"
-        >
-          <div className="overflow-x-auto -mx-5 sm:-mx-6 px-5 sm:px-6">
-            <table className="w-full min-w-[800px] border-collapse text-xs md:text-[12.5px]">
-              <thead>
-                <tr className="bg-gray-50 dark:bg-gray-700/50 border-y border-gray-200 dark:border-gray-700">
-                  <th className="w-8 py-2.5" />
-                  <th className="text-left text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400 py-2.5 px-3">
-                    Item
-                  </th>
-                  <th className="text-left text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400 py-2.5 px-3 w-36">
-                    Account
-                  </th>
-                  <th className="text-right text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400 py-2.5 px-3 w-24">
-                    Qty
-                  </th>
-                  <th className="text-right text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400 py-2.5 px-3 w-28">
-                    Rate
-                  </th>
-                  <th className="text-right text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400 py-2.5 px-3 w-28">
-                    Amount
-                  </th>
-                  <th className="w-8 py-2.5" />
-                </tr>
-              </thead>
-
-              <tbody>
-                {formData.items.map((item, index) => (
-                  <tr
-                    key={item.id}
-                    className="align-top group border-b border-gray-200 dark:border-gray-700"
-                  >
-                    <td className="py-3 text-gray-300 dark:text-gray-600">
-                      <GripVertical size={12} className="mx-auto" />
-                    </td>
-
-                    <td className="py-3 px-3">
-                      <input
-                        type="text"
-                        list="po-item-catalog"
-                        placeholder="Item name"
-                        className="w-full px-2 py-1.5 text-xs md:text-[12.5px] bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-md text-gray-800 dark:text-gray-100 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-green-500/30 focus:border-green-400 transition font-medium"
-                        value={item.name}
-                        onChange={(e) =>
-                          handleItemChange(index, "name", e.target.value)
-                        }
-                      />
-                      <input
-                        type="text"
-                        placeholder="Description (optional)"
-                        className="w-full mt-1 px-2 py-1 text-[11.5px] bg-transparent border border-transparent hover:border-gray-200 dark:hover:border-gray-600 focus:border-green-400 focus:bg-white dark:focus:bg-gray-900 rounded-md text-gray-600 dark:text-gray-300 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-green-500/20 transition"
-                        value={item.description || ""}
-                        onChange={(e) =>
-                          handleItemChange(index, "description", e.target.value)
-                        }
-                      />
-                    </td>
-
-                    <td className="py-3 px-3">
-                      <select
-                        className="w-full px-2 py-1.5 text-xs md:text-[12.5px] bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-md text-gray-800 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-green-500/30 focus:border-green-400 transition"
-                        value={item.account}
-                        onChange={(e) =>
-                          handleItemChange(index, "account", e.target.value)
-                        }
-                      >
-                        <option value="">Select</option>
-                        {accountOptions.map((opt) => (
-                          <option key={opt.value} value={opt.value}>
-                            {opt.label}
-                          </option>
-                        ))}
-                      </select>
-                    </td>
-
-                    {["quantity", "rate"].map((key) => (
-                      <td key={key} className="py-3 px-3">
-                        <input
-                          type="number"
-                          className="w-full px-2 py-1.5 text-xs md:text-[12.5px] text-right bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-md text-gray-800 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-green-500/30 focus:border-green-400 transition tabular-nums"
-                          value={item[key]}
-                          onChange={(e) =>
-                            handleItemChange(index, key, e.target.value)
-                          }
-                        />
-                      </td>
-                    ))}
-
-                    <td className="text-right py-3 px-3 font-medium text-gray-800 dark:text-gray-100 tabular-nums">
-                      {Number(item.amount).toFixed(2)}
-                    </td>
-
-                    <td className="py-3 text-center">
-                      <button
-                        type="button"
-                        onClick={() => removeItemRow(index)}
-                        className="p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-lg transition-colors opacity-0 group-hover:opacity-100"
-                        title="Remove line"
-                        aria-label="Remove line"
-                      >
-                        <Trash2 size={14} />
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-
-          <div className="pt-3 pb-5 flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={addItemRow}
-              className="inline-flex items-center gap-1.5 px-4 py-1.5 text-xs md:text-sm font-semibold text-white bg-green-500 hover:bg-green-600 rounded-full shadow-md hover:shadow-lg transition-all"
-            >
-              <Plus size={13} /> Add row
-            </button>
-          </div>
-        </Card>
-
-        {/* ---- Notes & totals ---- */}
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          <Card title="Notes & terms">
-            <div className="space-y-4">
-              <Field label="Notes">
-                <textarea
-                  rows={3}
-                  className={inputCls}
-                  placeholder="Will be displayed on purchase order"
-                  value={formData.notes}
-                  onChange={(e) => setField("notes", e.target.value)}
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-x-6 gap-y-5 mt-5 pt-5 border-t border-gray-200 dark:border-gray-700">
+              <Field label="Payment terms">
+                <SearchableSelect
+                  options={paymentTermOptions}
+                  value={formData.paymentTerms}
+                  onChange={(val) => setField("paymentTerms", val)}
+                  placeholder="Select payment terms…"
                 />
               </Field>
-              <Field label="Terms & conditions">
-                <textarea
-                  rows={3}
-                  className={inputCls}
-                  placeholder="Enter the terms and conditions of your business"
-                  value={formData.termsAndConditions}
-                  onChange={(e) => setField("termsAndConditions", e.target.value)}
+              <Field label="Shipment preference">
+                <SearchableSelect
+                  options={shipmentPreferenceOptions}
+                  value={formData.shipmentPreference}
+                  onChange={(val) => setField("shipmentPreference", val)}
+                  placeholder="Choose the shipment preference"
                 />
-              </Field>
-              <Field label="Attachments">
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  multiple
-                  className="hidden"
-                  onChange={handleFilesSelected}
-                />
-                <button
-                  type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs md:text-sm font-medium text-gray-700 dark:text-gray-200 border border-dashed border-gray-300 dark:border-gray-600 rounded-full hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors"
-                >
-                  <Upload size={13} /> Upload file
-                </button>
-                <p className="text-[11px] text-gray-500 mt-2">
-                  Up to 10 files, 10 MB each.
-                </p>
-
-                {(existingOrder?.attachments?.length > 0 || newAttachments.length > 0) && (
-                  <ul className="mt-2 space-y-1.5">
-                    {(existingOrder?.attachments || []).map((att, idx) => (
-                      <li
-                        key={att.id ?? `att-${idx}`}
-                        className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg bg-gray-50 dark:bg-gray-700/40 text-xs text-gray-700 dark:text-gray-200"
-                      >
-                        <span className="inline-flex items-center gap-1.5 truncate">
-                          <Paperclip size={12} className="shrink-0 text-gray-400" />
-                          <span className="truncate">{att.name || att.file_name || `Attachment ${idx + 1}`}</span>
-                        </span>
-                        {att.id && (
-                          <button
-                            type="button"
-                            disabled={deletingAttachmentId === att.id}
-                            onClick={() => handleDeleteExistingAttachment(att.id)}
-                            className="text-gray-400 hover:text-red-500 p-0.5 disabled:opacity-50"
-                            aria-label="Delete attachment"
-                          >
-                            {deletingAttachmentId === att.id ? (
-                              <Loader2 size={12} className="animate-spin" />
-                            ) : (
-                              <X size={13} />
-                            )}
-                          </button>
-                        )}
-                      </li>
-                    ))}
-                    {newAttachments.map((file, idx) => (
-                      <li
-                        key={`${file.name}-${idx}`}
-                        className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg bg-green-50/70 dark:bg-green-900/20 text-xs text-gray-700 dark:text-gray-200"
-                      >
-                        <span className="inline-flex items-center gap-1.5 truncate">
-                          <Paperclip size={12} className="shrink-0 text-green-600" />
-                          <span className="truncate">{file.name}</span>
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => handleRemoveNewAttachment(idx)}
-                          className="text-gray-400 hover:text-red-500 p-0.5"
-                          aria-label="Remove file"
-                        >
-                          <X size={13} />
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                )}
               </Field>
             </div>
           </Card>
 
-          <Card title="Summary" className="h-fit">
-            <div className="space-y-3 text-xs md:text-[12.5px]">
-              <SummaryRow label="Subtotal" value={subTotal.toFixed(2)} />
-
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5">
-                  <span className="text-gray-600 dark:text-gray-300">Discount</span>
-                  <input
-                    type="number"
-                    step="0.01"
-                    min="0"
-                    value={formData.discount}
-                    onChange={(e) => setField("discount", e.target.value)}
-                    className="w-16 px-1.5 py-1 text-[11.5px] text-right bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-md text-gray-800 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-green-500/30 focus:border-green-400 tabular-nums"
-                    placeholder="0"
-                  />
-                  <span className="text-[11.5px] text-gray-500">%</span>
-                </div>
-                <span className="font-medium text-gray-700 dark:text-gray-300 tabular-nums">
-                  -{discountAmount.toFixed(2)}
-                </span>
-              </div>
-
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2 flex-wrap">
-                  {(taxTypes?.length ? taxTypes : ["TDS", "TCS"]).map((t) => (
-                    <label
-                      key={t}
-                      className="inline-flex items-center gap-1 text-[11.5px] text-gray-600 dark:text-gray-300 cursor-pointer"
+          {/* ---- Line items (BillForm-style) ---- */}
+          <Card
+            title="Line items"
+            description="What is being ordered"
+            action={
+              <button
+                type="button"
+                className="text-xs md:text-[12px] font-medium text-gray-600 dark:text-gray-300 hover:text-green-600 dark:hover:text-green-400 transition-colors inline-flex items-center gap-1"
+              >
+                <Plus size={12} /> Bulk actions
+              </button>
+            }
+            className="!py-0"
+          >
+            <div className="overflow-x-auto -mx-5 sm:-mx-6 px-5 sm:px-6">
+              <table className="w-full min-w-[1000px] border-collapse text-xs md:text-[12.5px]">
+                <thead>
+                  <tr className="bg-gray-50 dark:bg-gray-700/50 border-y border-gray-200 dark:border-gray-700">
+                    <th className="text-center text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400 py-2.5 w-10">
+                      #
+                    </th>
+                    <th className="text-left text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400 py-2.5 px-3">
+                      Item
+                    </th>
+                    <th className="text-left text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400 py-2.5 px-3 w-36">
+                      Account
+                    </th>
+                    <th className="text-right text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400 py-2.5 px-3 w-24">
+                      Qty
+                    </th>
+                    <th className="text-right text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400 py-2.5 px-3 w-28">
+                      Rate
+                    </th>
+                    <th className="text-left text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400 py-2.5 px-3 w-28">
+                      Currency
+                    </th>
+                    <th className="text-right text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400 py-2.5 px-3 w-24">
+                      Disc %
+                    </th>
+                    <th className="text-right text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400 py-2.5 px-3 w-28">
+                      Amount
+                    </th>
+                    <th className="w-10 py-2.5" />
+                  </tr>
+                </thead>
+                <tbody>
+                  {formData.items.map((item, index) => (
+                    <tr
+                      key={item.id}
+                      className="align-top group border-b border-gray-200 dark:border-gray-700"
                     >
-                      <input
-                        type="radio"
-                        name="taxType"
-                        checked={formData.taxType === t}
-                        onChange={() => setField("taxType", t)}
-                        className="text-green-500 focus:ring-green-400 border-gray-300"
-                      />{" "}
-                      {t}
-                    </label>
+                      <td className="text-center py-3 text-gray-400 tabular-nums">
+                        {index + 1}
+                      </td>
+
+                      <td className="py-3 px-3">
+                        <SearchableSelect
+                          value={item.itemId ?? ""}
+                          onChange={(val) => handleItemSelect(index, val)}
+                          options={itemOptions}
+                          placeholder="Select item…"
+                        />
+                        <input
+                          type="text"
+                          placeholder="Description (optional)"
+                          className="w-full mt-1 px-2 py-1 text-[11.5px] bg-transparent border border-transparent hover:border-gray-200 dark:hover:border-gray-600 focus:border-green-400 focus:bg-white dark:focus:bg-gray-900 rounded-md text-gray-600 dark:text-gray-300 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-green-500/20 transition"
+                          value={item.description}
+                          onChange={(e) =>
+                            handleItemChange(
+                              index,
+                              "description",
+                              e.target.value
+                            )
+                          }
+                        />
+                      </td>
+
+                      <td className="py-3 px-3">
+                        <SearchableSelect
+                          value={item.account}
+                          onChange={(val) =>
+                            handleItemChange(index, "account", val)
+                          }
+                          options={accountOptions}
+                          placeholder="Select account…"
+                        />
+                      </td>
+
+                      <td className="py-3 px-3">
+                        <input
+                          type="number"
+                          min="0"
+                          className={numberInputCls}
+                          value={item.quantity}
+                          onChange={(e) =>
+                            handleItemChange(
+                              index,
+                              "quantity",
+                              Number(e.target.value)
+                            )
+                          }
+                        />
+                      </td>
+
+                      <td className="py-3 px-3">
+                        <input
+                          type="number"
+                          min="0"
+                          className={numberInputCls}
+                          value={item.rate}
+                          onChange={(e) =>
+                            handleItemChange(
+                              index,
+                              "rate",
+                              Number(e.target.value)
+                            )
+                          }
+                        />
+                      </td>
+
+                      <td className="py-3 px-3">
+                        <SearchableSelect
+                          value={item.currency || formData.currency}
+                          onChange={(val) =>
+                            handleItemChange(index, "currency", val)
+                          }
+                          options={currencyOptions}
+                          clearable={false}
+                        />
+                      </td>
+
+                      <td className="py-3 px-3">
+                        <input
+                          type="number"
+                          min="0"
+                          className={numberInputCls}
+                          value={item.discount}
+                          onChange={(e) =>
+                            handleItemChange(
+                              index,
+                              "discount",
+                              Number(e.target.value)
+                            )
+                          }
+                        />
+                      </td>
+
+                      <td className="text-right py-3 px-3 font-medium text-gray-800 dark:text-gray-100 tabular-nums">
+                        {Number(item.amount).toFixed(2)}
+                      </td>
+
+                      <td className="py-3 text-center">
+                        <button
+                          type="button"
+                          onClick={() => removeItemRow(index)}
+                          disabled={formData.items.length === 1}
+                          className="p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-lg transition-colors opacity-0 group-hover:opacity-100 disabled:opacity-0"
+                          title="Remove line"
+                          aria-label="Remove line"
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      </td>
+                    </tr>
                   ))}
-                  <div className="inline-flex items-center gap-1">
+                </tbody>
+              </table>
+            </div>
+
+            <div className="pt-3 pb-5 flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={addItemRow}
+                className="inline-flex items-center gap-1.5 px-4 py-1.5 text-xs md:text-sm font-semibold text-white bg-green-500 hover:bg-green-600 rounded-full shadow-md hover:shadow-lg transition-all"
+              >
+                <Plus size={13} /> Add row
+              </button>
+            </div>
+          </Card>
+
+          {/* ---- Notes & totals ---- */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <Card title="Notes & terms">
+              <div className="space-y-4">
+                <Field label="Notes">
+                  <textarea
+                    rows={3}
+                    className={inputCls}
+                    placeholder="Will be displayed on purchase order"
+                    value={formData.notes}
+                    onChange={(e) => setField("notes", e.target.value)}
+                  />
+                </Field>
+                <Field label="Terms & conditions">
+                  <textarea
+                    rows={3}
+                    className={inputCls}
+                    placeholder="Enter the terms and conditions of your business"
+                    value={formData.termsAndConditions}
+                    onChange={(e) =>
+                      setField("termsAndConditions", e.target.value)
+                    }
+                  />
+                </Field>
+                <Field label="Attachments">
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    multiple
+                    className="hidden"
+                    onChange={handleFilesSelected}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 text-xs md:text-sm font-medium text-gray-700 dark:text-gray-200 border border-dashed border-gray-300 dark:border-gray-600 rounded-full hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors"
+                  >
+                    <Upload size={13} /> Upload file
+                  </button>
+                  <p className="text-[11px] text-gray-500 mt-2">
+                    Up to 10 files, 10 MB each.
+                  </p>
+
+                  {(existingOrder?.attachments?.length > 0 ||
+                    newAttachments.length > 0) && (
+                    <ul className="mt-2 space-y-1.5">
+                      {(existingOrder?.attachments || []).map((att, idx) => (
+                        <li
+                          key={att.id ?? `att-${idx}`}
+                          className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg bg-gray-50 dark:bg-gray-700/40 text-xs text-gray-700 dark:text-gray-200"
+                        >
+                          <span className="inline-flex items-center gap-1.5 truncate">
+                            <Paperclip
+                              size={12}
+                              className="shrink-0 text-gray-400"
+                            />
+                            <span className="truncate">
+                              {att.name ||
+                                att.file_name ||
+                                `Attachment ${idx + 1}`}
+                            </span>
+                          </span>
+                          {att.id && (
+                            <button
+                              type="button"
+                              disabled={deletingAttachmentId === att.id}
+                              onClick={() =>
+                                handleDeleteExistingAttachment(att.id)
+                              }
+                              className="text-gray-400 hover:text-red-500 p-0.5 disabled:opacity-50"
+                              aria-label="Delete attachment"
+                            >
+                              {deletingAttachmentId === att.id ? (
+                                <Loader2 size={12} className="animate-spin" />
+                              ) : (
+                                <X size={13} />
+                              )}
+                            </button>
+                          )}
+                        </li>
+                      ))}
+                      {newAttachments.map((file, idx) => (
+                        <li
+                          key={`${file.name}-${idx}`}
+                          className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg bg-green-50/70 dark:bg-green-900/20 text-xs text-gray-700 dark:text-gray-200"
+                        >
+                          <span className="inline-flex items-center gap-1.5 truncate">
+                            <Paperclip
+                              size={12}
+                              className="shrink-0 text-green-600"
+                            />
+                            <span className="truncate">{file.name}</span>
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveNewAttachment(idx)}
+                            className="text-gray-400 hover:text-red-500 p-0.5"
+                            aria-label="Remove file"
+                          >
+                            <X size={13} />
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </Field>
+              </div>
+            </Card>
+
+            <Card title="Summary" className="h-fit">
+              <div className="space-y-3 text-xs md:text-[12.5px]">
+                <SummaryRow label="Subtotal" value={subTotal.toFixed(2)} />
+
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-gray-600 dark:text-gray-300">
+                      Discount
+                    </span>
                     <input
                       type="number"
                       step="0.01"
                       min="0"
-                      max="100"
-                      value={formData.taxRate}
-                      onChange={(e) => setField("taxRate", e.target.value)}
+                      value={formData.discount}
+                      onChange={(e) => setField("discount", e.target.value)}
+                      className="w-16 px-1.5 py-1 text-[11.5px] text-right bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-md text-gray-800 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-green-500/30 focus:border-green-400 tabular-nums"
                       placeholder="0"
-                      className="w-16 text-[11.5px] text-right px-1.5 py-1 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-md text-gray-700 dark:text-gray-200 focus:outline-none focus:ring-2 focus:ring-green-500/30 focus:border-green-400 tabular-nums"
                     />
                     <span className="text-[11.5px] text-gray-500">%</span>
                   </div>
+                  <span className="font-medium text-gray-700 dark:text-gray-300 tabular-nums">
+                    -{discountAmount.toFixed(2)}
+                  </span>
                 </div>
-                <span className="font-medium text-gray-700 dark:text-gray-300 tabular-nums">
-                  {formData.taxType === "TCS" ? "+" : "-"}
-                  {taxAmount.toFixed(2)}
-                </span>
-              </div>
 
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5">
-                  <span className="text-gray-600 dark:text-gray-300">Adjustment</span>
-                  <input
-                    type="number"
-                    step="0.01"
-                    value={formData.adjustment}
-                    onChange={(e) => setField("adjustment", e.target.value)}
-                    className="w-20 px-1.5 py-1 text-[11.5px] text-right bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-md text-gray-800 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-green-500/30 focus:border-green-400 tabular-nums"
-                    placeholder="0.00"
-                  />
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    {(taxTypes?.length ? taxTypes : ["TDS", "TCS"]).map((t) => (
+                      <label
+                        key={t}
+                        className="inline-flex items-center gap-1 text-[11.5px] text-gray-600 dark:text-gray-300 cursor-pointer"
+                      >
+                        <input
+                          type="radio"
+                          name="taxType"
+                          checked={formData.taxType === t}
+                          onChange={() => setField("taxType", t)}
+                          className="text-green-500 focus:ring-green-400 border-gray-300"
+                        />{" "}
+                        {t}
+                      </label>
+                    ))}
+                    <div className="inline-flex items-center gap-1">
+                      <input
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        max="100"
+                        value={formData.taxRate}
+                        onChange={(e) => setField("taxRate", e.target.value)}
+                        placeholder="0"
+                        className="w-16 text-[11.5px] text-right px-1.5 py-1 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-md text-gray-700 dark:text-gray-200 focus:outline-none focus:ring-2 focus:ring-green-500/30 focus:border-green-400 tabular-nums"
+                      />
+                      <span className="text-[11.5px] text-gray-500">%</span>
+                    </div>
+                  </div>
+                  <span className="font-medium text-gray-700 dark:text-gray-300 tabular-nums">
+                    {formData.taxType === "TCS" ? "+" : "-"}
+                    {taxAmount.toFixed(2)}
+                  </span>
                 </div>
-                <span className="font-medium text-gray-700 dark:text-gray-300 tabular-nums">
-                  {(Number(formData.adjustment) || 0).toFixed(2)}
-                </span>
+
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-gray-600 dark:text-gray-300">
+                      Adjustment
+                    </span>
+                    <input
+                      type="number"
+                      step="0.01"
+                      value={formData.adjustment}
+                      onChange={(e) => setField("adjustment", e.target.value)}
+                      className="w-20 px-1.5 py-1 text-[11.5px] text-right bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-md text-gray-800 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-green-500/30 focus:border-green-400 tabular-nums"
+                      placeholder="0.00"
+                    />
+                  </div>
+                  <span className="font-medium text-gray-700 dark:text-gray-300 tabular-nums">
+                    {(Number(formData.adjustment) || 0).toFixed(2)}
+                  </span>
+                </div>
+
+                <div className="border-t border-gray-200 dark:border-gray-700 pt-3 mt-1 flex items-baseline justify-between">
+                  <span className="text-xs font-semibold text-gray-800 dark:text-gray-100">
+                    Total ({formData.currency})
+                  </span>
+                  <span className="text-lg font-bold text-gray-800 dark:text-gray-50 tabular-nums">
+                    {total.toFixed(2)}
+                  </span>
+                </div>
               </div>
-
-              <div className="border-t border-gray-200 dark:border-gray-700 pt-3 mt-1 flex items-baseline justify-between">
-                <span className="text-xs font-semibold text-gray-800 dark:text-gray-100">
-                  Total ({formData.currency})
-                </span>
-                <span className="text-lg font-bold text-gray-800 dark:text-gray-50 tabular-nums">
-                  {total.toFixed(2)}
-                </span>
-              </div>
-            </div>
-          </Card>
-        </div>
-
-        {attachmentMeta && (
-        <div className="flex items-center gap-2 rounded-lg border border-gray-200 p-3">
-          <FileText size={16} className="text-red-500" />
-          <span className="text-sm truncate flex-1">{attachmentMeta.name}</span>
-          <a href={attachmentMeta.url} target="_blank" rel="noreferrer" className="text-xs text-blue-600">View</a>
-          <button type="button" onClick={clearAttachment}><X size={14} /></button>
-        </div>
-      )}
-
-        {/* ---- Footer ---- */}
-        <div className="sticky bottom-0 -mx-4 sm:-mx-6 lg:-mx-8 px-4 sm:px-6 lg:px-8 py-3 bg-gradient-to-t from-gray-50 dark:from-gray-900 via-gray-50/95 dark:via-gray-900/95 to-transparent">
-          <div className="flex items-center justify-end gap-2 pt-2 flex-wrap">
-            <button
-              type="button"
-              disabled={submitting}
-              onClick={() => navigate("/admin/accounts/purchases/purchase-orders")}
-              className="px-4 py-1.5 text-xs md:text-sm font-medium text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-full hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors disabled:opacity-50"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={submitting}
-              className="px-4 py-1.5 text-xs md:text-sm font-semibold text-white bg-green-500 hover:bg-green-600 rounded-full shadow-md hover:shadow-lg transition-all disabled:opacity-50"
-            >
-              {submitting ? "Saving…" : isEdit ? "Save changes" : "Save as draft"}
-            </button>
+            </Card>
           </div>
-        </div>
 
-        {itemCatalog.length > 0 && (
-          <datalist id="po-item-catalog">
-            {itemCatalog.map((it) => (
-              <option key={it.value ?? it.label} value={it.label} />
-            ))}
-          </datalist>
-        )}
+          {/* ---- Source document chip (when arriving from Documents page) ---- */}
+          {attachmentMeta && (
+            <div className="flex items-center gap-2 rounded-lg border border-gray-200 p-3">
+              <FileText size={16} className="text-red-500" />
+              <span className="text-sm truncate flex-1">
+                {attachmentMeta.name}
+              </span>
+              <a
+                href={attachmentMeta.url}
+                target="_blank"
+                rel="noreferrer"
+                className="text-xs text-blue-600"
+              >
+                View
+              </a>
+              <button type="button" onClick={clearAttachment}>
+                <X size={14} />
+              </button>
+            </div>
+          )}
 
-        {shipmentPreferences.length > 0 && (
-          <datalist id="po-shipment-preferences">
-            {toOptions(shipmentPreferences).map((sp) => (
-              <option key={sp.value} value={sp.label} />
-            ))}
-          </datalist>
-        )}
-      </form>
+          {/* ---- Footer ---- */}
+          <div className="sticky bottom-0 -mx-4 sm:-mx-6 lg:-mx-8 px-4 sm:px-6 lg:px-8 py-3 bg-gradient-to-t from-gray-50 dark:from-gray-900 via-gray-50/95 dark:via-gray-900/95 to-transparent">
+            <div className="flex items-center justify-end gap-2 pt-2 flex-wrap">
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={() =>
+                  navigate("/admin/accounts/purchases/purchase-orders")
+                }
+                className="px-4 py-1.5 text-xs md:text-sm font-medium text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-full hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={(e) => handleSubmit(e, "Draft")}
+                className="px-4 py-1.5 text-xs md:text-sm font-medium text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-full hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors disabled:opacity-50"
+              >
+                {submitting ? "Saving…" : "Save as draft"}
+              </button>
+              <button
+                type="submit"
+                disabled={submitting}
+                className="px-4 py-1.5 text-xs md:text-sm font-semibold text-white bg-green-500 hover:bg-green-600 rounded-full shadow-md hover:shadow-lg transition-all disabled:opacity-50"
+              >
+                {submitting ? "Saving…" : isEdit ? "Save changes" : "Save & Issue"}
+              </button>
+            </div>
+          </div>
+        </form>
       )}
 
       {/* Reusable Number Settings Modal */}
