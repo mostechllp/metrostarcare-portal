@@ -146,9 +146,6 @@ const ManualJournalsPage = () => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <GhostBtn className="border border-gray-200 dark:border-gray-700">
-            Find accountants
-          </GhostBtn>
           <button
             onClick={() => navigate("/admin/accounts/accountant/manual-journals/new")}
             className="inline-flex items-center gap-1.5 px-4 py-1.5 text-xs md:text-sm font-semibold text-white bg-green-500 hover:bg-green-600 rounded-full shadow-md hover:shadow-lg transition-all"
