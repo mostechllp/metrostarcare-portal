@@ -10,7 +10,7 @@ import {
   clearSelectedVendor,
   clearError,
 } from "../../../store/slices/accounts/vendorsSlice";
-import { X, Loader2, AlertCircle } from "lucide-react";
+import { X, Loader2, AlertCircle, FileText } from "lucide-react";
 import { inputCls } from "../ui";
 import SearchableSelect from "../../../../components/common/SearchableSelect";
 import { showToast } from "../../../components/common/Toast";
@@ -140,7 +140,8 @@ const sanitizeName = (value) =>
 const isValidPhone = (value, config) => {
   const digits = String(value ?? "").replace(/\D/g, "");
   if (!digits) return true;
-  if (config?.phoneLength?.length) return config.phoneLength.includes(digits.length);
+  if (config?.phoneLength?.length)
+    return config.phoneLength.includes(digits.length);
   return /^[0-9]{4,15}$/.test(digits);
 };
 
@@ -271,16 +272,25 @@ const VendorForm = ({ embedded = false, onSaved, onCancel }) => {
   const { id } = useParams();
   const isEdit = !!id;
 
+  const sourceDocument = location.state?.sourceDocument || null;
+
+  const [attachmentId, setAttachmentId] = useState(sourceDocument?.id || null);
+  const [attachmentMeta, setAttachmentMeta] = useState(sourceDocument);
+
+  const clearAttachment = () => {
+    setAttachmentId(null);
+    setAttachmentMeta(null);
+  };
+
   const vendorsSlice = useSelector((s) => s.vendors) || {};
   const selectedVendor = vendorsSlice.selectedVendor;
   const submitting = vendorsSlice.submitting;
   const loading = vendorsSlice.loading;
   const error = vendorsSlice.error;
 
-  const countryOptions =
-    vendorsSlice.formOptions?.countries?.length
-      ? vendorsSlice.formOptions.countries
-      : DEFAULT_COUNTRIES;
+  const countryOptions = vendorsSlice.formOptions?.countries?.length
+    ? vendorsSlice.formOptions.countries
+    : DEFAULT_COUNTRIES;
 
   const [formData, setFormData] = useState(() => toFormState(null));
   const [hydrated, setHydrated] = useState(false);
@@ -345,7 +355,10 @@ const VendorForm = ({ embedded = false, onSaved, onCancel }) => {
   // Live validation
   const liveErrors = useMemo(() => {
     const errs = {};
-    if (formData.workPhone && !isValidPhone(formData.workPhone, countryConfig)) {
+    if (
+      formData.workPhone &&
+      !isValidPhone(formData.workPhone, countryConfig)
+    ) {
       errs.workPhone = phoneLengthMessage(countryConfig);
     }
     if (formData.mobile && !isValidPhone(formData.mobile, countryConfig)) {
@@ -397,6 +410,7 @@ const VendorForm = ({ embedded = false, onSaved, onCancel }) => {
       ...formData,
       workPhone: formatPhone(formData.workPhone),
       mobile: formatPhone(formData.mobile),
+      attachment_document_id: attachmentId,
     };
 
     try {
@@ -681,6 +695,26 @@ const VendorForm = ({ embedded = false, onSaved, onCancel }) => {
               />
             </Field>
           </Card>
+
+          {attachmentMeta && (
+            <div className="flex items-center gap-2 rounded-lg border border-gray-200 p-3">
+              <FileText size={16} className="text-red-500" />
+              <span className="text-sm truncate flex-1">
+                {attachmentMeta.name}
+              </span>
+              <a
+                href={attachmentMeta.url}
+                target="_blank"
+                rel="noreferrer"
+                className="text-xs text-blue-600"
+              >
+                View
+              </a>
+              <button type="button" onClick={clearAttachment}>
+                <X size={14} />
+              </button>
+            </div>
+          )}
 
           {/* Footer */}
           <div

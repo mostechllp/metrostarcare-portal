@@ -37,6 +37,7 @@ const buildExpensePayload = (d) => ({
     amount: toNumber(it.amount),
     account: it.account ?? null,
   })),
+  attachment_document_id: d.attachment_document_id ?? null,
 });
 
 /* ---- snake_case → camelCase (UI shape) ---- */

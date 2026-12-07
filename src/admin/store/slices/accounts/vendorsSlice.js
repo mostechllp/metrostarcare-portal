@@ -61,6 +61,7 @@ const buildVendorPayload = (v) => {
     opening_balance: Number(v.openingBalance) || 0,
     payment_terms: v.paymentTerms || null,
     remarks: v.remarks || null,
+    attachment_document_id: d.attachment_document_id ?? null,
   };
 };
 

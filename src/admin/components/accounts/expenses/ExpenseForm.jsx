@@ -1,6 +1,6 @@
 // src/admin/pages/accounts/ExpenseForm.jsx
 import React, { useState, useEffect, useMemo, useRef } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { useDispatch, useSelector } from "react-redux";
 import {
   addExpense,
@@ -13,8 +13,18 @@ import {
   clearError,
 } from "../../../store/slices/accounts/expensesSlice";
 import {
-  X, Search, UploadCloud, ChevronDown, ListTree, Plus, Trash2,
-  MoreHorizontal, Tag, Loader2, Paperclip,
+  X,
+  Search,
+  UploadCloud,
+  ChevronDown,
+  ListTree,
+  Plus,
+  Trash2,
+  MoreHorizontal,
+  Tag,
+  Loader2,
+  Paperclip,
+  FileText,
 } from "lucide-react";
 import { inputCls } from "../ui";
 import SearchableSelect from "../../../../components/common/SearchableSelect";
@@ -168,6 +178,17 @@ const ExpenseForm = () => {
   const { id } = useParams();
   const isEdit = Boolean(id);
 
+  const location = useLocation();
+  const sourceDocument = location.state?.sourceDocument || null;
+
+  const [attachmentId, setAttachmentId] = useState(sourceDocument?.id || null);
+  const [attachmentMeta, setAttachmentMeta] = useState(sourceDocument);
+
+  const clearAttachment = () => {
+    setAttachmentId(null);
+    setAttachmentMeta(null);
+  };
+
   // ---- Redux state ----
   const formOptions = useSelector((s) => s.expenses.formOptions);
   const selectedExpense = useSelector((s) => s.expenses.selectedExpense);
@@ -298,7 +319,8 @@ const ExpenseForm = () => {
       mileageData.calculateMileageUsing === "distance" &&
       mileageData.distance
     ) {
-      const amt = toNumber(mileageData.distance) * toNumber(mileageData.ratePerKm);
+      const amt =
+        toNumber(mileageData.distance) * toNumber(mileageData.ratePerKm);
       setMileageData((prev) => ({ ...prev, amount: amt.toFixed(2) }));
     }
   }, [
@@ -322,14 +344,15 @@ const ExpenseForm = () => {
 
   const handleBulkRowChange = (rowId, field, value) =>
     setBulkRows((prev) =>
-      prev.map((r) => (r.id === rowId ? { ...r, [field]: value } : r))
+      prev.map((r) => (r.id === rowId ? { ...r, [field]: value } : r)),
     );
   const addBulkRow = () => setBulkRows([...bulkRows, createEmptyRow()]);
   const removeBulkRow = (rowId) =>
     setBulkRows(bulkRows.filter((r) => r.id !== rowId));
 
   // Lookup helpers (options are {value,label} arrays)
-  const findVendorLabel = (id) => vendors.find((v) => v.value === id)?.label || "";
+  const findVendorLabel = (id) =>
+    vendors.find((v) => v.value === id)?.label || "";
   const findCustomerLabel = (id) =>
     customers.find((c) => c.value === id)?.label || "";
 
@@ -362,7 +385,9 @@ const ExpenseForm = () => {
   const handleDeleteReceipt = async (attachmentId) => {
     if (!isEdit) return;
     try {
-      await dispatch(deleteExpenseReceipt({ expenseId: id, attachmentId })).unwrap();
+      await dispatch(
+        deleteExpenseReceipt({ expenseId: id, attachmentId }),
+      ).unwrap();
     } catch {
       /* stored in slice */
     }
@@ -386,6 +411,7 @@ const ExpenseForm = () => {
           expenseType: "standard",
           status: formData.status || "Paid",
           attachments: pendingFiles,
+          attachment_document_id: attachmentId,
         };
         if (isEdit) await dispatch(updateExpense({ id, ...payload })).unwrap();
         else await dispatch(addExpense(payload)).unwrap();
@@ -418,8 +444,8 @@ const ExpenseForm = () => {
               amount: toNumber(r.amount),
               isBillable: Boolean(r.customerName || r.billable),
               status: "Paid",
-            }))
-          )
+            })),
+          ),
         ).unwrap();
       }
 
@@ -475,19 +501,19 @@ const ExpenseForm = () => {
   // ---- Option lists (memoized) ----
   const expenseAccountOptions = useMemo(
     () => expenseAccounts || [],
-    [expenseAccounts]
+    [expenseAccounts],
   );
   const paidThroughOptions = useMemo(
     () => paidThroughAccounts || [],
-    [paidThroughAccounts]
+    [paidThroughAccounts],
   );
   const vendorOptions = useMemo(
     () => (vendors || []).map((v) => ({ value: v.value, label: v.label })),
-    [vendors]
+    [vendors],
   );
   const customerOptions = useMemo(
     () => (customers || []).map((c) => ({ value: c.value, label: c.label })),
-    [customers]
+    [customers],
   );
 
   const attachments = isEdit ? selectedExpense?.attachments || [] : [];
@@ -554,7 +580,7 @@ const ExpenseForm = () => {
                   >
                     {tab}
                   </button>
-                )
+                ),
               )}
             </div>
           </div>
@@ -687,7 +713,10 @@ const ExpenseForm = () => {
                   {!isEdit && pendingFiles.length > 0 && (
                     <ul className="mt-3 space-y-1 text-[11px] text-gray-600 dark:text-gray-300">
                       {pendingFiles.map((f, i) => (
-                        <li key={i} className="flex items-center gap-1 truncate">
+                        <li
+                          key={i}
+                          className="flex items-center gap-1 truncate"
+                        >
                           <Paperclip size={11} /> {f.name}
                         </li>
                       ))}
@@ -842,9 +871,7 @@ const ExpenseForm = () => {
                       placeholder="Max. 500 characters"
                       maxLength={500}
                       value={mileageData.notes}
-                      onChange={(e) =>
-                        setMileageField("notes", e.target.value)
-                      }
+                      onChange={(e) => setMileageField("notes", e.target.value)}
                     />
                   </Field>
 
@@ -977,7 +1004,7 @@ const ExpenseForm = () => {
                                 handleBulkRowChange(
                                   row.id,
                                   "amount",
-                                  e.target.value
+                                  e.target.value,
                                 )
                               }
                             />
@@ -1027,7 +1054,7 @@ const ExpenseForm = () => {
                               handleBulkRowChange(
                                 row.id,
                                 "billable",
-                                e.target.checked
+                                e.target.checked,
                               )
                             }
                             className="rounded border-gray-300 dark:border-gray-600 text-green-500 focus:ring-green-400"
@@ -1049,6 +1076,26 @@ const ExpenseForm = () => {
                 </button>
               </div>
             </Card>
+          )}
+
+          {attachmentMeta && (
+            <div className="flex items-center gap-2 rounded-lg border border-gray-200 p-3">
+              <FileText size={16} className="text-red-500" />
+              <span className="text-sm truncate flex-1">
+                {attachmentMeta.name}
+              </span>
+              <a
+                href={attachmentMeta.url}
+                target="_blank"
+                rel="noreferrer"
+                className="text-xs text-blue-600"
+              >
+                View
+              </a>
+              <button type="button" onClick={clearAttachment}>
+                <X size={14} />
+              </button>
+            </div>
           )}
 
           {/* ---- Footer ---- */}
