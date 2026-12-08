@@ -11,6 +11,7 @@ const toDate = (v) => (v ? String(v).slice(0, 10) : "");
 const fromBackendQuote = (q) => {
   if (!q) return q;
   const apiDiscountType = q.discount_type ?? q.discountType;
+  const rawAttachments = q.attachments ?? q.documents ?? [];
   return {
     id: q.id,
     quoteNumber: q.quote_number ?? q.quoteNumber ?? "",
@@ -65,6 +66,7 @@ const fromBackendQuote = (q) => {
       q.invoice_id ??
       q.invoice_number,
     ),
+    attachments: rawAttachments, 
   };
 };
 

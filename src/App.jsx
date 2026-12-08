@@ -327,9 +327,6 @@ const PurchaseOrdersForm = lazy(
   () => import("./admin/components/accounts/purchaseOrders/PurchaseOrderForm"),
 );
 
-const ChartOfAccounts = lazy(
-  () => import("./admin/pages/accounts/ChartOfAccounts"),
-);
 const JournalEntries = lazy(
   () => import("./admin/pages/accounts/JournalEntries"),
 );
@@ -858,6 +855,10 @@ function App() {
             element={<BudgetForm />}
           />
           <Route
+            path="accounts/accountant/budgets/edit/:id"
+            element={<BudgetForm />}
+          />
+          <Route
             path="accounts/accountant/budgets/:id"
             element={<BudgetView />}
           />
@@ -882,7 +883,7 @@ function App() {
 
           <Route
             path="accounts/chart-of-accounts"
-            element={<ChartOfAccounts />}
+            element={<ChartOfAccountsPage />}
           />
 
           <Route path="accounts/documents" element={<AccountDocumentsPage />} />
@@ -1354,6 +1355,10 @@ function App() {
             element={<BudgetForm />}
           />
           <Route
+            path="accounts/accountant/budgets/edit/:id"
+            element={<BudgetForm />}
+          />
+          <Route
             path="accounts/accountant/budgets/:id"
             element={<BudgetView />}
           />
@@ -1378,7 +1383,7 @@ function App() {
 
           <Route
             path="accounts/chart-of-accounts"
-            element={<ChartOfAccounts />}
+            element={<ChartOfAccountsPage />}
           />
 
           <Route path="accounts/documents" element={<AccountDocumentsPage />} />

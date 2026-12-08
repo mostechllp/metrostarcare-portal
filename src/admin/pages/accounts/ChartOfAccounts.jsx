@@ -1,21 +1,76 @@
-// src/admin/pages/accounts/ChartOfAccountsPage.jsx
-import React, { useState } from "react";
+// src/admin/pages/accounts/ChartOfAccounts.jsx
+import React, { useEffect, useState, useMemo } from "react";
 import { useDispatch, useSelector } from "react-redux";
-import { addAccount } from "../../store/slices/accounts/chartOfAccountsSlice";
 import {
-  Plus, ChevronDown, Search, Settings, UserPlus, X,
-  MessageSquare, Edit2, FileText, BookOpen,
-  Book, Building2, TrendingUp, TrendingDown
+  fetchAccounts,
+  fetchFormOptions,
+  addAccount,
+  fetchAccountById,
+  updateAccount,
+  toggleAccountStatus,
+  deleteAccount,
+  clearSelectedAccount,
+  clearErrors,
+} from "../../store/slices/accounts/chartOfAccountsSlice";
+import SearchableSelect from "../../../components/common/SearchableSelect";
+import {
+  Plus,
+  Search,
+  X,
+  Edit2,
+  Trash2,
+  FileText,
+  BookOpen,
+  Book,
+  Building2,
+  TrendingUp,
+  TrendingDown,
+  UserPlus,
+  Star,
+  Power,
+  Settings,
+  AlertCircle,
+  Lock,
+  ChevronLeft,
+  ChevronRight,
 } from "lucide-react";
 
 const inputCls =
   "w-full px-3 py-2 text-sm bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-gray-800 dark:text-gray-100 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-green-500/20 focus:border-green-400 transition";
 
+const FALLBACK_ACCOUNT_TYPES = [
+  "Other Asset",
+  "Other Current Asset",
+  "Cash",
+  "Bank",
+  "Fixed Asset",
+  "Accounts Receivable",
+  "Other Current Liability",
+  "Accounts Payable",
+  "Non Current Liability",
+  "Other Liability",
+  "Equity",
+  "Income",
+  "Expense",
+  "Cost Of Goods Sold",
+  "Other Expense",
+  "Stock",
+];
+
+const EMPTY_FORM = {
+  type: "Other Asset",
+  name: "",
+  code: "",
+  parent_id: "",
+  description: "",
+  watchlist: false,
+};
+
 /* ---------- primitives ---------- */
 
 const GhostBtn = ({ children, className = "", ...props }) => (
   <button
-    className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs md:text-sm font-medium text-gray-600 dark:text-gray-300 rounded-full hover:bg-gray-100 dark:hover:bg-gray-700/50 transition-colors ${className}`}
+    className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs md:text-sm font-medium text-gray-600 dark:text-gray-300 rounded-full hover:bg-gray-100 dark:hover:bg-gray-700/50 transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${className}`}
     {...props}
   >
     {children}
@@ -30,13 +85,18 @@ const Card = ({ children, className = "" }) => (
   </div>
 );
 
-const Field = ({ label, required, children, className = "" }) => (
+const Field = ({ label, required, error, hint, children, className = "" }) => (
   <div className={`flex flex-col gap-1.5 ${className}`}>
     <label className="flex items-center gap-1 text-xs font-medium text-gray-600 dark:text-gray-300">
       {label}
       {required && <span className="text-red-500">*</span>}
     </label>
     {children}
+    {error ? (
+      <p className="text-[11px] text-red-500">{error}</p>
+    ) : hint ? (
+      <p className="text-[11px] text-gray-400">{hint}</p>
+    ) : null}
   </div>
 );
 
@@ -57,7 +117,7 @@ const DetailRow = ({ label, value }) => (
   </div>
 );
 
-const IconAction = ({ icon: Icon, label, onClick, tone = "default" }) => {
+const IconAction = ({ icon: Icon, label, onClick, tone = "default", disabled = false }) => {
   const tones = {
     default:
       "text-gray-400 hover:text-gray-900 dark:hover:text-gray-100 hover:bg-gray-100 dark:hover:bg-gray-700",
@@ -65,13 +125,17 @@ const IconAction = ({ icon: Icon, label, onClick, tone = "default" }) => {
       "text-gray-400 hover:text-blue-600 dark:hover:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-900/20",
     warning:
       "text-gray-400 hover:text-orange-500 dark:hover:text-orange-400 hover:bg-orange-50 dark:hover:bg-orange-900/20",
+    danger:
+      "text-gray-400 hover:text-red-600 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20",
   };
   return (
     <button
+      type="button"
       onClick={onClick}
+      disabled={disabled}
       title={label}
       aria-label={label}
-      className={`p-1.5 rounded-lg transition-colors ${tones[tone]}`}
+      className={`p-1.5 rounded-lg transition-colors disabled:opacity-35 disabled:cursor-not-allowed ${tones[tone]}`}
     >
       <Icon size={14} />
     </button>
@@ -82,48 +146,311 @@ const IconAction = ({ icon: Icon, label, onClick, tone = "default" }) => {
 
 const ChartOfAccountsPage = () => {
   const dispatch = useDispatch();
-  const accounts = useSelector((state) => state.chartOfAccounts.accounts);
-  const isLoading = useSelector((state) => state.chartOfAccounts.loading);
+  const {
+    accounts,
+    pagination,
+    summary,
+    formOptions,
+    selectedAccount,
+    loading,
+    loadingDetail,
+    submitting,
+    error,
+    fieldErrors,
+  } = useSelector((state) => state.chartOfAccounts);
 
-  const [selectedAccount, setSelectedAccount] = useState(null);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [drawerFallback, setDrawerFallback] = useState(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
-  const [searchQuery, setSearchQuery] = useState("");
+  const [editingAccount, setEditingAccount] = useState(null);
+  const [formData, setFormData] = useState(EMPTY_FORM);
+  const [localError, setLocalError] = useState(null);
+  const [openMenuId, setOpenMenuId] = useState(null);
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [successMessage, setSuccessMessage] = useState(null);
 
-  const [formData, setFormData] = useState({
-    type: "Other Asset",
-    name: "",
-    code: "",
-    description: "",
-    watchlist: false,
+  useEffect(() => {
+    if (!openMenuId) return;
+    const closeMenu = () => setOpenMenuId(null);
+    window.addEventListener("click", closeMenu);
+    return () => window.removeEventListener("click", closeMenu);
+  }, [openMenuId]);
+
+  // Filters & pagination
+  const [searchInput, setSearchInput] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
+  const [categoryFilter, setCategoryFilter] = useState("all");
+  const [statusFilter, setStatusFilter] = useState("all");
+  const [watchlistOnly, setWatchlistOnly] = useState(false);
+  const [page, setPage] = useState(1);
+  const [perPage, setPerPage] = useState(25);
+
+  // Debounce search query
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedSearch(searchInput.trim());
+      setPage(1);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [searchInput]);
+
+  // Load form options once
+  useEffect(() => {
+    dispatch(fetchFormOptions());
+  }, [dispatch]);
+
+  // Load accounts whenever filters or pagination change
+  useEffect(() => {
+    dispatch(
+      fetchAccounts({
+        search: debouncedSearch,
+        category: categoryFilter,
+        status: statusFilter,
+        watchlist: watchlistOnly ? 1 : "",
+        page,
+        per_page: perPage,
+      })
+    );
+  }, [dispatch, debouncedSearch, categoryFilter, statusFilter, watchlistOnly, page, perPage]);
+
+  // Escape key closes modal/drawer
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if (e.key !== "Escape") return;
+      if (deleteTarget && !submitting) {
+        setDeleteTarget(null);
+      } else if (isModalOpen) {
+        closeModal();
+      } else if (drawerOpen) {
+        closeDrawer();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
   });
+
+  const activeAccount =
+    selectedAccount && drawerFallback && selectedAccount.id === drawerFallback.id
+      ? selectedAccount
+      : selectedAccount || drawerFallback;
 
   const setField = (key, value) =>
     setFormData((prev) => ({ ...prev, [key]: value }));
 
-  const filteredAccounts = accounts.filter(
-    (a) =>
-      a.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      a.type.toLowerCase().includes(searchQuery.toLowerCase())
-  );
+  const openCreateModal = () => {
+    dispatch(clearErrors());
+    setLocalError(null);
+    setEditingAccount(null);
+    const defaultType =
+      formOptions.types?.[0]?.value ??
+      formOptions.types?.[0] ??
+      "Other Asset";
+    setFormData({ ...EMPTY_FORM, type: defaultType });
+    setIsModalOpen(true);
+  };
+
+  const openEditModal = (acc) => {
+    dispatch(clearErrors());
+    setLocalError(null);
+    setEditingAccount(acc);
+    setFormData({
+      type: acc.type || "Other Asset",
+      name: acc.name || "",
+      code: acc.code || "",
+      parent_id: acc.parentId ? String(acc.parentId) : "",
+      description: acc.description || "",
+      watchlist: Boolean(acc.watchlist),
+    });
+    setIsModalOpen(true);
+  };
+
+  const closeModal = () => {
+    setIsModalOpen(false);
+    setEditingAccount(null);
+    setLocalError(null);
+    dispatch(clearErrors());
+  };
+
+  const openDrawer = (acc) => {
+    setDrawerFallback(acc);
+    setDrawerOpen(true);
+    dispatch(fetchAccountById(acc.id));
+  };
+
+  const closeDrawer = () => {
+    setDrawerOpen(false);
+    setDrawerFallback(null);
+    dispatch(clearSelectedAccount());
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (!formData.name.trim()) return;
-    await dispatch(addAccount(formData)).unwrap();
-    setIsModalOpen(false);
-    setFormData({
-      type: "Other Asset",
-      name: "",
-      code: "",
-      description: "",
-      watchlist: false,
-    });
+    setLocalError(null);
+    try {
+      if (editingAccount) {
+        await dispatch(
+          updateAccount({ id: editingAccount.id, formData })
+        ).unwrap();
+      } else {
+        await dispatch(addAccount(formData)).unwrap();
+      }
+      closeModal();
+      dispatch(fetchFormOptions());
+    } catch (err) {
+      setLocalError(err?.message || "Failed to save account");
+    }
   };
 
-  const totalAccounts = accounts.length;
-  const assetCount = accounts.filter((a) => a.type?.toLowerCase().includes("asset")).length;
-  const incomeCount = accounts.filter((a) => a.type?.toLowerCase().includes("income")).length;
-  const expenseCount = accounts.filter((a) => a.type?.toLowerCase().includes("expense")).length;
+  const handleToggleStatus = async (acc) => {
+    const nextStatus = acc.isActive ? "inactive" : "active";
+    try {
+      await dispatch(
+        toggleAccountStatus({ id: acc.id, status: nextStatus })
+      ).unwrap();
+    } catch {
+      // error is stored in Redux state.error
+    }
+  };
+
+  const handleDelete = (acc) => {
+    if (acc.isSystem || acc.hasSubAccounts) return;
+    setDeleteTarget(acc);
+  };
+
+  const confirmDelete = async () => {
+    if (!deleteTarget) return;
+    const acc = deleteTarget;
+    try {
+      await dispatch(deleteAccount(acc.id)).unwrap();
+      setDeleteTarget(null);
+      if (drawerFallback?.id === acc.id) {
+        closeDrawer();
+      }
+      setSuccessMessage(`Account "${acc.name}" deleted from backend.`);
+      handleRefresh();
+      dispatch(fetchFormOptions());
+    } catch {
+      setDeleteTarget(null);
+      // error is stored in Redux state.error
+    }
+  };
+
+  const handleRefresh = () => {
+    dispatch(clearErrors());
+    dispatch(
+      fetchAccounts({
+        search: debouncedSearch,
+        category: categoryFilter,
+        status: statusFilter,
+        watchlist: watchlistOnly ? 1 : "",
+        page,
+        per_page: perPage,
+      })
+    );
+  };
+
+  // Normalize account type options from formOptions
+  const { groupedCategories, flatTypes } = useMemo(() => {
+    const grouped = Array.isArray(formOptions.groupedTypes) ? formOptions.groupedTypes : [];
+    const types = Array.isArray(formOptions.types) ? formOptions.types : [];
+
+    if (grouped.some((g) => Array.isArray(g?.types || g?.options) && (g.types || g.options).length > 0)) {
+      return { groupedCategories: grouped, flatTypes: [] };
+    }
+
+    if (types.length > 0) {
+      return { groupedCategories: [], flatTypes: types };
+    }
+
+    return { groupedCategories: [], flatTypes: FALLBACK_ACCOUNT_TYPES };
+  }, [formOptions]);
+
+  const accountTypeOptions = useMemo(() => {
+    if (groupedCategories.length > 0) {
+      return groupedCategories.flatMap((group, gIdx) => {
+        const groupLabel = group.label || group.name || group.category || `Group ${gIdx + 1}`;
+        const items = group.types || group.options || [];
+        return [
+          { value: `__heading__${groupLabel}`, label: groupLabel, isHeading: true },
+          ...items.map((opt) => {
+            const val = typeof opt === "string" ? opt : opt.value ?? opt.name ?? opt.type;
+            const lbl = typeof opt === "string" ? opt : opt.label ?? opt.name ?? val;
+            return { value: String(val), label: String(lbl) };
+          }),
+        ];
+      });
+    }
+    return flatTypes.map((opt) => {
+      const val = typeof opt === "string" ? opt : opt.value ?? opt.name ?? opt.type;
+      const lbl = typeof opt === "string" ? opt : opt.label ?? opt.name ?? val;
+      return { value: String(val), label: String(lbl) };
+    });
+  }, [groupedCategories, flatTypes]);
+
+  const categoryFilterOptions = useMemo(() => {
+    if (Array.isArray(formOptions.categories) && formOptions.categories.length > 0) {
+      return formOptions.categories.map((c) =>
+        typeof c === "string"
+          ? { value: c, label: c }
+          : { value: c.value ?? c.key ?? c.name ?? c.label, label: c.label ?? c.name ?? c.value }
+      );
+    }
+    const unique = [...new Set(accounts.map((a) => a.category || a.type).filter(Boolean))];
+    return unique.map((u) => ({ value: u, label: u }));
+  }, [formOptions.categories, accounts]);
+
+  const parentAccountOptions = useMemo(() => {
+    const source =
+      formOptions.parentAccounts?.length > 0
+        ? formOptions.parentAccounts
+        : accounts.filter((a) => a.isActive);
+    return source.filter((a) => !editingAccount || a.id !== editingAccount.id);
+  }, [formOptions.parentAccounts, accounts, editingAccount]);
+
+  const categorySelectOptions = useMemo(
+    () => [{ value: "all", label: "All Categories" }, ...categoryFilterOptions],
+    [categoryFilterOptions]
+  );
+
+  const statusSelectOptions = useMemo(
+    () => [
+      { value: "all", label: "All Statuses" },
+      { value: "active", label: "Active" },
+      { value: "inactive", label: "Inactive" },
+    ],
+    []
+  );
+
+  const perPageSelectOptions = useMemo(
+    () => [15, 25, 50, 100].map((n) => ({ value: String(n), label: `${n} / page` })),
+    []
+  );
+
+  const parentSelectOptions = useMemo(
+    () => [
+      { value: "", label: "None (Top-level account)" },
+      ...parentAccountOptions.map((p) => ({ value: String(p.id), label: p.name })),
+    ],
+    [parentAccountOptions]
+  );
+
+  const totalAccounts = summary?.total ?? pagination.total ?? accounts.length;
+  const assetCount =
+    summary?.assets ??
+    accounts.filter((a) => (a.category || a.type || "").toLowerCase().includes("asset")).length;
+  const incomeCount =
+    summary?.income ??
+    accounts.filter((a) => (a.category || a.type || "").toLowerCase().includes("income")).length;
+  const expenseCount =
+    summary?.expenses ??
+    accounts.filter((a) => (a.category || a.type || "").toLowerCase().includes("expense")).length;
+
+  const hasActiveFilters =
+    Boolean(debouncedSearch) ||
+    categoryFilter !== "all" ||
+    statusFilter !== "all" ||
+    watchlistOnly;
 
   return (
     <div className="w-full overflow-x-hidden">
@@ -134,6 +461,50 @@ const ChartOfAccountsPage = () => {
         <MiniStat label="Income" value={incomeCount} icon={TrendingUp} color="violet" />
         <MiniStat label="Expenses" value={expenseCount} icon={TrendingDown} color="amber" />
       </div>
+
+      {/* ---- Success Banner ---- */}
+      {successMessage && (
+        <div className="mb-4 px-4 py-3 rounded-xl bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800 flex items-center justify-between gap-3">
+          <span className="text-xs md:text-sm text-green-700 dark:text-green-300">
+            {successMessage}
+          </span>
+          <button
+            type="button"
+            onClick={() => setSuccessMessage(null)}
+            className="p-1 text-green-600 hover:text-green-800"
+            aria-label="Dismiss message"
+          >
+            <X size={14} />
+          </button>
+        </div>
+      )}
+
+      {/* ---- Error Banner ---- */}
+      {error && (
+        <div className="mb-4 px-4 py-3 rounded-xl bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2 text-xs md:text-sm text-red-700 dark:text-red-300">
+            <AlertCircle size={16} className="shrink-0" />
+            <span>{error}</span>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={handleRefresh}
+              className="text-xs font-semibold text-red-700 dark:text-red-300 hover:underline"
+            >
+              Retry
+            </button>
+            <button
+              type="button"
+              onClick={() => dispatch(clearErrors())}
+              className="p-1 text-red-500 hover:text-red-700"
+              aria-label="Dismiss error"
+            >
+              <X size={14} />
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* ---- Header ---- */}
       <div className="flex flex-wrap justify-between items-center mb-4 md:mb-6 gap-3">
@@ -149,36 +520,19 @@ const ChartOfAccountsPage = () => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <GhostBtn className="border border-gray-200 dark:border-gray-700">
-            <UserPlus size={13} /> Find accountants
-          </GhostBtn>
-
-          <div className="inline-flex items-stretch rounded-full overflow-hidden">
-            <button
-              onClick={() => setIsModalOpen(true)}
-              className="inline-flex items-center gap-1.5 px-4 py-1.5 text-xs md:text-sm font-semibold text-white bg-green-500 hover:bg-green-600 shadow-md hover:shadow-lg transition-all"
-            >
-              <Plus size={13} /> New Account
-            </button>
-            <button
-              className="inline-flex items-center px-2 py-1.5 text-xs md:text-sm font-semibold text-white bg-green-500 hover:bg-green-600 border-l border-white/20 transition-all"
-              aria-label="More new options"
-            >
-              <ChevronDown size={13} />
-            </button>
-          </div>
 
           <button
-            className="inline-flex items-center justify-center px-2.5 py-1.5 text-gray-600 dark:text-gray-300 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-full hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors"
-            aria-label="More options"
+            type="button"
+            onClick={openCreateModal}
+            className="inline-flex items-center gap-1.5 px-4 py-1.5 text-xs md:text-sm font-semibold text-white bg-green-500 hover:bg-green-600 rounded-full shadow-md hover:shadow-lg transition-all"
           >
-            <MoreHorizontalIcon />
+            <Plus size={13} /> New Account
           </button>
         </div>
       </div>
 
       {/* ---- Empty / Table ---- */}
-      {totalAccounts === 0 ? (
+      {!loading && totalAccounts === 0 && !hasActiveFilters ? (
         <Card className="py-16 px-6">
           <div className="max-w-md mx-auto text-center">
             <div className="w-14 h-14 mx-auto mb-5 rounded-full bg-gray-100 dark:bg-gray-700 flex items-center justify-center">
@@ -192,7 +546,8 @@ const ChartOfAccountsPage = () => {
               structured chart of accounts.
             </p>
             <button
-              onClick={() => setIsModalOpen(true)}
+              type="button"
+              onClick={openCreateModal}
               className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-semibold text-white bg-green-500 hover:bg-green-600 rounded-full shadow-md hover:shadow-lg transition-all"
             >
               <Plus size={14} /> Create account
@@ -218,12 +573,50 @@ const ChartOfAccountsPage = () => {
       ) : (
         <Card className="overflow-hidden">
           {/* Toolbar */}
-          <div className="flex items-center gap-2 px-4 sm:px-5 py-3 border-b border-gray-200 dark:border-gray-700">
-            <input
-              type="checkbox"
-              className="rounded border-gray-300 dark:border-gray-600 text-green-500 focus:ring-green-400"
-              aria-label="Select all"
-            />
+          <div className="flex flex-wrap items-center gap-2 px-4 sm:px-5 py-3 border-b border-gray-200 dark:border-gray-700">
+            <div className="w-44">
+              <SearchableSelect
+                value={categoryFilter}
+                onChange={(val) => {
+                  setCategoryFilter(val || "all");
+                  setPage(1);
+                }}
+                options={categorySelectOptions}
+                placeholder="All Categories"
+                searchPlaceholder="Search categories…"
+                clearable={false}
+              />
+            </div>
+
+            <div className="w-36">
+              <SearchableSelect
+                value={statusFilter}
+                onChange={(val) => {
+                  setStatusFilter(val || "all");
+                  setPage(1);
+                }}
+                options={statusSelectOptions}
+                placeholder="All Statuses"
+                searchPlaceholder="Search status…"
+                clearable={false}
+              />
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                setWatchlistOnly((v) => !v);
+                setPage(1);
+              }}
+              className={`inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium rounded-full border transition-colors ${watchlistOnly
+                ? "bg-amber-50 dark:bg-amber-900/20 border-amber-300 dark:border-amber-700 text-amber-700 dark:text-amber-300"
+                : "bg-gray-50 dark:bg-gray-700/50 border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300"
+                }`}
+            >
+              <Star size={12} className={watchlistOnly ? "fill-amber-500 text-amber-500" : ""} />
+              Watchlist
+            </button>
+
             <div className="relative ml-auto w-full sm:w-64">
               <Search
                 size={14}
@@ -231,9 +624,9 @@ const ChartOfAccountsPage = () => {
               />
               <input
                 type="text"
-                placeholder="Search accounts…"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search name, code, type…"
+                value={searchInput}
+                onChange={(e) => setSearchInput(e.target.value)}
                 className="w-full pl-9 pr-3 py-1.5 text-xs md:text-sm bg-gray-50 dark:bg-gray-700/50 border border-gray-200 dark:border-gray-700 rounded-full text-gray-700 dark:text-gray-200 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-green-500/30 focus:border-green-400 transition"
               />
             </div>
@@ -244,182 +637,377 @@ const ChartOfAccountsPage = () => {
               <table className="w-full border-collapse">
                 <thead>
                   <tr className="bg-gray-50 dark:bg-gray-700/50 border-b border-gray-200 dark:border-gray-700">
-                    <th className="w-10 px-4 sm:px-5 py-2 md:py-3"></th>
-                    <th className="px-3 md:px-4 py-2 md:py-3 text-left text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400">Account name</th>
+                    <th className="px-4 py-2 md:py-3 text-left text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400">Account name</th>
                     <th className="px-3 md:px-4 py-2 md:py-3 text-left text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400">Account code</th>
                     <th className="px-3 md:px-4 py-2 md:py-3 text-left text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400">Account type</th>
-                    <th className="px-3 md:px-4 py-2 md:py-3 text-left text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400">Documents</th>
+                    <th className="px-3 md:px-4 py-2 md:py-3 text-left text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400">Status</th>
                     <th className="px-3 md:px-4 py-2 md:py-3 text-left text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400">Parent account</th>
-                    <th className="px-3 md:px-4 py-2 md:py-3 text-right text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400">Action</th>
+                    <th className="px-3 md:px-4 py-2 md:py-3 text-right text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400">Closing balance</th>
+                    <th className="px-4 py-2 md:py-3 text-right text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400">Action</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {filteredAccounts.length === 0 ? (
+                  {loading && accounts.length === 0 ? (
                     <tr>
-                      <td
-                        colSpan={7}
-                        className="px-6 py-12 text-center text-xs md:text-[13px] text-gray-500"
-                      >
-                        No accounts match "{searchQuery}"
+                      <td colSpan={7} className="px-6 py-12 text-center text-xs md:text-sm text-gray-500">
+                        Loading chart of accounts…
+                      </td>
+                    </tr>
+                  ) : accounts.length === 0 ? (
+                    <tr>
+                      <td colSpan={7} className="px-6 py-12 text-center text-xs md:text-[13px] text-gray-500">
+                        No accounts match your current filters
                       </td>
                     </tr>
                   ) : (
-                    filteredAccounts.map((acc) => (
-                      <tr
-                        key={acc.id}
-                        className="group cursor-pointer border-b border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors"
-                        onClick={() => setSelectedAccount(acc)}
-                      >
-                        <td
-                          className="px-3 md:px-4 py-2 md:py-3"
-                          onClick={(e) => e.stopPropagation()}
+                    accounts.map((acc, idx) => {
+                      const deleteBlocked = acc.isSystem || acc.hasSubAccounts;
+                      const deleteTitle = acc.isSystem
+                        ? "System account cannot be deleted"
+                        : acc.hasSubAccounts
+                          ? "Account with sub-accounts cannot be deleted"
+                          : "Delete";
+                      const openUpward = accounts.length > 2 && idx >= accounts.length - 2;
+
+                      return (
+                        <tr
+                          key={acc.id}
+                          className="group cursor-pointer border-b border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors"
+                          onClick={() => openDrawer(acc)}
                         >
-                          <input
-                            type="checkbox"
-                            className="rounded border-gray-300 dark:border-gray-600 text-green-500 focus:ring-green-400"
-                            aria-label={`Select account ${acc.name}`}
-                          />
-                        </td>
-                        <td className="px-3 md:px-4 py-2 md:py-3 text-xs md:text-sm font-semibold whitespace-nowrap">
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setSelectedAccount(acc);
-                            }}
-                            className="text-left font-semibold text-gray-800 dark:text-gray-200 hover:text-green-600 dark:hover:text-green-400 hover:underline transition-colors"
+                          <td className="px-4 py-2 md:py-3 text-xs md:text-sm font-semibold whitespace-nowrap">
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  openDrawer(acc);
+                                }}
+                                className="text-left font-semibold text-gray-800 dark:text-gray-200 hover:text-green-600 dark:hover:text-green-400 hover:underline transition-colors"
+                              >
+                                {acc.name}
+                              </button>
+                              {acc.watchlist && (
+                                <Star size={12} className="fill-amber-400 text-amber-400 shrink-0" title="On watchlist" />
+                              )}
+                              {acc.isSystem && (
+                                <Lock size={11} className="text-gray-400 shrink-0" title="System account" />
+                              )}
+                            </div>
+                          </td>
+                          <td className="px-3 md:px-4 py-2 md:py-3 text-xs md:text-sm text-gray-600 dark:text-gray-400 tabular-nums">
+                            {acc.code || "—"}
+                          </td>
+                          <td className="px-3 md:px-4 py-2 md:py-3 text-xs md:text-sm text-gray-600 dark:text-gray-400">
+                            {acc.type || "—"}
+                          </td>
+                          <td
+                            className="px-3 md:px-4 py-2 md:py-3"
+                            onClick={(e) => e.stopPropagation()}
                           >
-                            {acc.name}
-                          </button>
-                        </td>
-                        <td className="px-3 md:px-4 py-2 md:py-3 text-xs md:text-sm text-gray-600 dark:text-gray-400 tabular-nums">
-                          {acc.code || "—"}
-                        </td>
-                        <td className="px-3 md:px-4 py-2 md:py-3 text-xs md:text-sm text-gray-600 dark:text-gray-400">
-                          {acc.type}
-                        </td>
-                        <td className="px-3 md:px-4 py-2 md:py-3 text-xs md:text-sm text-gray-300 dark:text-gray-600">
-                          —
-                        </td>
-                        <td className="px-3 md:px-4 py-2 md:py-3 text-xs md:text-sm text-gray-600 dark:text-gray-400">
-                          {acc.parent || "—"}
-                        </td>
-                        <td
-                          className="px-3 md:px-4 py-2 md:py-3 text-right"
-                          onClick={(e) => e.stopPropagation()}
-                        >
-                          <div className="flex items-center justify-end gap-1">
-                            <IconAction icon={Edit2}    label="Edit"     tone="warning" onClick={() => {}} />
-                            <IconAction icon={Settings} label="Settings" onClick={() => {}} />
-                          </div>
-                        </td>
-                      </tr>
-                    ))
+                            <button
+                              type="button"
+                              onClick={() => handleToggleStatus(acc)}
+                              title="Click to toggle status"
+                              className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold transition-colors ${acc.isActive
+                                ? "bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400 hover:bg-green-200"
+                                : "bg-gray-100 text-gray-600 dark:bg-gray-700 dark:text-gray-300 hover:bg-gray-200"
+                                }`}
+                            >
+                              {acc.isActive ? "Active" : "Inactive"}
+                            </button>
+                          </td>
+                          <td className="px-3 md:px-4 py-2 md:py-3 text-xs md:text-sm text-gray-600 dark:text-gray-400">
+                            {acc.parent || "—"}
+                          </td>
+                          <td className="px-3 md:px-4 py-2 md:py-3 text-right text-xs md:text-sm font-medium text-gray-800 dark:text-gray-200 tabular-nums whitespace-nowrap">
+                            ₹{Number(acc.balance || 0).toFixed(2)}{" "}
+                            <span className="text-[10px] text-gray-500 uppercase">
+                              {acc.balanceType}
+                            </span>
+                          </td>
+                          <td
+                            className="px-4 py-2 md:py-3 text-right"
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            <div className="flex items-center justify-end gap-1">
+                              <IconAction
+                                icon={Edit2}
+                                label="Edit"
+                                tone="warning"
+                                onClick={() => openEditModal(acc)}
+                              />
+                              <div className="relative">
+                                <IconAction
+                                  icon={Settings}
+                                  label="Settings"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setOpenMenuId((prev) => (prev === acc.id ? null : acc.id));
+                                  }}
+                                />
+                                {openMenuId === acc.id && (
+                                  <div
+                                    className={`absolute right-0 ${
+                                      openUpward ? "bottom-full mb-1" : "top-full mt-1"
+                                    } w-44 rounded-xl bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 shadow-lg z-30 py-1 text-left`}
+                                  >
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setOpenMenuId(null);
+                                        handleToggleStatus(acc);
+                                      }}
+                                      className="w-full px-3 py-2 text-xs font-medium text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700/60 flex items-center gap-2 transition-colors"
+                                    >
+                                      <Power size={13} className="text-blue-500" />
+                                      {acc.isActive ? "Deactivate" : "Activate"}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={deleteBlocked || submitting}
+                                      title={deleteTitle}
+                                      onClick={() => {
+                                        setOpenMenuId(null);
+                                        handleDelete(acc);
+                                      }}
+                                      className="w-full px-3 py-2 text-xs font-medium text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20 flex items-center gap-2 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                                    >
+                                      <Trash2 size={13} />
+                                      Delete
+                                    </button>
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })
                   )}
                 </tbody>
               </table>
             </div>
           </div>
+
+          {/* Pagination Footer */}
+          {pagination.lastPage > 1 && (
+            <div className="flex flex-wrap items-center justify-between gap-3 px-4 sm:px-5 py-3 border-t border-gray-200 dark:border-gray-700 text-xs text-gray-500 dark:text-gray-400">
+              <div className="flex items-center gap-2">
+                <span>
+                  Page {pagination.currentPage} of {pagination.lastPage} ({pagination.total} total)
+                </span>
+                <div className="w-28">
+                  <SearchableSelect
+                    value={String(perPage)}
+                    onChange={(val) => {
+                      setPerPage(Number(val) || 25);
+                      setPage(1);
+                    }}
+                    options={perPageSelectOptions}
+                    placeholder="25 / page"
+                    searchPlaceholder="Rows…"
+                    clearable={false}
+                  />
+                </div>
+              </div>
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  disabled={pagination.currentPage <= 1 || loading}
+                  onClick={() => setPage((p) => Math.max(1, p - 1))}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-700/50 disabled:opacity-40 disabled:cursor-not-allowed"
+                >
+                  <ChevronLeft size={14} /> Prev
+                </button>
+                <button
+                  type="button"
+                  disabled={pagination.currentPage >= pagination.lastPage || loading}
+                  onClick={() => setPage((p) => p + 1)}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-700/50 disabled:opacity-40 disabled:cursor-not-allowed"
+                >
+                  Next <ChevronRight size={14} />
+                </button>
+              </div>
+            </div>
+          )}
         </Card>
       )}
 
       {/* ---- DETAILS DRAWER ---- */}
-      {selectedAccount && (
+      {drawerOpen && activeAccount && (
         <>
           <div
             className="fixed inset-0 bg-gray-900/30 backdrop-blur-[1px] z-40 transition-opacity"
-            onClick={() => setSelectedAccount(null)}
+            onClick={closeDrawer}
           />
-          <aside className="fixed top-0 right-0 h-full w-full md:w-[45%] lg:w-[40%] bg-gray-50 dark:bg-gray-900 shadow-2xl z-50 flex flex-col border-l border-gray-200 dark:border-gray-700 animate-slide-in">
-
+          <aside
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Account details for ${activeAccount.name}`}
+            className="fixed top-0 right-0 h-full w-full md:w-[45%] lg:w-[40%] bg-gray-50 dark:bg-gray-900 shadow-2xl z-50 flex flex-col border-l border-gray-200 dark:border-gray-700 animate-slide-in"
+          >
             {/* Header */}
             <div className="px-5 py-4 border-b border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 flex items-start justify-between gap-3">
               <div className="min-w-0">
                 <p className="text-[11px] font-medium text-gray-500 uppercase tracking-wider">
-                  {selectedAccount.type}
+                  {activeAccount.type}
                 </p>
                 <h2 className="text-base font-semibold text-gray-800 dark:text-gray-100 tracking-tight truncate mt-0.5">
-                  {selectedAccount.name}
+                  {activeAccount.name}
                 </h2>
               </div>
-              <div className="flex items-center gap-1 shrink-0">
-                <IconAction icon={MessageSquare} label="Comments" onClick={() => {}} />
-                <IconAction icon={Settings}      label="Settings" onClick={() => {}} />
-                <button
-                  onClick={() => setSelectedAccount(null)}
-                  className="p-1.5 text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-lg transition-colors"
-                  aria-label="Close"
-                >
-                  <X size={18} />
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={closeDrawer}
+                className="p-1.5 text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-lg transition-colors"
+                aria-label="Close"
+              >
+                <X size={18} />
+              </button>
             </div>
 
             {/* Quick actions */}
             <div className="px-5 py-3 border-b border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 flex items-center gap-1">
-              <GhostBtn>
+              <GhostBtn type="button" onClick={() => openEditModal(activeAccount)}>
                 <Edit2 size={13} /> Edit
               </GhostBtn>
               <div className="h-4 w-px bg-gray-200 dark:bg-gray-700" />
-              <GhostBtn>More</GhostBtn>
+              <GhostBtn type="button" onClick={() => handleToggleStatus(activeAccount)}>
+                <Power size={13} /> {activeAccount.isActive ? "Deactivate" : "Activate"}
+              </GhostBtn>
+              {!activeAccount.isSystem && !activeAccount.hasSubAccounts && (
+                <>
+                  <div className="h-4 w-px bg-gray-200 dark:bg-gray-700" />
+                  <GhostBtn
+                    type="button"
+                    onClick={() => handleDelete(activeAccount)}
+                    className="text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20"
+                  >
+                    <Trash2 size={13} /> Delete
+                  </GhostBtn>
+                </>
+              )}
             </div>
 
             {/* Body */}
             <div className="flex-1 overflow-y-auto px-5 py-5 space-y-4">
+              {loadingDetail && (
+                <p className="text-xs text-gray-500">Refreshing account details…</p>
+              )}
 
-              {/* Balance + description */}
+              {/* Balance + details */}
               <Card className="px-5 py-5">
                 <SectionLabel>Closing balance</SectionLabel>
                 <p className="text-2xl font-semibold text-gray-900 dark:text-gray-50 tabular-nums">
-                  ₹{Number(selectedAccount.balance).toFixed(2)}
+                  ₹{Number(activeAccount.balance || 0).toFixed(2)}
                   <span className="text-[11px] font-medium text-gray-500 ml-1.5 align-middle uppercase tracking-wider">
-                    Cr
+                    {activeAccount.balanceType}
                   </span>
                 </p>
-                <div className="mt-5 pt-4 border-t border-gray-200 dark:border-gray-700">
+
+                <div className="mt-5 pt-4 border-t border-gray-200 dark:border-gray-700 grid grid-cols-2 gap-4">
+                  <DetailRow label="Account code" value={activeAccount.code} />
+                  <DetailRow
+                    label="Status"
+                    value={activeAccount.isActive ? "Active" : "Inactive"}
+                  />
+                  <DetailRow label="Parent account" value={activeAccount.parent} />
+                  <DetailRow
+                    label="Watchlist"
+                    value={activeAccount.watchlist ? "Yes" : "No"}
+                  />
+                </div>
+
+                <div className="mt-4 pt-4 border-t border-gray-200 dark:border-gray-700">
                   <DetailRow
                     label="Description"
-                    value={selectedAccount.description}
+                    value={activeAccount.description}
                   />
                 </div>
               </Card>
 
+              {/* Sub-accounts */}
+              {activeAccount.subAccounts?.length > 0 && (
+                <Card className="px-5 py-4">
+                  <SectionLabel>Sub-accounts ({activeAccount.subAccounts.length})</SectionLabel>
+                  <ul className="divide-y divide-gray-200 dark:divide-gray-700">
+                    {activeAccount.subAccounts.map((sub) => (
+                      <li key={sub.id} className="py-2 flex items-center justify-between text-xs">
+                        <span className="font-medium text-gray-800 dark:text-gray-200">
+                          {sub.name}
+                        </span>
+                        <span className="text-gray-500 tabular-nums">
+                          ₹{Number(sub.balance || 0).toFixed(2)} {sub.balanceType}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </Card>
+              )}
+
               {/* Transactions */}
-              <Card className="py-12 px-5">
-                <div className="max-w-xs mx-auto text-center">
-                  <div className="w-14 h-14 mx-auto mb-4 rounded-full bg-gray-100 dark:bg-gray-700 flex items-center justify-center">
-                    <FileText size={22} className="text-gray-400" />
+              {activeAccount.transactions?.length > 0 ? (
+                <Card className="px-5 py-4">
+                  <SectionLabel>Recent transactions ({activeAccount.transactions.length})</SectionLabel>
+                  <ul className="divide-y divide-gray-200 dark:divide-gray-700">
+                    {activeAccount.transactions.map((tx, idx) => (
+                      <li key={tx.id ?? idx} className="py-2.5 flex items-center justify-between text-xs">
+                        <div>
+                          <p className="font-medium text-gray-800 dark:text-gray-200">
+                            {tx.description || tx.reference || tx.type || "Transaction"}
+                          </p>
+                          {tx.date && <p className="text-[11px] text-gray-500">{tx.date}</p>}
+                        </div>
+                        <span className="font-semibold tabular-nums text-gray-900 dark:text-gray-100">
+                          ₹{Number(tx.amount ?? 0).toFixed(2)}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </Card>
+              ) : (
+                <Card className="py-12 px-5">
+                  <div className="max-w-xs mx-auto text-center">
+                    <div className="w-14 h-14 mx-auto mb-4 rounded-full bg-gray-100 dark:bg-gray-700 flex items-center justify-center">
+                      <FileText size={22} className="text-gray-400" />
+                    </div>
+                    <p className="text-xs md:text-[13px] font-semibold text-gray-800 dark:text-gray-100">
+                      No transactions yet
+                    </p>
+                    <p className="text-xs text-gray-500 mt-1">
+                      Transactions posted to this account will appear here.
+                    </p>
                   </div>
-                  <p className="text-xs md:text-[13px] font-semibold text-gray-800 dark:text-gray-100">
-                    No transactions yet
-                  </p>
-                  <p className="text-xs text-gray-500 mt-1">
-                    Transactions posted to this account will appear here.
-                  </p>
-                </div>
-              </Card>
+                </Card>
+              )}
             </div>
           </aside>
         </>
       )}
 
-      {/* ---- CREATE ACCOUNT MODAL ---- */}
+      {/* ---- CREATE / EDIT ACCOUNT MODAL ---- */}
       {isModalOpen && (
-        <div className="fixed inset-0 bg-gray-900/50 backdrop-blur-[1px] z-[60] flex items-start justify-center pt-8 sm:pt-16 px-4 overflow-y-auto">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={editingAccount ? "Edit account" : "Create account"}
+          className="fixed inset-0 bg-gray-900/50 backdrop-blur-[1px] z-[60] flex items-start justify-center pt-8 sm:pt-16 px-4 overflow-y-auto"
+        >
           <div className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl shadow-xl w-full max-w-xl overflow-hidden animate-fade-in">
-
             {/* Header */}
             <div className="px-5 py-4 border-b border-gray-200 dark:border-gray-700 flex items-start justify-between gap-3">
               <div>
                 <p className="text-[11px] font-medium text-gray-500 uppercase tracking-wider">
-                  New
+                  {editingAccount ? "Update" : "New"}
                 </p>
                 <h2 className="text-base font-semibold text-gray-800 dark:text-gray-100 tracking-tight mt-0.5">
-                  Create account
+                  {editingAccount ? "Edit account" : "Create account"}
                 </h2>
               </div>
               <button
-                onClick={() => setIsModalOpen(false)}
+                type="button"
+                onClick={closeModal}
                 className="p-1.5 text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-lg transition-colors"
                 aria-label="Close"
               >
@@ -430,22 +1018,33 @@ const ChartOfAccountsPage = () => {
             {/* Body */}
             <form onSubmit={handleSubmit}>
               <div className="px-5 py-5 space-y-4 max-h-[65vh] overflow-y-auto">
+                {localError && (
+                  <div className="px-3 py-2 rounded-lg bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 text-xs text-red-700 dark:text-red-300">
+                    {localError}
+                  </div>
+                )}
 
-                <Field label="Account type" required>
-                  <select
-                    className={inputCls}
+                <Field
+                  label="Account type"
+                  required
+                  error={fieldErrors?.account_type?.[0] || fieldErrors?.type?.[0]}
+                >
+                  <SearchableSelect
                     value={formData.type}
-                    onChange={(e) => setField("type", e.target.value)}
-                  >
-                    <option value="Other Asset">Other Asset</option>
-                    <option value="Cash">Cash</option>
-                    <option value="Bank">Bank</option>
-                    <option value="Expense">Expense</option>
-                    <option value="Income">Income</option>
-                  </select>
+                    onChange={(val) => setField("type", val)}
+                    options={accountTypeOptions}
+                    placeholder="Select account type…"
+                    searchPlaceholder="Search account types…"
+                    error={Boolean(fieldErrors?.account_type?.[0] || fieldErrors?.type?.[0])}
+                    clearable={false}
+                  />
                 </Field>
 
-                <Field label="Account name" required>
+                <Field
+                  label="Account name"
+                  required
+                  error={fieldErrors?.account_name?.[0] || fieldErrors?.name?.[0]}
+                >
                   <input
                     type="text"
                     className={inputCls}
@@ -455,18 +1054,40 @@ const ChartOfAccountsPage = () => {
                   />
                 </Field>
 
-                <Field label="Account code">
-                  <input
-                    type="text"
-                    className={inputCls}
-                    value={formData.code}
-                    onChange={(e) => setField("code", e.target.value)}
-                  />
-                </Field>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <Field
+                    label="Account code"
+                    error={fieldErrors?.account_code?.[0] || fieldErrors?.code?.[0]}
+                  >
+                    <input
+                      type="text"
+                      className={inputCls}
+                      value={formData.code}
+                      onChange={(e) => setField("code", e.target.value)}
+                    />
+                  </Field>
 
-                <Field label="Description">
+                  <Field label="Parent account" error={fieldErrors?.parent_id?.[0]}>
+                    <SearchableSelect
+                      value={formData.parent_id}
+                      onChange={(val) => setField("parent_id", val)}
+                      options={parentSelectOptions}
+                      placeholder="None (Top-level account)"
+                      searchPlaceholder="Search parent accounts…"
+                      error={Boolean(fieldErrors?.parent_id?.[0])}
+                      clearable
+                    />
+                  </Field>
+                </div>
+
+                <Field
+                  label="Description"
+                  error={fieldErrors?.description?.[0]}
+                  hint={`${formData.description.length}/500 characters`}
+                >
                   <textarea
                     rows={3}
+                    maxLength={500}
                     className={inputCls}
                     placeholder="Max. 500 characters"
                     value={formData.description}
@@ -489,20 +1110,86 @@ const ChartOfAccountsPage = () => {
               <div className="px-5 py-3 bg-gray-50 dark:bg-gray-900/50 border-t border-gray-200 dark:border-gray-700 flex items-center justify-end gap-2">
                 <button
                   type="button"
-                  onClick={() => setIsModalOpen(false)}
+                  onClick={closeModal}
                   className="px-4 py-1.5 text-xs md:text-sm font-medium text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-full hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  disabled={isLoading || !formData.name}
+                  disabled={submitting || !formData.name.trim()}
                   className="px-4 py-1.5 text-xs md:text-sm font-semibold text-white bg-green-500 hover:bg-green-600 rounded-full shadow-md hover:shadow-lg transition-all disabled:opacity-50 disabled:cursor-not-allowed"
                 >
-                  {isLoading ? "Saving…" : "Save account"}
+                  {submitting
+                    ? "Saving…"
+                    : editingAccount
+                      ? "Update account"
+                      : "Save account"}
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* ---- DELETE CONFIRMATION MODAL ---- */}
+      {deleteTarget && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Delete account"
+          className="fixed inset-0 bg-gray-900/50 backdrop-blur-[1px] z-[70] flex items-center justify-center px-4"
+          onClick={() => !submitting && setDeleteTarget(null)}
+        >
+          <div
+            className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl shadow-xl w-full max-w-md overflow-hidden animate-fade-in"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-5 py-5 flex items-start gap-3.5">
+              <div className="w-10 h-10 rounded-full bg-red-100 dark:bg-red-900/30 text-red-600 dark:text-red-400 flex items-center justify-center shrink-0">
+                <Trash2 size={18} />
+              </div>
+              <div className="min-w-0 flex-1">
+                <h3 className="text-base font-semibold text-gray-900 dark:text-gray-100">
+                  Delete account
+                </h3>
+                <p className="text-xs md:text-sm text-gray-600 dark:text-gray-300 mt-1">
+                  Are you sure you want to delete{" "}
+                  <span className="font-semibold text-gray-900 dark:text-gray-100">
+                    "{deleteTarget.name}"
+                  </span>
+                  ? This action cannot be undone.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={() => setDeleteTarget(null)}
+                className="p-1 text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 rounded-lg transition-colors disabled:opacity-40"
+                aria-label="Close"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <div className="px-5 py-3 bg-gray-50 dark:bg-gray-900/50 border-t border-gray-200 dark:border-gray-700 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={() => setDeleteTarget(null)}
+                className="px-4 py-1.5 text-xs md:text-sm font-medium text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-full hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={confirmDelete}
+                className="px-4 py-1.5 text-xs md:text-sm font-semibold text-white bg-red-600 hover:bg-red-700 rounded-full shadow-md hover:shadow-lg transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                {submitting ? "Deleting…" : "Delete account"}
+              </button>
+            </div>
           </div>
         </div>
       )}
@@ -558,14 +1245,5 @@ const MiniStat = ({ label, value, icon: Icon, color, isMoney }) => {
     </div>
   );
 };
-
-/* Tiny inline helper so the header right rail stays symmetric */
-const MoreHorizontalIcon = () => (
-  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-    <circle cx="5" cy="12" r="1" />
-    <circle cx="12" cy="12" r="1" />
-    <circle cx="19" cy="12" r="1" />
-  </svg>
-);
 
 export default ChartOfAccountsPage;

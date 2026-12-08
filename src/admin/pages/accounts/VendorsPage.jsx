@@ -1,5 +1,5 @@
 // src/admin/pages/accounts/VendorsPage.jsx
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { useDispatch, useSelector } from "react-redux";
 import {
@@ -31,6 +31,9 @@ import {
   Columns,
   Loader2,
   AlertCircle,
+  Paperclip,
+  ExternalLink,
+  FileText,
 } from "lucide-react";
 import ConfirmModal from "../../components/common/ConfirmModal";
 import CustomizeColumnsModal from "../../../components/common/CustomizeColumnsModal";
@@ -68,6 +71,32 @@ const downloadBlob = (blob, filename) => {
   a.click();
   a.remove();
   setTimeout(() => window.URL.revokeObjectURL(url), 1000);
+};
+
+const formatFileSize = (bytes) => {
+  const n = Number(bytes) || 0;
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+  return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+};
+
+const handleDownloadAttachment = async (url, filename) => {
+  if (!url) return;
+  try {
+    const response = await fetch(url);
+    const blob = await response.blob();
+    const blobUrl = window.URL.createObjectURL(blob);
+
+    const a = document.createElement("a");
+    a.href = blobUrl;
+    a.download = filename || "attachment";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.URL.revokeObjectURL(blobUrl);
+  } catch (err) {
+    window.open(url, "_blank");
+  }
 };
 
 const ALL_COLUMNS = [
@@ -140,6 +169,7 @@ const DetailItem = ({ label, value, tone }) => (
 const VendorsPage = () => {
   const navigate = useNavigate();
   const dispatch = useDispatch();
+  const attachmentsPopRef = useRef(null);
 
   const vendorsSlice = useSelector((s) => s.vendors) || {};
   const vendors = vendorsSlice.vendors || [];
@@ -151,6 +181,10 @@ const VendorsPage = () => {
   const [selectedVendor, setSelectedVendor] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [activeTab, setActiveTab] = useState("Overview");
+
+  // Attachment Popover State
+  const [attachmentsOpen, setAttachmentsOpen] = useState(false);
+  const [deletingAttachmentId, setDeletingAttachmentId] = useState(null);
 
   const [statusFilter, setStatusFilter] = useState("all");
   const [sortBy, setSortBy] = useState("name_asc");
@@ -164,6 +198,23 @@ const VendorsPage = () => {
   const [visibleColumns, setVisibleColumns] = useState(
     ALL_COLUMNS.reduce((acc, col) => ({ ...acc, [col.id]: true }), {})
   );
+
+  const attachments = selectedVendor?.attachments || [];
+
+  // Close attachments popover on outside click
+  useEffect(() => {
+    const handler = (e) => {
+      if (
+        attachmentsOpen &&
+        attachmentsPopRef.current &&
+        !attachmentsPopRef.current.contains(e.target)
+      ) {
+        setAttachmentsOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handler);
+    return () => document.removeEventListener("mousedown", handler);
+  }, [attachmentsOpen]);
 
   /* ---- load list whenever page / search / filters / sort change ---- */
   useEffect(() => {
@@ -216,6 +267,7 @@ const VendorsPage = () => {
   const openVendorDrawer = async (vendor) => {
     setSelectedVendor(vendor);
     setActiveTab("Overview");
+    setAttachmentsOpen(false);
     try {
       const full = await dispatch(fetchVendorById(vendor.id)).unwrap();
       if (full) setSelectedVendor(full);
@@ -236,6 +288,23 @@ const VendorsPage = () => {
     } finally {
       setDeleteTarget(null);
     }
+  };
+
+  const handleDeleteAttachment = async (attachmentId) => {
+    if (!selectedVendor?.id) return;
+    // If you have a delete attachment thunk, wire it up here:
+    /*
+    setDeletingAttachmentId(attachmentId);
+    try {
+      await dispatch(deleteVendorAttachment({ vendorId: selectedVendor.id, attachmentId })).unwrap();
+      // The slice should handle updating selectedVendor
+    } catch (err) {
+      showToast("Failed to delete attachment", "error");
+    } finally {
+      setDeletingAttachmentId(null);
+    }
+    */
+    showToast("Attachment deletion endpoint not connected", "info");
   };
 
   const handleExport = async (format) => {
@@ -589,30 +658,177 @@ const VendorsPage = () => {
             onClick={() => setSelectedVendor(null)}
           />
           <aside className="fixed top-0 right-0 h-full w-full md:w-[60%] lg:w-1/2 bg-gray-50 dark:bg-gray-900 shadow-2xl z-50 flex flex-col border-l border-gray-200 dark:border-gray-700 animate-slide-in">
-            <div className="px-5 sm:px-6 py-4 border-b border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 flex items-start justify-between gap-3">
-              <div className="min-w-0">
-                <p className="text-[11px] font-medium text-gray-500 uppercase tracking-wider">
-                  Vendor
-                </p>
-                <h2 className="text-base font-semibold text-gray-800 dark:text-gray-100 tracking-tight truncate mt-0.5">
-                  {selectedVendor.displayName}
-                </h2>
+            <div className="px-5 sm:px-6 py-4 border-b border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 flex items-center justify-between gap-3">
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h2 className="text-base font-semibold text-gray-800 dark:text-gray-100 tracking-tight truncate">
+                    {selectedVendor.displayName}
+                  </h2>
+                  {selectedVendor.status && (
+                    <span className={`inline-flex items-center px-2 py-0.5 text-[11px] font-medium rounded-full ${
+                      selectedVendor.status === "active"
+                        ? "bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400"
+                        : "bg-gray-100 text-gray-700 dark:bg-gray-700 dark:text-gray-300"
+                    }`}>
+                      {selectedVendor.status === "active" ? "Active" : "Inactive"}
+                    </span>
+                  )}
+                </div>
               </div>
-              <div className="flex items-center gap-2 shrink-0">
+
+              <div className="flex items-center gap-1 shrink-0">
+                {/* Edit Button */}
                 <button
                   onClick={() =>
                     navigate(`/admin/accounts/purchases/vendors/edit/${selectedVendor.id}`)
                   }
-                  className="inline-flex items-center gap-1.5 px-4 py-1.5 text-xs md:text-sm font-semibold text-white bg-green-500 hover:bg-green-600 rounded-full shadow-md hover:shadow-lg transition-all"
+                  className="px-3 py-1.5 text-xs font-medium text-gray-700 bg-white border border-gray-300 rounded hover:bg-gray-50 dark:bg-gray-800 dark:text-gray-200 dark:border-gray-600 dark:hover:bg-gray-700"
                 >
-                  <Edit2 size={13} /> Edit
+                  Edit
                 </button>
+
+                {/* Delete Button */}
+                <button
+                  onClick={() => setDeleteTarget(selectedVendor)}
+                  className="px-3 py-1.5 text-xs font-medium text-red-600 bg-white border border-red-200 rounded hover:bg-red-50 dark:bg-gray-800 dark:text-red-400 dark:border-red-900/50 dark:hover:bg-red-900/20"
+                >
+                  Delete
+                </button>
+
+                {/* Paperclip + attachments popover */}
+                <div className="relative" ref={attachmentsPopRef}>
+                  <button
+                    onClick={() => setAttachmentsOpen((v) => !v)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-gray-700 dark:text-gray-200 border border-gray-200 dark:border-gray-700 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors"
+                    title="Attachments"
+                  >
+                    <Paperclip size={14} />
+                    <span className="tabular-nums">{attachments.length}</span>
+                  </button>
+
+                  {attachmentsOpen && (
+                    <div className="absolute right-0 top-full mt-2 w-80 sm:w-96 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl shadow-2xl z-50 overflow-hidden animate-fade-in">
+                      {/* Popover header */}
+                      <div className="flex items-center justify-between px-4 py-3 border-b border-gray-200 dark:border-gray-700">
+                        <h3 className="text-sm font-semibold text-gray-800 dark:text-gray-100">
+                          Attachments
+                        </h3>
+                        <button
+                          onClick={() => setAttachmentsOpen(false)}
+                          className="p-1 text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-md"
+                          aria-label="Close attachments"
+                        >
+                          <X size={14} />
+                        </button>
+                      </div>
+
+                      {/* File list */}
+                      {attachments.length === 0 ? (
+                        <div className="px-4 py-6 text-center text-xs text-gray-500">
+                          No attachments yet.
+                        </div>
+                      ) : (
+                        <ul className="divide-y divide-gray-100 dark:divide-gray-700 max-h-64 overflow-y-auto">
+                          {attachments.map((att) => {
+                            const name =
+                              att.file_name ||
+                              att.name ||
+                              `Attachment ${att.id}`;
+                            const fileUrl = att.url || att.file_path || "#";
+
+                            return (
+                              <li
+                                key={att.id}
+                                className="px-4 py-3 flex items-start gap-3 hover:bg-gray-50 dark:hover:bg-gray-700/40"
+                              >
+                                <div className="w-9 h-9 rounded-md bg-red-50 dark:bg-red-900/30 text-red-500 flex items-center justify-center shrink-0">
+                                  <FileText size={16} />
+                                </div>
+
+                                <div className="min-w-0 flex-1">
+                                  <a
+                                    href={fileUrl}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="block text-xs font-medium text-gray-800 dark:text-gray-100 truncate hover:underline"
+                                    title={name}
+                                  >
+                                    {name}
+                                  </a>
+                                  <p className="text-[11px] text-gray-500 mt-0.5">
+                                    File Size:{" "}
+                                    {att.file_size
+                                      ? formatFileSize(att.file_size)
+                                      : "—"}
+                                  </p>
+                                </div>
+
+                                <div className="flex items-center gap-1 shrink-0">
+                                  {/* Open in new tab */}
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      window.open(fileUrl, "_blank")
+                                    }
+                                    className="text-gray-400 hover:text-blue-600 dark:hover:text-blue-400 p-1.5 rounded-md transition-colors"
+                                    title="Open in new tab"
+                                    aria-label="Open in new tab"
+                                  >
+                                    <ExternalLink size={14} />
+                                  </button>
+
+                                  {/* Delete */}
+                                  {/* <button
+                                    type="button"
+                                    disabled={
+                                      deletingAttachmentId === att.id
+                                    }
+                                    onClick={() =>
+                                      handleDeleteAttachment(att.id)
+                                    }
+                                    className="text-gray-400 hover:text-red-600 dark:hover:text-red-400 p-1.5 rounded-md transition-colors disabled:opacity-50"
+                                    aria-label="Delete attachment"
+                                    title="Delete attachment"
+                                  >
+                                    {deletingAttachmentId === att.id ? (
+                                      <Loader2
+                                        size={14}
+                                        className="animate-spin"
+                                      />
+                                    ) : (
+                                      <Trash2 size={14} />
+                                    )}
+                                  </button> */}
+                                </div>
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      )}
+                      {/* Upload zone (Placeholder) */}
+                      {/* <div className="px-4 py-3 border-t border-gray-100 dark:border-gray-700">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            showToast("Upload endpoint not connected yet", "info")
+                          }
+                          className="w-full border-2 border-dashed border-gray-200 dark:border-gray-600 rounded-lg py-4 text-center text-xs font-medium text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700/40 transition-colors inline-flex items-center justify-center gap-1.5"
+                        >
+                          <Upload size={14} /> Upload your Files
+                        </button>
+                      </div> */}
+                    </div>
+                  )}
+                </div>
+
+                {/* Close */}
                 <button
                   onClick={() => setSelectedVendor(null)}
-                  className="p-1.5 text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-full transition-colors"
-                  aria-label="Close"
+                  className="p-1.5 text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-lg transition-colors ml-1"
+                  title="Close"
+                  aria-label="Close drawer"
                 >
-                  <X size={18} />
+                  <X size={16} />
                 </button>
               </div>
             </div>
