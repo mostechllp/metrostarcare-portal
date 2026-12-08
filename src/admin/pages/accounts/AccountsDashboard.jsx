@@ -1,44 +1,23 @@
 // src/admin/pages/AccountsDashboard.jsx
-import { useMemo, useState } from "react";
-import { useSelector } from "react-redux";
-import { Link, useLocation } from "react-router-dom";
-import {
-  Plus, RefreshCw, Download, ArrowUpRight, ArrowDownRight,
-} from "lucide-react";
-import { MONTHS } from "./accountsData";
+import { useEffect, useMemo, useState } from "react";
+import { useDispatch, useSelector } from "react-redux";
+import { RefreshCw, Download, ArrowUpRight, ArrowDownRight } from "lucide-react";
 import { LineChart, BarChart, DonutChart } from "../../components/accounts/charts";
-import { AccountModal, TransactionModal, JournalModal } from "../../components/accounts/modals";
 import { money } from "../../components/accounts/ui";
+import ExportModal from "../../../components/common/ExportModal";
+import {
+  fetchAccountsDashboard,
+  exportAccountsDashboard,
+  selectDashboard,
+  setDashboardFilters,
+} from "../../store/slices/accounts/dashboardSlice";
 
-const PALETTE = ["#2a78d6", "#eda100", "#1baf7a", "#4a3aa7", "#e34948", "#14b8a6", "#64748b"];
-
-const MOCK_MONTHLY = {
-  income:   [45000, 52000, 48000, 61000, 55000, 67000, 72000, 68000, 75000, 81000, 78000, 85000],
-  expenses: [32000, 35000, 31000, 38000, 34000, 41000, 39000, 42000, 40000, 45000, 43000, 46000],
-};
-const MOCK_CASH_TREND = [15000, 17000, 16000, 23000, 21000, 26000, 33000, 26000, 35000, 36000, 35000, 39000];
-
-/* ---------- HRMS primitives ---------- */
-
+/* ---------- primitives ---------- */
 const Card = ({ children, className = "" }) => (
   <div
     className={`bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 shadow-soft ${className}`}
   >
     {children}
-  </div>
-);
-
-const SectionHeader = ({ title, subtitle, action }) => (
-  <div className="flex items-start justify-between px-4 md:px-5 pt-4 md:pt-5 pb-2 md:pb-3">
-    <div>
-      <h3 className="text-sm md:text-[13px] font-semibold text-gray-800 dark:text-gray-100 tracking-tight">
-        {title}
-      </h3>
-      {subtitle && (
-        <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-0.5">{subtitle}</p>
-      )}
-    </div>
-    {action}
   </div>
 );
 
@@ -70,104 +49,276 @@ const Trend = ({ value }) => {
   );
 };
 
-/* ---------- Dashboard ---------- */
+const KpiStat = ({ label, value, sub, icon, color, trend, fmt }) => {
+  const bg =
+    {
+      green: "bg-green-100 dark:bg-green-900/30",
+      blue: "bg-blue-100 dark:bg-blue-900/30",
+      amber: "bg-amber-100 dark:bg-amber-900/30",
+      red: "bg-red-100 dark:bg-red-900/30",
+      violet: "bg-violet-100 dark:bg-violet-900/30",
+    }[color] || "bg-gray-100 dark:bg-gray-700";
+
+  const fg =
+    {
+      green: "text-green-600 dark:text-green-400",
+      blue: "text-blue-600 dark:text-blue-400",
+      amber: "text-amber-600 dark:text-amber-400",
+      red: "text-red-600 dark:text-red-400",
+      violet: "text-violet-600 dark:text-violet-400",
+    }[color] || "text-gray-600 dark:text-gray-400";
+
+  return (
+    <div className="bg-white dark:bg-gray-800 rounded-xl p-3 md:p-4 border border-gray-200 dark:border-gray-700 transition-all hover:-translate-y-0.5 hover:shadow-soft">
+      <div className="flex justify-between items-start mb-1 md:mb-2">
+        <div
+          className={`w-8 h-8 md:w-10 md:h-10 ${bg} rounded-xl flex items-center justify-center`}
+        >
+          <i className={`${icon} ${fg} text-sm md:text-lg`}></i>
+        </div>
+        {typeof trend === "number" && <Trend value={trend} />}
+      </div>
+      <div className={`text-xl md:text-2xl font-bold ${fg} tabular-nums`}>
+        {fmt ? fmt(value) : value}
+      </div>
+      <div className="text-[10px] md:text-xs text-gray-500 dark:text-gray-400 font-medium">
+        {label}
+      </div>
+      <div className="text-[10px] md:text-[11px] text-gray-400 dark:text-gray-500 mt-0.5">
+        {sub}
+      </div>
+    </div>
+  );
+};
+
+/* ---------- helpers ---------- */
+const downloadBlob = (blob, filename) => {
+  const url = URL.createObjectURL(blob);
+  const a = Object.assign(document.createElement("a"), {
+    href: url,
+    download: filename,
+  });
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+};
+
+const num = (v) => Number(v) || 0;
+
+const allZero = (arr) => !Array.isArray(arr) || arr.every((v) => num(v) === 0);
+
+const EmptyBox = ({ text = "No data yet" }) => (
+  <div className="flex items-center justify-center h-full min-h-[160px] text-xs text-gray-400 dark:text-gray-500">
+    {text}
+  </div>
+);
+
+const PeriodBadge = ({ period }) => {
+  if (!period) return null;
+  return (
+    <span className="text-[11px] font-medium text-gray-500 dark:text-gray-400 capitalize">
+      {String(period).replace(/_/g, " ")}
+    </span>
+  );
+};
+
+/* ========================================================= */
+/* DASHBOARD                                                 */
+/* ========================================================= */
 
 const AccountsDashboard = () => {
-  const reduxData = useSelector((s) => s.accounts);
-  const accounts = reduxData?.accounts || [];
-  const monthly = reduxData?.monthly || MOCK_MONTHLY;
-  const cashTrend = reduxData?.cashTrend || MOCK_CASH_TREND;
+  const dispatch = useDispatch();
+  const dash = useSelector(selectDashboard);
 
-  const [modal, setModal] = useState(null);
   const [dateRange, setDateRange] = useState("This Fiscal Year");
+  const [showExport, setShowExport] = useState(false);
 
-  const location = useLocation();
-  const basePath = location.pathname.split("/")[1] || "admin";
+  useEffect(() => {
+    dispatch(fetchAccountsDashboard({ range: dateRange }));
+  }, [dispatch]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Totals
-  const totalReceivables = 18500;
-  const totalPayables = 9500;
-  const currentReceivable = 15000;
-  const overdueReceivable = 3500;
-  const currentPayable = 8000;
-  const overduePayable = 1500;
+  const refresh = () => {
+    dispatch(setDashboardFilters({ range: dateRange }));
+    dispatch(fetchAccountsDashboard({ range: dateRange }));
+  };
 
-  const labels = MONTHS.slice(-12);
-  const inc = monthly.income.slice(-12) || [];
-  const exp = monthly.expenses.slice(-12) || [];
-  const totalInc = inc.reduce((a, b) => a + b, 0);
-  const totalExp = exp.reduce((a, b) => a + b, 0);
-  const net = totalInc - totalExp;
+  const handleDateRange = (e) => {
+    const v = e.target.value;
+    setDateRange(v);
+    dispatch(setDashboardFilters({ range: v }));
+    dispatch(fetchAccountsDashboard({ range: v }));
+  };
 
-  const expenseSlices = useMemo(() => {
-    const list = accounts.filter((a) => a.type === "Expense" && a.balance > 0);
-    if (!list.length) {
-      return [
-        { label: "Payroll", value: 25000, color: PALETTE[0] },
-        { label: "Rent", value: 8000, color: PALETTE[1] },
-        { label: "Software", value: 5000, color: PALETTE[2] },
-        { label: "Marketing", value: 4000, color: PALETTE[3] },
-      ];
+  const handleExport = async (format) => {
+    const res = await dispatch(
+      exportAccountsDashboard({ params: { range: dateRange }, format })
+    );
+    if (res.meta.requestStatus === "fulfilled" && res.payload?.blob) {
+      downloadBlob(res.payload.blob, res.payload.filename);
     }
-    return list.map((a, i) => ({
-      label: a.name,
-      value: a.balance,
-      color: PALETTE[i % PALETTE.length],
-    }));
-  }, [accounts]);
-  const expTotal = expenseSlices.reduce((s, d) => s + d.value, 0);
+  };
 
-  // Mock data for the new layout blocks
-  const mockInvoices = { paid: 13625000, outstanding: 1250000, dueSoon: 350000, overdue: 900000 };
-  const mockBills = { paid: 6812500, outstanding: 965000, dueSoon: 455000, overdue: 510000 };
-  const mockReceivablesAging = [
-    { label: "Over 90 days", value: 100000, color: "#f59e0b" },
-    { label: "60 to 90 days", value: 125000, color: "#f97316" },
-    { label: "30 to 60 days", value: 300000, color: "#ef4444" },
-    { label: "1 to 30 days", value: 375000, color: "#e11d48" },
-    { label: "Due today", value: 350000, color: "#9f1239" },
-  ];
+  const {
+    loading,
+    error,
+    meta,
+    lastFetched,
+    stats,
+    invoices,
+    bills,
+    receivables,
+    bankAccounts,
+    cashflow,
+    profitLoss,
+  } = dash;
+
+  /* ----- currency ----- */
+  const currency = meta?.baseCurrency || "INR";
+  const fmt = (n, d = 0) => money(n, d, currency);
+
+  /* ----- KPI values ----- */
+  const totalReceivables = num(stats?.totalReceivables);
+  const currentReceivable = num(stats?.currentReceivable);
+  const overdueReceivable = num(stats?.overdueReceivable);
+  const totalPayables = num(stats?.totalPayables);
+  const currentPayable = num(stats?.currentPayable);
+  const overduePayable = num(stats?.overduePayable);
+  const cashPosition = num(stats?.cashPosition);
+  const netRevenue = num(stats?.netRevenue);
+
+  /* ----- invoice donut ----- */
+  const invoiceSlices = useMemo(
+    () =>
+      invoices
+        ? [
+            { label: "Paid", value: num(invoices.paid), color: "#1baf7a" },
+            {
+              label: "Outstanding",
+              value: num(invoices.outstanding),
+              color: "#e34948",
+            },
+            { label: "Due Soon", value: num(invoices.dueSoon), color: "#eda100" },
+            { label: "Overdue", value: num(invoices.overdue), color: "#2a78d6" },
+          ].filter((s) => s.value > 0)
+        : [],
+    [invoices]
+  );
+  const invoiceTotal = num(invoices?.total);
+
+  /* ----- bill donut ----- */
+  const billSlices = useMemo(
+    () =>
+      bills
+        ? [
+            { label: "Paid", value: num(bills.paid), color: "#eda100" },
+            {
+              label: "Outstanding",
+              value: num(bills.outstanding),
+              color: "#2a78d6",
+            },
+            { label: "Due Soon", value: num(bills.dueSoon), color: "#e34948" },
+            { label: "Overdue", value: num(bills.overdue), color: "#1baf7a" },
+          ].filter((s) => s.value > 0)
+        : [],
+    [bills]
+  );
+  const billTotal = num(bills?.total);
+
+  /* ----- receivables aging ----- */
+  const agingRows = Array.isArray(receivables?.aging) ? receivables.aging : [];
+  const agingMax = agingRows.reduce((m, r) => Math.max(m, num(r.value)), 1);
+  const agingTotal = num(receivables?.total);
+
+  /* ----- bank accounts ----- */
+  const bankList = Array.isArray(bankAccounts?.accounts)
+    ? bankAccounts.accounts
+    : [];
+  const statementBalance = num(bankAccounts?.statementBalance);
+  const bankLabels = bankAccounts?.labels || [];
+  const bankValues = bankAccounts?.values || [];
+  const bankSeries =
+    bankLabels.length && !allZero(bankValues)
+      ? [{ name: "Balance", color: "#2a78d6", values: bankValues.map(num) }]
+      : [];
+
+  /* ----- cashflow ----- */
+  const cfLabels = cashflow?.labels || [];
+  const cfSeries = Array.isArray(cashflow?.series) ? cashflow.series : [];
+  const cfTotal = num(cashflow?.total);
+  const cfHasData =
+    cfLabels.length && cfSeries.some((s) => s.values?.some((v) => num(v) !== 0));
+
+  /* ----- P&L ----- */
+  const plLabels = profitLoss?.labels || [];
+  const plSeries = Array.isArray(profitLoss?.series) ? profitLoss.series : [];
+  const plTotal = num(profitLoss?.total);
+  const plHasData =
+    plLabels.length && plSeries.some((s) => s.values?.some((v) => num(v) !== 0));
+
+  /* ----- error banner ----- */
+  if (error) {
+    return (
+      <div className="p-6">
+        <Card className="p-6 text-center">
+          <p className="text-sm text-red-600 dark:text-red-400 font-medium">
+            {String(error)}
+          </p>
+          <button
+            onClick={refresh}
+            className="mt-3 inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-green-500 rounded-full"
+          >
+            <RefreshCw size={13} /> Retry
+          </button>
+        </Card>
+      </div>
+    );
+  }
 
   return (
     <div className="w-full overflow-x-hidden">
-      {/* ---- Stats Cards (HRMS style) ---- */}
-      <div className="stats-grid grid grid-cols-2 md:grid-cols-4 gap-3 md:gap-4 mb-6">
+      {/* ---- KPI Stats ---- */}
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-3 md:gap-4 mb-5">
         <KpiStat
           label="Total Receivables"
           value={totalReceivables}
-          sub={`${money(overdueReceivable)} overdue`}
+          sub={`${fmt(currentReceivable)} current · ${fmt(overdueReceivable)} overdue`}
           icon="fas fa-hand-holding-usd"
           color="green"
-          trend={12}
+          trend={num(stats?.trends?.receivables)}
+          fmt={(v) => fmt(v)}
         />
         <KpiStat
           label="Total Payables"
           value={totalPayables}
-          sub={`${money(overduePayable)} overdue`}
+          sub={`${fmt(currentPayable)} current · ${fmt(overduePayable)} overdue`}
           icon="fas fa-file-invoice-dollar"
           color="amber"
-          trend={-5}
+          trend={num(stats?.trends?.payables)}
+          fmt={(v) => fmt(v)}
         />
         <KpiStat
           label="Cash Position"
-          value={net}
+          value={cashPosition}
           sub="Incoming − Outgoing"
           icon="fas fa-wallet"
           color="blue"
-          trend={8}
+          trend={num(stats?.trends?.cash)}
+          fmt={(v) => fmt(v, 2)}
         />
         <KpiStat
           label="Net Revenue"
-          value={net}
+          value={netRevenue}
           sub="Income − Expenses"
           icon="fas fa-chart-line"
           color="violet"
-          trend={6}
+          trend={num(stats?.trends?.profit)}
+          fmt={(v) => fmt(v)}
         />
       </div>
 
-      {/* ---- Header (HRMS style) ---- */}
-      <div className="flex flex-wrap justify-between items-center mb-4 md:mb-6 gap-3">
+      {/* ---- Header ---- */}
+      <div className="flex flex-wrap justify-between items-center mb-3 gap-3">
         <h2 className="text-lg md:text-2xl font-bold gradient-heading bg-clip-text text-transparent">
           Accounts Overview
         </h2>
@@ -175,158 +326,242 @@ const AccountsDashboard = () => {
         <div className="flex flex-wrap items-center gap-2">
           <PillSelect
             value={dateRange}
-            onChange={(e) => setDateRange(e.target.value)}
+            onChange={handleDateRange}
             options={["This Fiscal Year", "Last Fiscal Year", "Custom"]}
           />
-          <button className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs md:text-sm font-medium text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-full hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors">
-            <RefreshCw size={13} /> Refresh
-          </button>
-          <button className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs md:text-sm font-medium text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-full hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors">
-            <Download size={13} /> Export
+          <button
+            onClick={refresh}
+            disabled={loading}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs md:text-sm font-medium text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-full hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors disabled:opacity-50"
+          >
+            <RefreshCw size={13} className={loading ? "animate-spin" : ""} /> Refresh
           </button>
           <button
-            onClick={() => setModal("income")}
-            className="inline-flex items-center gap-1.5 px-4 py-1.5 text-xs md:text-sm font-semibold text-white bg-green-500 hover:bg-green-600 rounded-full shadow-md hover:shadow-lg transition-all"
+            onClick={() => setShowExport(true)}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs md:text-sm font-medium text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-full hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors"
           >
-            <Plus size={14} /> New
+            <Download size={13} /> Export
           </button>
         </div>
       </div>
 
-      {/* ========================================================= */}
-      {/* ---- REDESIGNED SECTION STARTS HERE ---- */}
-      {/* ========================================================= */}
+      {/* ---- Meta strip ---- */}
+      {meta && (
+        <div className="flex flex-wrap items-center gap-2 mb-5 text-[11px] text-gray-500 dark:text-gray-400">
+          {meta.companyName && (
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-gray-100 dark:bg-gray-700/50 rounded-full">
+              <i className="fas fa-building text-gray-400"></i>
+              {meta.companyName}
+            </span>
+          )}
+          {meta.startDate && meta.endDate && (
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-gray-100 dark:bg-gray-700/50 rounded-full">
+              <i className="fas fa-calendar text-gray-400"></i>
+              {meta.startDate} → {meta.endDate}
+            </span>
+          )}
+          {meta.baseCurrency && (
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-gray-100 dark:bg-gray-700/50 rounded-full">
+              <i className="fas fa-coins text-gray-400"></i>
+              {meta.baseCurrency}
+            </span>
+          )}
+          {lastFetched && (
+            <span className="ml-auto">
+              Updated {new Date(lastFetched).toLocaleTimeString()}
+            </span>
+          )}
+        </div>
+      )}
 
+      {/* ---- Widgets grid ---- */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 md:gap-5 mb-4 md:mb-5">
         {/* Invoices */}
         <Card className="p-4 md:p-5 flex flex-col">
           <div className="flex justify-between items-center mb-4">
-            <h3 className="text-base font-bold text-gray-800 dark:text-gray-100">Invoices</h3>
-            <PillSelect value="Last year" onChange={() => {}} options={["Last year", "This year"]} />
+            <h3 className="text-base font-bold text-gray-800 dark:text-gray-100">
+              Invoices
+            </h3>
+            <PeriodBadge period={invoices?.period} />
           </div>
-          <div className="flex flex-col sm:flex-row items-center justify-between gap-6">
-            <div className="flex-1 w-full space-y-3">
-               <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2"><span className="w-2.5 h-2.5 rounded-full bg-[#1baf7a]"></span><span className="text-xs font-medium text-gray-600 dark:text-gray-300">Paid</span></div>
-                  <span className="text-sm font-semibold tabular-nums text-gray-800 dark:text-gray-100">{money(mockInvoices.paid)}</span>
-               </div>
-               <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2"><span className="w-2.5 h-2.5 rounded-full bg-[#e34948]"></span><span className="text-xs font-medium text-gray-600 dark:text-gray-300">Outstanding</span></div>
-                  <span className="text-sm font-semibold tabular-nums text-gray-800 dark:text-gray-100">{money(mockInvoices.outstanding)}</span>
-               </div>
-               <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2"><span className="w-2.5 h-2.5 rounded-full bg-[#eda100]"></span><span className="text-xs font-medium text-gray-600 dark:text-gray-300">Due Soon</span></div>
-                  <span className="text-sm font-semibold tabular-nums text-gray-800 dark:text-gray-100">{money(mockInvoices.dueSoon)}</span>
-               </div>
-               <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2"><span className="w-2.5 h-2.5 rounded-full bg-[#2a78d6]"></span><span className="text-xs font-medium text-gray-600 dark:text-gray-300">Overdue</span></div>
-                  <span className="text-sm font-semibold tabular-nums text-gray-800 dark:text-gray-100">{money(mockInvoices.overdue)}</span>
-               </div>
+          {invoices ? (
+            <div className="flex flex-col sm:flex-row items-center justify-between gap-6">
+              <div className="flex-1 w-full space-y-3">
+                {[
+                  { key: "paid", label: "Paid", color: "#1baf7a" },
+                  { key: "outstanding", label: "Outstanding", color: "#e34948" },
+                  { key: "dueSoon", label: "Due Soon", color: "#eda100" },
+                  { key: "overdue", label: "Overdue", color: "#2a78d6" },
+                ].map((row) => (
+                  <div
+                    key={row.key}
+                    className="flex items-center justify-between"
+                  >
+                    <div className="flex items-center gap-2">
+                      <span
+                        className="w-2.5 h-2.5 rounded-full"
+                        style={{ background: row.color }}
+                      />
+                      <span className="text-xs font-medium text-gray-600 dark:text-gray-300">
+                        {row.label}
+                      </span>
+                    </div>
+                    <span className="text-sm font-semibold tabular-nums text-gray-800 dark:text-gray-100">
+                      {fmt(num(invoices[row.key]))}
+                    </span>
+                  </div>
+                ))}
+              </div>
+              <div className="shrink-0">
+                <DonutChart
+                  data={invoiceSlices}
+                  centerTop={fmt(invoiceTotal)}
+                  centerBottom="Total"
+                  size={140}
+                  thickness={18}
+                />
+              </div>
             </div>
-            <div className="shrink-0">
-              <DonutChart
-                data={[
-                  { label: "Paid", value: mockInvoices.paid, color: "#1baf7a" },
-                  { label: "Outstanding", value: mockInvoices.outstanding, color: "#e34948" },
-                  { label: "Due Soon", value: mockInvoices.dueSoon, color: "#eda100" },
-                  { label: "Overdue", value: mockInvoices.overdue, color: "#2a78d6" },
-                ]}
-                centerTop={money(mockInvoices.paid + mockInvoices.outstanding + mockInvoices.dueSoon + mockInvoices.overdue)}
-                centerBottom="Total"
-                size={140}
-                thickness={18}
-              />
-            </div>
-          </div>
-          <div className="flex gap-2 mt-5 pt-4 border-t border-gray-100 dark:border-gray-700">
-            <button className="flex-1 text-xs font-medium border border-gray-200 dark:border-gray-600 rounded-md py-1.5 hover:bg-gray-50 dark:hover:bg-gray-700">Create Invoices</button>
-            <button className="flex-1 text-xs font-medium border border-gray-200 dark:border-gray-600 rounded-md py-1.5 hover:bg-gray-50 dark:hover:bg-gray-700">View Invoices</button>
-          </div>
+          ) : (
+            <EmptyBox />
+          )}
         </Card>
 
         {/* Account Receivable */}
         <Card className="p-4 md:p-5 flex flex-col">
           <div className="flex justify-between items-center mb-5">
             <div>
-              <h3 className="text-base font-bold text-gray-800 dark:text-gray-100">Account Receivable</h3>
-              <p className="text-xs text-gray-500 mt-0.5">Total <span className="font-semibold text-gray-800 dark:text-gray-200">$ 1,250,000</span></p>
+              <h3 className="text-base font-bold text-gray-800 dark:text-gray-100">
+                Account Receivable
+              </h3>
+              <p className="text-xs text-gray-500 mt-0.5">
+                Total{" "}
+                <span className="font-semibold text-gray-800 dark:text-gray-200">
+                  {fmt(agingTotal)}
+                </span>
+              </p>
             </div>
-            <button className="text-xs font-medium border border-gray-200 dark:border-gray-600 rounded-md px-3 py-1.5 hover:bg-gray-50 dark:hover:bg-gray-700">View All</button>
           </div>
-          <div className="space-y-3 flex-1 justify-center flex flex-col">
-            {mockReceivablesAging.map((item) => (
-              <div key={item.label} className="flex items-center gap-3">
-                <span className="text-[11px] font-medium text-gray-500 w-20 shrink-0">{item.label}</span>
-                <div className="flex-1 h-5 bg-gray-100 dark:bg-gray-700 rounded-sm overflow-hidden">
-                  <div className="h-full rounded-sm" style={{ width: `${(item.value / 400000) * 100}%`, backgroundColor: item.color }} />
+          {agingRows.length ? (
+            <div className="space-y-3 flex-1 justify-center flex flex-col">
+              {agingRows.map((item) => (
+                <div key={item.label} className="flex items-center gap-3">
+                  <span className="text-[11px] font-medium text-gray-500 w-20 shrink-0">
+                    {item.label}
+                  </span>
+                  <div className="flex-1 h-5 bg-gray-100 dark:bg-gray-700 rounded-sm overflow-hidden">
+                    <div
+                      className="h-full rounded-sm"
+                      style={{
+                        width: `${(num(item.value) / agingMax) * 100}%`,
+                        backgroundColor: item.color || "#2a78d6",
+                      }}
+                    />
+                  </div>
+                  <span className="text-xs font-semibold tabular-nums text-gray-800 dark:text-gray-200 w-20 text-right">
+                    {fmt(num(item.value))}
+                  </span>
                 </div>
-                <span className="text-xs font-semibold tabular-nums text-gray-800 dark:text-gray-200 w-20 text-right">$ {item.value.toLocaleString()}</span>
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          ) : (
+            <EmptyBox />
+          )}
         </Card>
 
         {/* Bills */}
         <Card className="p-4 md:p-5 flex flex-col">
           <div className="flex justify-between items-center mb-4">
-            <h3 className="text-base font-bold text-gray-800 dark:text-gray-100">Bills</h3>
-            <PillSelect value="Last year" onChange={() => {}} options={["Last year", "This year"]} />
+            <h3 className="text-base font-bold text-gray-800 dark:text-gray-100">
+              Bills
+            </h3>
+            <PeriodBadge period={bills?.period} />
           </div>
-          <div className="flex flex-col sm:flex-row items-center justify-between gap-6">
-            <div className="flex-1 w-full space-y-3">
-               <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2"><span className="w-2.5 h-2.5 rounded-full bg-[#eda100]"></span><span className="text-xs font-medium text-gray-600 dark:text-gray-300">Paid</span></div>
-                  <span className="text-sm font-semibold tabular-nums text-gray-800 dark:text-gray-100">{money(mockBills.paid)}</span>
-               </div>
-               <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2"><span className="w-2.5 h-2.5 rounded-full bg-[#2a78d6]"></span><span className="text-xs font-medium text-gray-600 dark:text-gray-300">Outstanding</span></div>
-                  <span className="text-sm font-semibold tabular-nums text-gray-800 dark:text-gray-100">{money(mockBills.outstanding)}</span>
-               </div>
-               <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2"><span className="w-2.5 h-2.5 rounded-full bg-[#e34948]"></span><span className="text-xs font-medium text-gray-600 dark:text-gray-300">Due Soon</span></div>
-                  <span className="text-sm font-semibold tabular-nums text-gray-800 dark:text-gray-100">{money(mockBills.dueSoon)}</span>
-               </div>
-               <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2"><span className="w-2.5 h-2.5 rounded-full bg-[#1baf7a]"></span><span className="text-xs font-medium text-gray-600 dark:text-gray-300">Overdue</span></div>
-                  <span className="text-sm font-semibold tabular-nums text-gray-800 dark:text-gray-100">{money(mockBills.overdue)}</span>
-               </div>
+          {bills ? (
+            <div className="flex flex-col sm:flex-row items-center justify-between gap-6">
+              <div className="flex-1 w-full space-y-3">
+                {[
+                  { key: "paid", label: "Paid", color: "#eda100" },
+                  { key: "outstanding", label: "Outstanding", color: "#2a78d6" },
+                  { key: "dueSoon", label: "Due Soon", color: "#e34948" },
+                  { key: "overdue", label: "Overdue", color: "#1baf7a" },
+                ].map((row) => (
+                  <div
+                    key={row.key}
+                    className="flex items-center justify-between"
+                  >
+                    <div className="flex items-center gap-2">
+                      <span
+                        className="w-2.5 h-2.5 rounded-full"
+                        style={{ background: row.color }}
+                      />
+                      <span className="text-xs font-medium text-gray-600 dark:text-gray-300">
+                        {row.label}
+                      </span>
+                    </div>
+                    <span className="text-sm font-semibold tabular-nums text-gray-800 dark:text-gray-100">
+                      {fmt(num(bills[row.key]))}
+                    </span>
+                  </div>
+                ))}
+              </div>
+              <div className="shrink-0">
+                <DonutChart
+                  data={billSlices}
+                  centerTop={fmt(billTotal)}
+                  centerBottom="Total"
+                  size={140}
+                  thickness={18}
+                />
+              </div>
             </div>
-            <div className="shrink-0">
-              <DonutChart
-                data={[
-                  { label: "Paid", value: mockBills.paid, color: "#eda100" },
-                  { label: "Outstanding", value: mockBills.outstanding, color: "#2a78d6" },
-                  { label: "Due Soon", value: mockBills.dueSoon, color: "#e34948" },
-                  { label: "Overdue", value: mockBills.overdue, color: "#1baf7a" },
-                ]}
-                centerTop={money(mockBills.paid + mockBills.outstanding + mockBills.dueSoon + mockBills.overdue)}
-                centerBottom="Total"
-                size={140}
-                thickness={18}
-              />
-            </div>
-          </div>
-          <div className="flex gap-2 mt-5 pt-4 border-t border-gray-100 dark:border-gray-700">
-            <button className="flex-1 text-xs font-medium border border-gray-200 dark:border-gray-600 rounded-md py-1.5 hover:bg-gray-50 dark:hover:bg-gray-700">Create Bills</button>
-            <button className="flex-1 text-xs font-medium border border-gray-200 dark:border-gray-600 rounded-md py-1.5 hover:bg-gray-50 dark:hover:bg-gray-700">View Bills</button>
-          </div>
+          ) : (
+            <EmptyBox />
+          )}
         </Card>
 
         {/* Bank Accounts */}
         <Card className="p-4 md:p-5 flex flex-col">
           <div className="flex justify-between items-center mb-5">
-            <h3 className="text-base font-bold text-gray-800 dark:text-gray-100">Bank Accounts</h3>
-            <PillSelect value="SrvKuber Bank" onChange={() => {}} options={["SrvKuber Bank", "Other Bank"]} />
+            <h3 className="text-base font-bold text-gray-800 dark:text-gray-100">
+              Bank Accounts
+            </h3>
           </div>
           <div className="flex-1 flex flex-col">
-             <p className="text-xs text-right text-gray-500 mb-2">Statement Balance <span className="font-bold text-gray-800 dark:text-gray-200">$ 17,512,500</span></p>
-             <div className="flex-1 min-h-[160px]">
-                <LineChart
-                  labels={["Sep", "Oct", "Nov", "Dec", "Jan", "Feb"]}
-                  series={[{ name: "Balance", color: "#2a78d6", values: [9000000, 10000000, 11500000, 11800000, 13000000, 13500000] }]}
-                  height={180}
-                />
-             </div>
+            <p className="text-xs text-right text-gray-500 mb-2">
+              Statement Balance{" "}
+              <span className="font-bold text-gray-800 dark:text-gray-200">
+                {fmt(statementBalance)}
+              </span>
+            </p>
+            <div className="flex-1 min-h-[160px]">
+              {bankSeries.length ? (
+                <LineChart labels={bankLabels} series={bankSeries} height={180} />
+              ) : (
+                <EmptyBox text="No balance movement in this period" />
+              )}
+            </div>
+
+            {bankList.length > 0 && (
+              <div className="mt-3 pt-3 border-t border-gray-100 dark:border-gray-700 space-y-1.5">
+                {bankList.map((b) => (
+                  <div
+                    key={b.id}
+                    className="flex items-center justify-between text-xs"
+                  >
+                    <span className="text-gray-600 dark:text-gray-300">
+                      {b.name}
+                      {b.bankName && (
+                        <span className="text-gray-400"> · {b.bankName}</span>
+                      )}
+                    </span>
+                    <span className="font-semibold tabular-nums text-gray-800 dark:text-gray-100">
+                      {fmt(b.balance)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         </Card>
 
@@ -334,27 +569,37 @@ const AccountsDashboard = () => {
         <Card className="p-4 md:p-5">
           <div className="flex justify-between items-center mb-5">
             <div>
-              <h3 className="text-base font-bold text-gray-800 dark:text-gray-100">Net Cashflow</h3>
-              <p className="text-xs text-gray-500 mt-0.5">Total <span className="font-semibold text-gray-800 dark:text-gray-200">$ 6,812,502</span></p>
+              <h3 className="text-base font-bold text-gray-800 dark:text-gray-100">
+                Net Cashflow
+              </h3>
+              <p className="text-xs text-gray-500 mt-0.5">
+                Total{" "}
+                <span className="font-semibold text-gray-800 dark:text-gray-200">
+                  {fmt(cfTotal, 2)}
+                </span>
+              </p>
             </div>
-            <PillSelect value="Last 6 months" onChange={() => {}} options={["Last 6 months", "This year"]} />
+            <PeriodBadge period={cashflow?.period} />
           </div>
           <div className="flex-1 min-h-[180px]">
-            <BarChart
-              labels={["Aug", "Sep", "Oct", "Nov", "Dec", "Jan"]}
-              height={180}
-              series={[
-                { name: "Inflow", color: "#1baf7a", values: [1500000, 2200000, 1800000, 2100000, 1900000, 2500000] },
-                { name: "Outflow", color: "#eda100", values: [900000, 1000000, 1100000, 950000, 1200000, 1150000] },
-              ]}
-            />
+            {cfHasData ? (
+              <BarChart labels={cfLabels} height={180} series={cfSeries} />
+            ) : (
+              <EmptyBox text="No cashflow activity in this period" />
+            )}
           </div>
           <div className="flex items-center justify-between mt-4">
-             <div className="flex gap-4 text-xs font-medium">
-               <span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-[#1baf7a]"></span>Inflow</span>
-               <span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-[#eda100]"></span>Outflow</span>
-             </div>
-             <button className="text-xs font-medium border border-gray-200 dark:border-gray-600 rounded-md px-3 py-1.5 hover:bg-gray-50 dark:hover:bg-gray-700">View Reports</button>
+            <div className="flex gap-4 text-xs font-medium">
+              {cfSeries.map((s) => (
+                <span key={s.name} className="flex items-center gap-1.5">
+                  <span
+                    className="w-2 h-2 rounded-full"
+                    style={{ background: s.color }}
+                  />
+                  {s.name}
+                </span>
+              ))}
+            </div>
           </div>
         </Card>
 
@@ -362,74 +607,59 @@ const AccountsDashboard = () => {
         <Card className="p-4 md:p-5">
           <div className="flex justify-between items-center mb-5">
             <div>
-              <h3 className="text-base font-bold text-gray-800 dark:text-gray-100">Profit & Loss</h3>
-              <p className="text-xs text-gray-500 mt-0.5">Total <span className="font-semibold text-gray-800 dark:text-gray-200">$ 4,768,751</span></p>
+              <h3 className="text-base font-bold text-gray-800 dark:text-gray-100">
+                Profit & Loss
+              </h3>
+              <p className="text-xs text-gray-500 mt-0.5">
+                Total{" "}
+                <span className="font-semibold text-gray-800 dark:text-gray-200">
+                  {fmt(plTotal, 2)}
+                </span>
+              </p>
             </div>
-            <PillSelect value="Last 6 months" onChange={() => {}} options={["Last 6 months", "This year"]} />
+            <PeriodBadge period={profitLoss?.period} />
           </div>
           <div className="flex-1 min-h-[180px]">
-            <BarChart
-              labels={["Aug", "Sep", "Oct", "Nov", "Dec", "Jan"]}
-              height={180}
-              series={[
-                { name: "Inflow", color: "#2a78d6", values: [1200000, 1500000, 1400000, 1700000, 1600000, 2100000] },
-                { name: "Expense", color: "#eda100", values: [800000, 900000, 950000, 1100000, 1050000, 1200000] },
-              ]}
-            />
+            {plHasData ? (
+              <BarChart labels={plLabels} height={180} series={plSeries} />
+            ) : (
+              <EmptyBox text="No P&L activity in this period" />
+            )}
           </div>
           <div className="flex items-center justify-between mt-4">
-             <div className="flex gap-4 text-xs font-medium">
-               <span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-[#2a78d6]"></span>Inflow</span>
-               <span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-[#eda100]"></span>Expense</span>
-             </div>
-             <button className="text-xs font-medium border border-gray-200 dark:border-gray-600 rounded-md px-3 py-1.5 hover:bg-gray-50 dark:hover:bg-gray-700">View Reports</button>
+            <div className="flex gap-4 text-xs font-medium">
+              {plSeries.map((s) => (
+                <span key={s.name} className="flex items-center gap-1.5">
+                  <span
+                    className="w-2 h-2 rounded-full"
+                    style={{ background: s.color }}
+                  />
+                  {s.name}
+                </span>
+              ))}
+            </div>
           </div>
         </Card>
       </div>
 
-      {/* Modals */}
-      <TransactionModal kind="income" open={modal === "income"} onClose={() => setModal(null)} />
-      <TransactionModal kind="expense" open={modal === "expense"} onClose={() => setModal(null)} />
-      <JournalModal open={modal === "journal"} onClose={() => setModal(null)} />
-      <AccountModal open={modal === "account"} onClose={() => setModal(null)} />
-    </div>
-  );
-};
-
-/* ---------- Sub-components ---------- */
-
-const KpiStat = ({ label, value, sub, icon, color, trend }) => {
-  const bg = {
-    green: "bg-green-100 dark:bg-green-900/30",
-    blue: "bg-blue-100 dark:bg-blue-900/30",
-    amber: "bg-amber-100 dark:bg-amber-900/30",
-    red: "bg-red-100 dark:bg-red-900/30",
-    violet: "bg-violet-100 dark:bg-violet-900/30",
-  }[color] || "bg-gray-100 dark:bg-gray-700";
-
-  const fg = {
-    green: "text-green-600 dark:text-green-400",
-    blue: "text-blue-600 dark:text-blue-400",
-    amber: "text-amber-600 dark:text-amber-400",
-    red: "text-red-600 dark:text-red-400",
-    violet: "text-violet-600 dark:text-violet-400",
-  }[color] || "text-gray-600 dark:text-gray-400";
-
-  return (
-    <div className="bg-white dark:bg-gray-800 rounded-xl p-3 md:p-4 border border-gray-200 dark:border-gray-700 transition-all hover:-translate-y-0.5 hover:shadow-soft">
-      <div className="flex justify-between items-start mb-1 md:mb-2">
-        <div className={`w-8 h-8 md:w-10 md:h-10 ${bg} rounded-xl flex items-center justify-center`}>
-          <i className={`${icon} ${fg} text-sm md:text-lg`}></i>
-        </div>
-        {typeof trend === "number" && <Trend value={trend} />}
-      </div>
-      <div className={`text-xl md:text-2xl font-bold ${fg} tabular-nums`}>
-        {money(value)}
-      </div>
-      <div className="text-[10px] md:text-xs text-gray-500 dark:text-gray-400 font-medium">
-        {label}
-      </div>
-      <div className="text-[10px] md:text-[11px] text-gray-400 dark:text-gray-500 mt-0.5">{sub}</div>
+      {/* Export Modal */}
+      <ExportModal
+        isOpen={showExport}
+        onClose={() => setShowExport(false)}
+        onExport={handleExport}
+        title="Export Dashboard"
+        subtitle="Download the accounts overview"
+        totalRecords={
+          (invoices?.total ? 1 : 0) +
+          (bills?.total ? 1 : 0) +
+          agingRows.length +
+          bankList.length +
+          cfLabels.length +
+          plLabels.length
+        }
+        formats={["csv", "pdf", "xlsx"]}
+        defaultFormat="pdf"
+      />
     </div>
   );
 };
