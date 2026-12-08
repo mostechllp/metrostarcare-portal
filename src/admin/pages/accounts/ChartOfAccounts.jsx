@@ -12,6 +12,7 @@ import {
   clearSelectedAccount,
   clearErrors,
 } from "../../store/slices/accounts/chartOfAccountsSlice";
+import SearchableSelect from "../../../components/common/SearchableSelect";
 import {
   Plus,
   Search,
@@ -365,6 +366,28 @@ const ChartOfAccountsPage = () => {
     return { groupedCategories: [], flatTypes: FALLBACK_ACCOUNT_TYPES };
   }, [formOptions]);
 
+  const accountTypeOptions = useMemo(() => {
+    if (groupedCategories.length > 0) {
+      return groupedCategories.flatMap((group, gIdx) => {
+        const groupLabel = group.label || group.name || group.category || `Group ${gIdx + 1}`;
+        const items = group.types || group.options || [];
+        return [
+          { value: `__heading__${groupLabel}`, label: groupLabel, isHeading: true },
+          ...items.map((opt) => {
+            const val = typeof opt === "string" ? opt : opt.value ?? opt.name ?? opt.type;
+            const lbl = typeof opt === "string" ? opt : opt.label ?? opt.name ?? val;
+            return { value: String(val), label: String(lbl) };
+          }),
+        ];
+      });
+    }
+    return flatTypes.map((opt) => {
+      const val = typeof opt === "string" ? opt : opt.value ?? opt.name ?? opt.type;
+      const lbl = typeof opt === "string" ? opt : opt.label ?? opt.name ?? val;
+      return { value: String(val), label: String(lbl) };
+    });
+  }, [groupedCategories, flatTypes]);
+
   const categoryFilterOptions = useMemo(() => {
     if (Array.isArray(formOptions.categories) && formOptions.categories.length > 0) {
       return formOptions.categories.map((c) =>
@@ -384,6 +407,33 @@ const ChartOfAccountsPage = () => {
         : accounts.filter((a) => a.isActive);
     return source.filter((a) => !editingAccount || a.id !== editingAccount.id);
   }, [formOptions.parentAccounts, accounts, editingAccount]);
+
+  const categorySelectOptions = useMemo(
+    () => [{ value: "all", label: "All Categories" }, ...categoryFilterOptions],
+    [categoryFilterOptions]
+  );
+
+  const statusSelectOptions = useMemo(
+    () => [
+      { value: "all", label: "All Statuses" },
+      { value: "active", label: "Active" },
+      { value: "inactive", label: "Inactive" },
+    ],
+    []
+  );
+
+  const perPageSelectOptions = useMemo(
+    () => [15, 25, 50, 100].map((n) => ({ value: String(n), label: `${n} / page` })),
+    []
+  );
+
+  const parentSelectOptions = useMemo(
+    () => [
+      { value: "", label: "None (Top-level account)" },
+      ...parentAccountOptions.map((p) => ({ value: String(p.id), label: p.name })),
+    ],
+    [parentAccountOptions]
+  );
 
   const totalAccounts = summary?.total ?? pagination.total ?? accounts.length;
   const assetCount =
@@ -530,36 +580,33 @@ const ChartOfAccountsPage = () => {
         <Card className="overflow-hidden">
           {/* Toolbar */}
           <div className="flex flex-wrap items-center gap-2 px-4 sm:px-5 py-3 border-b border-gray-200 dark:border-gray-700">
-            <select
-              value={categoryFilter}
-              onChange={(e) => {
-                setCategoryFilter(e.target.value);
-                setPage(1);
-              }}
-              aria-label="Filter by category"
-              className="px-3 py-1.5 text-xs bg-gray-50 dark:bg-gray-700/50 border border-gray-200 dark:border-gray-700 rounded-full text-gray-700 dark:text-gray-200 focus:outline-none focus:ring-2 focus:ring-green-500/30"
-            >
-              <option value="all">All Categories</option>
-              {categoryFilterOptions.map((c) => (
-                <option key={c.value} value={c.value}>
-                  {c.label}
-                </option>
-              ))}
-            </select>
+            <div className="w-44">
+              <SearchableSelect
+                value={categoryFilter}
+                onChange={(val) => {
+                  setCategoryFilter(val || "all");
+                  setPage(1);
+                }}
+                options={categorySelectOptions}
+                placeholder="All Categories"
+                searchPlaceholder="Search categories…"
+                clearable={false}
+              />
+            </div>
 
-            <select
-              value={statusFilter}
-              onChange={(e) => {
-                setStatusFilter(e.target.value);
-                setPage(1);
-              }}
-              aria-label="Filter by status"
-              className="px-3 py-1.5 text-xs bg-gray-50 dark:bg-gray-700/50 border border-gray-200 dark:border-gray-700 rounded-full text-gray-700 dark:text-gray-200 focus:outline-none focus:ring-2 focus:ring-green-500/30"
-            >
-              <option value="all">All Statuses</option>
-              <option value="active">Active</option>
-              <option value="inactive">Inactive</option>
-            </select>
+            <div className="w-36">
+              <SearchableSelect
+                value={statusFilter}
+                onChange={(val) => {
+                  setStatusFilter(val || "all");
+                  setPage(1);
+                }}
+                options={statusSelectOptions}
+                placeholder="All Statuses"
+                searchPlaceholder="Search status…"
+                clearable={false}
+              />
+            </div>
 
             <button
               type="button"
@@ -756,21 +803,19 @@ const ChartOfAccountsPage = () => {
                 <span>
                   Page {pagination.currentPage} of {pagination.lastPage} ({pagination.total} total)
                 </span>
-                <select
-                  value={perPage}
-                  onChange={(e) => {
-                    setPerPage(Number(e.target.value));
-                    setPage(1);
-                  }}
-                  aria-label="Rows per page"
-                  className="px-2 py-1 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-md text-xs"
-                >
-                  {[15, 25, 50, 100].map((n) => (
-                    <option key={n} value={n}>
-                      {n} / page
-                    </option>
-                  ))}
-                </select>
+                <div className="w-28">
+                  <SearchableSelect
+                    value={String(perPage)}
+                    onChange={(val) => {
+                      setPerPage(Number(val) || 25);
+                      setPage(1);
+                    }}
+                    options={perPageSelectOptions}
+                    placeholder="25 / page"
+                    searchPlaceholder="Rows…"
+                    clearable={false}
+                  />
+                </div>
               </div>
               <div className="flex items-center gap-1">
                 <button
@@ -990,39 +1035,15 @@ const ChartOfAccountsPage = () => {
                   required
                   error={fieldErrors?.account_type?.[0] || fieldErrors?.type?.[0]}
                 >
-                  <select
-                    className={inputCls}
+                  <SearchableSelect
                     value={formData.type}
-                    onChange={(e) => setField("type", e.target.value)}
-                  >
-                    {groupedCategories.length > 0
-                      ? groupedCategories.map((group, gIdx) => {
-                        const groupLabel = group.label || group.name || group.category || `Group ${gIdx + 1}`;
-                        const items = group.types || group.options || [];
-                        return (
-                          <optgroup key={groupLabel} label={groupLabel}>
-                            {items.map((opt) => {
-                              const val = typeof opt === "string" ? opt : opt.value ?? opt.name ?? opt.type;
-                              const lbl = typeof opt === "string" ? opt : opt.label ?? opt.name ?? val;
-                              return (
-                                <option key={val} value={val}>
-                                  {lbl}
-                                </option>
-                              );
-                            })}
-                          </optgroup>
-                        );
-                      })
-                      : flatTypes.map((opt) => {
-                        const val = typeof opt === "string" ? opt : opt.value ?? opt.name ?? opt.type;
-                        const lbl = typeof opt === "string" ? opt : opt.label ?? opt.name ?? val;
-                        return (
-                          <option key={val} value={val}>
-                            {lbl}
-                          </option>
-                        );
-                      })}
-                  </select>
+                    onChange={(val) => setField("type", val)}
+                    options={accountTypeOptions}
+                    placeholder="Select account type…"
+                    searchPlaceholder="Search account types…"
+                    error={Boolean(fieldErrors?.account_type?.[0] || fieldErrors?.type?.[0])}
+                    clearable={false}
+                  />
                 </Field>
 
                 <Field
@@ -1053,18 +1074,15 @@ const ChartOfAccountsPage = () => {
                   </Field>
 
                   <Field label="Parent account" error={fieldErrors?.parent_id?.[0]}>
-                    <select
-                      className={inputCls}
+                    <SearchableSelect
                       value={formData.parent_id}
-                      onChange={(e) => setField("parent_id", e.target.value)}
-                    >
-                      <option value="">None (Top-level account)</option>
-                      {parentAccountOptions.map((p) => (
-                        <option key={p.id} value={p.id}>
-                          {p.name}
-                        </option>
-                      ))}
-                    </select>
+                      onChange={(val) => setField("parent_id", val)}
+                      options={parentSelectOptions}
+                      placeholder="None (Top-level account)"
+                      searchPlaceholder="Search parent accounts…"
+                      error={Boolean(fieldErrors?.parent_id?.[0])}
+                      clearable
+                    />
                   </Field>
                 </div>
 

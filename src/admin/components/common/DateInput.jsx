@@ -541,7 +541,8 @@ const DateInput = forwardRef(
           className="w-full"
           wrapperClassName="w-full"
           calendarClassName="shadow-soft-lg rounded-lg border border-gray-200 dark:border-gray-700"
-          popperClassName="z-50"
+          popperClassName="!z-[9999]"
+          portalId="datepicker-portal"
           {...props}
         />
       </div>

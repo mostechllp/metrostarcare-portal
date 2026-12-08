@@ -298,7 +298,7 @@ const SearchableSelect = ({
                   if (opt.isHeading) {
                     return (
                       <div
-                        key={opt.value}
+                        key={`${opt.value}-${idx}`}
                         className="px-4 py-2 text-xs font-bold text-gray-500 dark:text-gray-400 bg-gray-50 dark:bg-gray-800/80 sticky top-0"
                       >
                         {opt.label}
@@ -310,7 +310,7 @@ const SearchableSelect = ({
                   const isHighlighted = idx === highlighted;
                   return (
                     <button
-                      key={opt.value}
+                      key={`${opt.value}-${idx}`}
                       type="button"
                       role="option"
                       aria-selected={isSelected}

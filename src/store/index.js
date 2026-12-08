@@ -64,6 +64,8 @@ import manualJournalsReducer  from "../admin/store/slices/accounts/manualJournal
 import currencyAdjustmentsReducer  from "../admin/store/slices/accounts/currencyAdjustmentsSlice";
 import chartOfAccountsReducer  from "../admin/store/slices/accounts/chartOfAccountsSlice";
 import budgetsReducer  from "../admin/store/slices/accounts/budgetsSlice";
+import bulkUpdateReducer from "../admin/store/slices/accounts/bulkUpdateSlice";
+import transactionLockingReducer from "../admin/store/slices/accounts/transactionLockingSlice";
 import accountDocumentsReducer  from "../admin/store/slices/accounts/documentsSlice";
 import subscriptionReducer  from "../admin/store/slices/subscriptionSlice";
 
@@ -148,6 +150,8 @@ export const store = configureStore({
     currencyAdjustments: currencyAdjustmentsReducer,
     chartOfAccounts: chartOfAccountsReducer,
     budgets: budgetsReducer,
+    bulkUpdate: bulkUpdateReducer,
+    transactionLocking: transactionLockingReducer,
     accountDocuments: accountDocumentsReducer,
     subscriptions: subscriptionReducer,
 
