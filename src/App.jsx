@@ -855,6 +855,10 @@ function App() {
             element={<BudgetForm />}
           />
           <Route
+            path="accounts/accountant/budgets/edit/:id"
+            element={<BudgetForm />}
+          />
+          <Route
             path="accounts/accountant/budgets/:id"
             element={<BudgetView />}
           />
@@ -1348,6 +1352,10 @@ function App() {
           <Route path="accounts/accountant/budgets" element={<BudgetsPage />} />
           <Route
             path="accounts/accountant/budgets/new"
+            element={<BudgetForm />}
+          />
+          <Route
+            path="accounts/accountant/budgets/edit/:id"
             element={<BudgetForm />}
           />
           <Route
