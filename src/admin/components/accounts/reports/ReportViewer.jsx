@@ -52,6 +52,7 @@ import {
   exportHorizontalBalanceSheet,
   exportBalanceSheetSchedule3,
   exportCashFlowForecasting,
+  clearAllReportData,
 } from "../../../store/slices/accounts/reportsSlice";
 import ProfitAndLossReport from "./ProfitAndLossReport";
 import AccountTypeSummaryReport from "./AccountTypeSummaryReport";
@@ -96,6 +97,16 @@ const fmtNum = (val) => {
       });
 };
 
+// Use for charts to show a minus sign instead of accounting brackets
+const fmtChartNum = (val) => {
+  if (val === null || val === undefined) return "";
+  const num = Number(val);
+  return num.toLocaleString("en-IN", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+};
+
 // Existing accountant reports (endpoint slug for exportAccountantReport)
 const ACCOUNTANT_EXPORT_ENDPOINT_MAP = {
   "Account Type Summary": "account-type-summary",
@@ -135,6 +146,11 @@ const ReportViewer = ({
     setDraftFilters(initialFilters);
     setAppliedFilters(initialFilters);
   }, [initialFilters]);
+
+  // Clear stale data when switching reports
+  useEffect(() => {
+    dispatch(clearAllReportData());
+  }, [dispatch, report?.name]);
 
   // --- Redux: Reports Slice ---
   const {
@@ -272,7 +288,7 @@ const ReportViewer = ({
             date_range: appliedFilters.dateRange || "today",
             basis: appliedFilters.reportBasis,
             compare_with: appliedFilters.compareWith,
-          })
+          }),
         );
         break;
       case "Profit and Loss (Schedule III)":
@@ -308,29 +324,35 @@ const ReportViewer = ({
       ? pnlData.display_period
       : reportConfig?.periodLabel || "From 01/12/2026 to 31/12/2026";
 
-    // --- Map API chart data (extract dynamic chart data based on report) ---
+  // --- Map API chart data (extract dynamic chart data based on report) ---
+  // --- Map API chart data (extract dynamic chart data based on report) ---
   const chartBars = [];
-  if (pnlData?.chart?.labels) {
-    // Special case for PnL which uses parallel arrays
-    pnlData.chart.labels.forEach((label, idx) => {
+
+  // 1. Handle P&L and Schedule III (which use the parallel-array chart shape)
+  const pnlStyleChart =
+    (report.name === "Profit and Loss" && pnlData?.chart) ||
+    (report.name === "Profit and Loss (Schedule III)" &&
+      pnlSchedule3Data?.chart);
+
+  if (pnlStyleChart?.labels) {
+    pnlStyleChart.labels.forEach((label, idx) => {
       chartBars.push({
         label,
-        value: pnlData.chart.net_profit_loss?.[idx] || 0,
+        value: pnlStyleChart.net_profit_loss?.[idx] || 0,
       });
     });
   } else {
-    // For all other reports that return an array of objects
-    const apiChartData = 
+    // 2. Handle all other reports (which return an array of { label, value } objects)
+    const arrayStyleChart =
       (report.name === "Cash Flow Statement" && cashFlowStatementData?.chart) ||
       (report.name === "Balance Sheet" && balanceSheetData?.chart) ||
-      (report.name === "Horizontal Balance Sheet" && horizontalBalanceSheetData?.chart) ||
-      (report.name === "Profit and Loss (Schedule III)" && pnlSchedule3Data?.chart) ||
-      (report.name === "Cash Flow Forecasting" && cashFlowForecastingData?.chart);
+      (report.name === "Horizontal Balance Sheet" &&
+        horizontalBalanceSheetData?.chart) ||
+      (report.name === "Cash Flow Forecasting" &&
+        cashFlowForecastingData?.chart);
 
-    // If the API explicitly returned a chart array (even if empty), use it.
-    // Only fall back to reportConfig.chart if the API did not include a chart array at all.
-    if (Array.isArray(apiChartData)) {
-      chartBars.push(...apiChartData);
+    if (Array.isArray(arrayStyleChart)) {
+      chartBars.push(...arrayStyleChart);
     } else {
       chartBars.push(...(reportConfig?.chart || []));
     }
@@ -395,32 +417,32 @@ const ReportViewer = ({
 
         case "Profit and Loss (Schedule III)":
           res = await dispatch(
-            exportPnlSchedule3({ params, format: normalized })
+            exportPnlSchedule3({ params, format: normalized }),
           ).unwrap();
           break;
         case "Cash Flow Statement":
           res = await dispatch(
-            exportCashFlowStatement({ params, format: normalized })
+            exportCashFlowStatement({ params, format: normalized }),
           ).unwrap();
           break;
         case "Balance Sheet":
           res = await dispatch(
-            exportBalanceSheet({ params, format: normalized })
+            exportBalanceSheet({ params, format: normalized }),
           ).unwrap();
           break;
         case "Horizontal Balance Sheet":
           res = await dispatch(
-            exportHorizontalBalanceSheet({ params, format: normalized })
+            exportHorizontalBalanceSheet({ params, format: normalized }),
           ).unwrap();
           break;
         case "Balance Sheet (Schedule III)":
           res = await dispatch(
-            exportBalanceSheetSchedule3({ params, format: normalized })
+            exportBalanceSheetSchedule3({ params, format: normalized }),
           ).unwrap();
           break;
         case "Cash Flow Forecasting":
           res = await dispatch(
-            exportCashFlowForecasting({ params, format: normalized })
+            exportCashFlowForecasting({ params, format: normalized }),
           ).unwrap();
           break;
 
@@ -435,7 +457,7 @@ const ReportViewer = ({
               endpoint,
               params,
               format: normalized,
-            })
+            }),
           ).unwrap();
         }
       }
@@ -474,9 +496,9 @@ const ReportViewer = ({
         return cashFlowStatementData?.rows?.length || 0;
       case "Balance Sheet":
         return balanceSheetData?.rows?.length || 0;
-       case "Horizontal Balance Sheet":
+      case "Horizontal Balance Sheet":
         return (
-          (horizontalBalanceSheetData?.leftRows?.length || 0) + 
+          (horizontalBalanceSheetData?.leftRows?.length || 0) +
           (horizontalBalanceSheetData?.rightRows?.length || 0)
         );
       case "Balance Sheet (Schedule III)":
@@ -516,9 +538,9 @@ const ReportViewer = ({
       return (
         <div className="h-64 sm:h-80 relative flex items-end border-b border-l border-gray-200 dark:border-gray-700 pb-6 pl-8 pt-4">
           <div className="absolute left-0 top-4 bottom-6 flex flex-col justify-between text-[10px] text-gray-400">
-            <span>{fmtNum(maxVal > 0 ? maxVal : 0)}</span>
+            <span>{fmtChartNum(maxVal > 0 ? maxVal : 0)}</span>
             {minVal < 0 && <span>0</span>}
-            {minVal < 0 && <span>{fmtNum(minVal)}</span>}
+            {minVal < 0 && <span>{fmtChartNum(minVal)}</span>}
           </div>
 
           {minVal < 0 && (
@@ -547,7 +569,7 @@ const ReportViewer = ({
                     } rounded-t hover:opacity-80 transition-opacity relative group cursor-pointer`}
                   >
                     <div className="absolute -top-8 left-1/2 -translate-x-1/2 bg-gray-900 dark:bg-gray-700 text-white text-[11px] py-1 px-2 rounded-md opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap tabular-nums z-20">
-                      {fmtNum(bar.value)}
+                      {fmtChartNum(bar.value)}
                     </div>
                   </div>
                   <div className="absolute -bottom-6 text-center w-full">
@@ -594,9 +616,9 @@ const ReportViewer = ({
       return (
         <div className="h-64 sm:h-80 relative pl-8 pb-6 pt-4">
           <div className="absolute left-0 top-4 bottom-6 flex flex-col justify-between text-[10px] text-gray-400">
-            <span>{fmtNum(maxVal)}</span>
+            <span>{fmtChartNum(maxVal)}</span>
             {hasNegative && <span>0</span>}
-            {hasNegative && <span>{fmtNum(minVal)}</span>}
+            {hasNegative && <span>{fmtChartNum(minVal)}</span>}
           </div>
 
           <div className="w-full h-full relative border-b border-l border-gray-200 dark:border-gray-700">
@@ -644,7 +666,7 @@ const ReportViewer = ({
                     className="opacity-0 group-hover:opacity-100 transition-opacity overflow-visible pointer-events-none z-20"
                   >
                     <div className="bg-gray-900 text-white text-[10px] py-0.5 px-1.5 rounded text-center whitespace-nowrap">
-                      {fmtNum(p.value)}
+                      {fmtChartNum(p.value)}
                     </div>
                   </foreignObject>
                 </g>
@@ -680,7 +702,11 @@ const ReportViewer = ({
               </div>
               <div className="flex items-center gap-1.5 text-xs text-gray-600 dark:text-gray-300">
                 <span className="text-gray-400">Y-axis :</span>
-                <span className="font-semibold">{report.name === "Profit and Loss" ? "Net Profit/Loss" : "Value"}</span>
+                <span className="font-semibold">
+                  {report.name === "Profit and Loss"
+                    ? "Net Profit/Loss"
+                    : "Value"}
+                </span>
               </div>
             </div>
 
@@ -920,7 +946,7 @@ const ReportViewer = ({
               value={draftFilters.dateRange}
               onChange={(v) => handleDraftFilterChange("dateRange", v)}
               options={dateRangeOptions.map((o) =>
-                typeof o === "string" ? { value: o, label: o } : o
+                typeof o === "string" ? { value: o, label: o } : o,
               )}
             />
           </div>
@@ -933,7 +959,7 @@ const ReportViewer = ({
               value={draftFilters.reportBasis}
               onChange={(v) => handleDraftFilterChange("reportBasis", v)}
               options={basisOptions.map((o) =>
-                typeof o === "string" ? { value: o, label: o } : o
+                typeof o === "string" ? { value: o, label: o } : o,
               )}
             />
           </div>
@@ -946,7 +972,7 @@ const ReportViewer = ({
               value={draftFilters.compareWith}
               onChange={(v) => handleDraftFilterChange("compareWith", v)}
               options={compareOptions.map((o) =>
-                typeof o === "string" ? { value: o, label: o } : o
+                typeof o === "string" ? { value: o, label: o } : o,
               )}
             />
           </div>
