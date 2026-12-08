@@ -73,7 +73,10 @@ const ReportsCenterPage = () => {
   const reportId = searchParams.get("report");
   const selectedReport = allReports.find((r) => r.id === reportId) || null;
 
-  const openReport = (report) => {
+    const openReport = (report) => {
+    // Reset the view mode to "Table" every time a new report is opened
+    setReportViewMode("Table");
+    
     const next = new URLSearchParams(searchParams);
     next.set("report", report.id);
     setSearchParams(next);
@@ -214,12 +217,6 @@ const ReportsCenterPage = () => {
               className="md:hidden inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-white bg-green-500 hover:bg-green-600 rounded-full shadow-md hover:shadow-lg transition-all"
             >
               <Plus size={13} />
-            </button>
-            <button
-              className="inline-flex items-center justify-center px-2.5 py-1.5 text-gray-600 dark:text-gray-300 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-full hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors"
-              aria-label="More"
-            >
-              <MoreHorizontal size={16} />
             </button>
           </div>
         </div>
