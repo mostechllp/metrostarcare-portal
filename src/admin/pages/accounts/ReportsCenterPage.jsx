@@ -107,9 +107,10 @@ const ReportsCenterPage = () => {
   /* =====================================================
      RENDER: REPORT VIEW (single page + component props)
   ===================================================== */
-  if (selectedReport) {
+    if (selectedReport) {
     return (
       <ReportViewer
+        key={selectedReport.id} // <--- Add this line to force a fresh mount
         report={selectedReport}
         reportConfig={allReportConfigs[selectedReport.id]}
         filters={reportFilters}
