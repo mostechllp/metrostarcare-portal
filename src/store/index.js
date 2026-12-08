@@ -67,6 +67,7 @@ import budgetsReducer  from "../admin/store/slices/accounts/budgetsSlice";
 import bulkUpdateReducer from "../admin/store/slices/accounts/bulkUpdateSlice";
 import transactionLockingReducer from "../admin/store/slices/accounts/transactionLockingSlice";
 import accountDocumentsReducer  from "../admin/store/slices/accounts/documentsSlice";
+import accountReportsReducer  from "../admin/store/slices/accounts/reportsSlice";
 import subscriptionReducer  from "../admin/store/slices/subscriptionSlice";
 
 // Employee reducers
@@ -153,7 +154,9 @@ export const store = configureStore({
     bulkUpdate: bulkUpdateReducer,
     transactionLocking: transactionLockingReducer,
     accountDocuments: accountDocumentsReducer,
+    accountReports: accountReportsReducer,
     subscriptions: subscriptionReducer,
+    
 
     // Employee
     EmpLeaves: leavesReducer,

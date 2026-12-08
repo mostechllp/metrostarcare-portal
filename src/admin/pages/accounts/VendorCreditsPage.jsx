@@ -15,6 +15,7 @@ import {
   fetchVendorUnpaidBillsForCredit,
   applyVendorCreditToBills,
   unapplyVendorCreditFromBill,
+  deleteVendorCreditAttachment,
   clearSelectedCredit,
   clearError,
 } from "../../store/slices/accounts/vendorCreditsSlice";
@@ -40,6 +41,7 @@ import {
   Columns,
   Loader2,
   Paperclip,
+  ExternalLink,
 } from "lucide-react";
 import ConfirmModal from "../../components/common/ConfirmModal";
 import CustomizeColumnsModal from "../../../components/common/CustomizeColumnsModal";
@@ -153,6 +155,13 @@ const formatDisplayDate = (v) => {
   return m ? `${m[2]}-${m[3]}-${m[1]}` : String(v);
 };
 
+const formatFileSize = (bytes) => {
+  const n = Number(bytes) || 0;
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+  return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+};
+
 const downloadBlob = (blob, filename) => {
   const url = window.URL.createObjectURL(blob);
   const a = document.createElement("a");
@@ -164,12 +173,32 @@ const downloadBlob = (blob, filename) => {
   window.URL.revokeObjectURL(url);
 };
 
+const handleDownloadAttachment = async (url, filename) => {
+  if (!url) return;
+  try {
+    const response = await fetch(url);
+    const blob = await response.blob();
+    const blobUrl = window.URL.createObjectURL(blob);
+
+    const a = document.createElement("a");
+    a.href = blobUrl;
+    a.download = filename || "attachment";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.URL.revokeObjectURL(blobUrl);
+  } catch (err) {
+    window.open(url, "_blank");
+  }
+};
+
 /* ---------- page ---------- */
 
 const VendorCreditsPage = () => {
   const navigate = useNavigate();
   const dispatch = useDispatch();
   const isFirstFetchRef = useRef(true);
+  const attachmentsPopRef = useRef(null);
 
   const {
     vendorCredits,
@@ -193,6 +222,10 @@ const VendorCreditsPage = () => {
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deleteError, setDeleteError] = useState(null);
   const [isDownloadingPdf, setIsDownloadingPdf] = useState(false);
+
+  // Attachment Popover State
+  const [attachmentsOpen, setAttachmentsOpen] = useState(false);
+  const [deletingAttachmentId, setDeletingAttachmentId] = useState(null);
 
   // Filter, Sort & Pagination State
   const [statusFilter, setStatusFilter] = useState("all");
@@ -227,6 +260,23 @@ const VendorCreditsPage = () => {
     storeSelectedCredit && selectedCredit?.id === storeSelectedCredit.id
       ? storeSelectedCredit
       : selectedCredit;
+
+  const attachments = activeCredit?.attachments || [];
+
+  // Close attachments popover on outside click
+  useEffect(() => {
+    const handler = (e) => {
+      if (
+        attachmentsOpen &&
+        attachmentsPopRef.current &&
+        !attachmentsPopRef.current.contains(e.target)
+      ) {
+        setAttachmentsOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handler);
+    return () => document.removeEventListener("mousedown", handler);
+  }, [attachmentsOpen]);
 
   useEffect(() => {
     if (!formOptions.loaded) {
@@ -299,6 +349,7 @@ const VendorCreditsPage = () => {
 
   const openCreditDrawer = async (credit) => {
     setSelectedCredit(credit);
+    setAttachmentsOpen(false);
     try {
       await dispatch(fetchVendorCreditById(credit.id)).unwrap();
     } catch {
@@ -342,6 +393,29 @@ const VendorCreditsPage = () => {
       dispatch(fetchVendorCredits(buildListQuery()));
     } catch {
       /* stored in slice */
+    }
+  };
+
+  const handleDeleteAttachment = async (attachmentId) => {
+    if (!activeCredit?.id) return;
+    setDeletingAttachmentId(attachmentId);
+    try {
+      await dispatch(
+        deleteVendorCreditAttachment({
+          creditId: activeCredit.id,
+          attachmentId,
+        })
+      ).unwrap();
+      // The slice reducer already handles removing it from selectedCredit, 
+      // but we also update the local `selectedCredit` state for immediate UI feedback
+      setSelectedCredit((prev) => ({
+        ...prev,
+        attachments: (prev.attachments || []).filter((a) => a.id !== attachmentId),
+      }));
+    } catch (err) {
+      showToast("Failed to delete attachment", "error");
+    } finally {
+      setDeletingAttachmentId(null);
     }
   };
 
@@ -883,25 +957,125 @@ const VendorCreditsPage = () => {
             onClick={closeCreditDrawer}
           />
           <aside className="fixed top-0 right-0 h-full w-full md:w-[60%] lg:w-[55%] bg-gray-50 dark:bg-gray-900 shadow-2xl z-50 flex flex-col border-l border-gray-200 dark:border-gray-700 animate-slide-in">
-            <div className="px-5 sm:px-6 py-4 border-b border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 flex items-start justify-between gap-3">
-              <div className="min-w-0">
-                <p className="text-[11px] font-medium text-gray-500 uppercase tracking-wider">
-                  Vendor credit
-                </p>
-                <div className="flex items-center gap-2 mt-0.5">
+            <div className="px-5 sm:px-6 py-4 border-b border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 flex items-center justify-between gap-3">
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-2 flex-wrap">
                   <h2 className="text-base font-semibold text-gray-800 dark:text-gray-100 tracking-tight truncate">
                     {activeCredit.creditNoteNumber || "Credit"}
                   </h2>
                   <StatusPill status={activeCredit.status} />
                 </div>
               </div>
-              <button
-                onClick={closeCreditDrawer}
-                className="p-1.5 text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-full transition-colors"
-                aria-label="Close"
-              >
-                <X size={18} />
-              </button>
+
+              <div className="flex items-center gap-1 shrink-0">
+                {/* Paperclip + attachments popover */}
+                <div className="relative" ref={attachmentsPopRef}>
+                  <button
+                    onClick={() => setAttachmentsOpen((v) => !v)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-gray-700 dark:text-gray-200 border border-gray-200 dark:border-gray-700 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors"
+                    title="Attachments"
+                  >
+                    <Paperclip size={14} />
+                    <span className="tabular-nums">{attachments.length}</span>
+                  </button>
+
+                  {attachmentsOpen && (
+                    <div className="absolute right-0 top-full mt-2 w-80 sm:w-96 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl shadow-2xl z-50 overflow-hidden animate-fade-in">
+                      {/* Popover header */}
+                      <div className="flex items-center justify-between px-4 py-3 border-b border-gray-200 dark:border-gray-700">
+                        <h3 className="text-sm font-semibold text-gray-800 dark:text-gray-100">
+                          Attachments
+                        </h3>
+                        <button
+                          onClick={() => setAttachmentsOpen(false)}
+                          className="p-1 text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-md"
+                          aria-label="Close attachments"
+                        >
+                          <X size={14} />
+                        </button>
+                      </div>
+
+                      {/* File list */}
+                      {attachments.length === 0 ? (
+                        <div className="px-4 py-6 text-center text-xs text-gray-500">
+                          No attachments yet.
+                        </div>
+                      ) : (
+                        <ul className="divide-y divide-gray-100 dark:divide-gray-700 max-h-64 overflow-y-auto">
+                          {attachments.map((att) => {
+                            const name = att.file_name || att.name || `Attachment ${att.id}`;
+                            const fileUrl = att.url || att.file_path || "#";
+
+                            return (
+                              <li key={att.id} className="px-4 py-3 flex items-start gap-3 hover:bg-gray-50 dark:hover:bg-gray-700/40">
+                                <div className="w-9 h-9 rounded-md bg-red-50 dark:bg-red-900/30 text-red-500 flex items-center justify-center shrink-0">
+                                  <FileText size={16} />
+                                </div>
+
+                                <div className="min-w-0 flex-1">
+                                  <a
+                                    href={fileUrl}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="block text-xs font-medium text-gray-800 dark:text-gray-100 truncate hover:underline"
+                                    title={name}
+                                  >
+                                    {name}
+                                  </a>
+                                  <p className="text-[11px] text-gray-500 mt-0.5">
+                                    File Size:{" "}
+                                    {att.file_size ? formatFileSize(att.file_size) : "—"}
+                                  </p>
+                                </div>
+
+                                <div className="flex items-center gap-1 shrink-0">
+                                  {/* Open in new tab */}
+                                  <button
+                                    type="button"
+                                    onClick={() => window.open(fileUrl, "_blank")}
+                                    className="text-gray-400 hover:text-blue-600 dark:hover:text-blue-400 p-1.5 rounded-md transition-colors"
+                                    title="Open in new tab"
+                                    aria-label="Open in new tab"
+                                  >
+                                    <ExternalLink size={14} />
+                                  </button>
+
+                                  {/* Delete */}
+                                  <button
+                                    type="button"
+                                    disabled={deletingAttachmentId === att.id}
+                                    onClick={() => handleDeleteAttachment(att.id)}
+                                    className="text-gray-400 hover:text-red-600 dark:hover:text-red-400 p-1.5 rounded-md transition-colors disabled:opacity-50"
+                                    aria-label="Delete attachment"
+                                    title="Delete attachment"
+                                  >
+                                    {deletingAttachmentId === att.id ? (
+                                      <RefreshCw size={14} className="animate-spin" />
+                                    ) : (
+                                      <Trash2 size={14} />
+                                    )}
+                                  </button>
+                                </div>
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      )}
+
+                    </div>
+                  )}
+                </div>
+
+                {/* Close */}
+                <button
+                  onClick={closeCreditDrawer}
+                  className="p-1.5 text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-lg transition-colors"
+                  title="Close"
+                  aria-label="Close drawer"
+                >
+                  <X size={16} />
+                </button>
+              </div>
             </div>
 
             <div className="flex-1 overflow-y-auto px-5 sm:px-6 py-5 space-y-5">
@@ -1027,31 +1201,6 @@ const VendorCreditsPage = () => {
                           </tbody>
                         </table>
                       </div>
-                    </Card>
-                  )}
-
-                  {/* Attachments */}
-                  {(activeCredit.attachments || []).length > 0 && (
-                    <Card className="p-4">
-                      <SectionLabel>Attachments</SectionLabel>
-                      <ul className="space-y-1">
-                        {activeCredit.attachments.map((a) => (
-                          <li
-                            key={a.id || a.url}
-                            className="flex items-center gap-2 text-xs text-gray-600 dark:text-gray-300"
-                          >
-                            <Paperclip size={12} />
-                            <a
-                              href={getStorageUrl(a.url || a.path)}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="truncate hover:underline"
-                            >
-                              {a.name || a.filename || "Attachment"}
-                            </a>
-                          </li>
-                        ))}
-                      </ul>
                     </Card>
                   )}
 
