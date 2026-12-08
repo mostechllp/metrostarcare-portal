@@ -1,3 +1,4 @@
+// src/admin/components/accounts/reports/GeneralLedgerReport.jsx
 import React from "react";
 import { useSelector } from "react-redux";
 import { Loader2 } from "lucide-react";
@@ -5,60 +6,144 @@ import { Loader2 } from "lucide-react";
 const fmtNum = (val) => {
   if (val === null || val === undefined) return "";
   const num = Number(val);
-  return num < 0 ? `(${Math.abs(num).toFixed(2)})` : num.toFixed(2);
+  return num < 0
+    ? `(${Math.abs(num).toLocaleString("en-IN", {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+      })})`
+    : num.toLocaleString("en-IN", {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+      });
 };
 
 const GeneralLedgerReport = () => {
-  const { generalLedgerData, loading } = useSelector((s) => s.accountReports || {});
+  const { generalLedgerData, loading, error } = useSelector(
+    (s) => s.accountReports || {}
+  );
 
-  if (loading) return <div className="py-20 text-center text-gray-500"><Loader2 className="animate-spin inline mr-2"/> Loading...</div>;
+  if (loading) {
+    return (
+      <div className="flex flex-col items-center justify-center py-20 text-gray-500">
+        <Loader2 className="animate-spin text-green-500 mb-3" size={24} />
+        <p className="text-sm">Loading report data...</p>
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div className="flex flex-col items-center justify-center py-20 text-red-500">
+        <p className="text-sm">{error}</p>
+      </div>
+    );
+  }
+
   if (!generalLedgerData) return null;
 
-  const { accounts, currency_symbol } = generalLedgerData;
+  // Actual API shape: { rows, summary, currency_symbol, columns, ... }
+  const { rows, summary, currency_symbol, footer_note, display_period } =
+    generalLedgerData;
+
+  if (!rows || rows.length === 0) {
+    return (
+      <div className="flex flex-col items-center justify-center py-20 text-gray-500">
+        <p className="text-sm">No ledger entries for the selected period.</p>
+      </div>
+    );
+  }
 
   return (
-    <div className="max-w-5xl mx-auto space-y-6">
-      {accounts?.map((account, accIdx) => (
-        <div key={accIdx} className="border border-gray-200 dark:border-gray-700 rounded-lg overflow-hidden">
-          <div className="bg-gray-100 dark:bg-gray-800 px-4 py-3 font-semibold text-sm">
-            {account.account_name} <span className="text-xs font-normal text-gray-500 ml-2">{account.account_type}</span>
-          </div>
-          <table className="w-full text-xs md:text-[12.5px] border-collapse">
-            <thead>
-              <tr className="bg-gray-50 dark:bg-gray-700/30 border-b border-gray-200 dark:border-gray-700">
-                <th className="px-4 py-2 text-left">Date</th>
-                <th className="px-4 py-2 text-left">Transaction</th>
-                <th className="px-4 py-2 text-right">Debit</th>
-                <th className="px-4 py-2 text-right">Credit</th>
-                <th className="px-4 py-2 text-right">Balance</th>
+    <div className="max-w-5xl mx-auto overflow-x-auto">
+      {display_period && (
+        <p className="mb-3 text-xs text-gray-500 dark:text-gray-400">
+          {display_period}
+        </p>
+      )}
+
+      <table className="w-full text-xs md:text-[12.5px] border-collapse">
+        <thead>
+          <tr className="bg-gray-50 dark:bg-gray-700/50 border-b border-gray-200 dark:border-gray-700 text-[11px] text-gray-500 uppercase tracking-wider">
+            <th className="px-3 py-2.5 text-left font-semibold">Account</th>
+            <th className="px-3 py-2.5 text-left font-semibold">Type</th>
+            <th className="px-3 py-2.5 text-right font-semibold">Debit</th>
+            <th className="px-3 py-2.5 text-right font-semibold">Credit</th>
+            <th className="px-3 py-2.5 text-right font-semibold">Balance</th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-gray-200 dark:divide-gray-700">
+          {rows.map((row, idx) => {
+            const isZero =
+              (row.debit || 0) === 0 &&
+              (row.credit || 0) === 0 &&
+              (row.balance || 0) === 0;
+
+            return (
+              <tr
+                key={row.account_id ?? `row-${idx}`}
+                className={`hover:bg-gray-50 dark:hover:bg-gray-700/40 transition-colors ${
+                  isZero ? "text-gray-400 dark:text-gray-500" : ""
+                }`}
+              >
+                <td className="px-3 py-2.5 font-medium text-gray-900 dark:text-gray-100">
+                  {row.account}
+                  {row.account_code && (
+                    <span className="ml-1.5 text-[10.5px] text-gray-400">
+                      ({row.account_code})
+                    </span>
+                  )}
+                </td>
+                <td className="px-3 py-2.5 text-gray-500 dark:text-gray-400">
+                  {row.account_type}
+                </td>
+                <td className="px-3 py-2.5 text-right tabular-nums text-gray-700 dark:text-gray-200">
+                  {fmtNum(row.debit)}
+                </td>
+                <td className="px-3 py-2.5 text-right tabular-nums text-gray-700 dark:text-gray-200">
+                  {fmtNum(row.credit)}
+                </td>
+                <td
+                  className={`px-3 py-2.5 text-right tabular-nums font-medium ${
+                    (row.balance || 0) < 0
+                      ? "text-red-500"
+                      : "text-gray-900 dark:text-gray-100"
+                  }`}
+                >
+                  {fmtNum(row.balance)}
+                </td>
               </tr>
-            </thead>
-            <tbody className="divide-y divide-gray-100 dark:divide-gray-700/50">
-              {account.transactions?.map((tx, txIdx) => (
-                <tr key={txIdx} className="hover:bg-gray-50 dark:hover:bg-gray-700/20">
-                  <td className="px-4 py-2 whitespace-nowrap">{tx.date}</td>
-                  <td className="px-4 py-2">
-                    <p className="font-medium">{tx.reference}</p>
-                    <p className="text-[11px] text-gray-500">{tx.description}</p>
-                  </td>
-                  <td className="px-4 py-2 text-right tabular-nums">{fmtNum(tx.debit)}</td>
-                  <td className="px-4 py-2 text-right tabular-nums">{fmtNum(tx.credit)}</td>
-                  <td className="px-4 py-2 text-right font-medium tabular-nums">{fmtNum(tx.running_balance)}</td>
-                </tr>
-              ))}
-            </tbody>
-            <tfoot>
-              <tr className="bg-gray-50 dark:bg-gray-700/30 font-semibold">
-                <td colSpan={2} className="px-4 py-2 text-right">Total / Ending Balance</td>
-                <td className="px-4 py-2 text-right tabular-nums">{fmtNum(account.total_debit)}</td>
-                <td className="px-4 py-2 text-right tabular-nums">{fmtNum(account.total_credit)}</td>
-                <td className="px-4 py-2 text-right tabular-nums">{fmtNum(account.closing_balance)}</td>
-              </tr>
-            </tfoot>
-          </table>
-        </div>
-      ))}
+            );
+          })}
+        </tbody>
+        {summary && (
+          <tfoot>
+            <tr className="bg-gray-50 dark:bg-gray-700/50 border-t border-gray-200 dark:border-gray-700 font-bold">
+              <td className="px-3 py-2.5 text-gray-900 dark:text-gray-100">
+                Total
+              </td>
+              <td className="px-3 py-2.5 text-gray-500 dark:text-gray-400">
+                {summary.count} accounts
+              </td>
+              <td className="px-3 py-2.5 text-right tabular-nums text-gray-900 dark:text-gray-100">
+                {fmtNum(summary.total_debit)}
+              </td>
+              <td className="px-3 py-2.5 text-right tabular-nums text-gray-900 dark:text-gray-100">
+                {fmtNum(summary.total_credit)}
+              </td>
+              <td className="px-3 py-2.5" />
+            </tr>
+          </tfoot>
+        )}
+      </table>
+
+      <p className="mt-4 text-[11px] text-gray-500 flex items-center gap-1.5">
+        {footer_note || "**Amount is displayed in your base currency"}
+        <span className="inline-block px-1.5 py-0.5 text-[10px] font-semibold bg-green-600 text-white rounded">
+          {currency_symbol || "INR"}
+        </span>
+      </p>
     </div>
   );
 };
+
 export default GeneralLedgerReport;
