@@ -3,11 +3,39 @@ import { useEffect } from "react";
 import { X, Search, AlertTriangle } from "lucide-react";
 
 /* ---------- helpers ---------- */
-export const money = (n, d = 0) =>
-  `${n < 0 ? "-" : ""}$${Math.abs(Number(n) || 0).toLocaleString("en-US", {
+const CURRENCY_SYMBOLS = {
+  INR: "₹",
+  USD: "$",
+  EUR: "€",
+  GBP: "£",
+  AED: "AED ",
+  SAR: "SAR ",
+  JPY: "¥",
+  AUD: "A$",
+  CAD: "C$",
+};
+
+const CURRENCY_LOCALES = {
+  INR: "en-IN",
+  USD: "en-US",
+  EUR: "de-DE",
+  GBP: "en-GB",
+  AED: "en-AE",
+  SAR: "ar-SA",
+  JPY: "ja-JP",
+  AUD: "en-AU",
+  CAD: "en-CA",
+};
+
+export const money = (n, d = 0, currency = "INR") => {
+  const symbol = CURRENCY_SYMBOLS[currency] ?? `${currency} `;
+  const locale = CURRENCY_LOCALES[currency] ?? "en-US";
+  const v = Math.abs(Number(n) || 0).toLocaleString(locale, {
     minimumFractionDigits: d,
     maximumFractionDigits: d,
-  })}`;
+  });
+  return `${Number(n) < 0 ? "-" : ""}${symbol}${v}`;
+};
 
 export const fmtDate = (iso) =>
   iso
