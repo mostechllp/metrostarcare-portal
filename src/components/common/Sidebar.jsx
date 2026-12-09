@@ -2,7 +2,7 @@
 import { useState, useEffect } from "react";
 import { NavLink, useLocation } from "react-router-dom";
 import { useSelector } from "react-redux";
-import logo from "../../../public/fav-light.png";
+import logo from "../../../public/logo.svg";
 import { useMenuVisibility } from "../../context/MenuVisibilityContext";
 
 const ADMIN_ROUTE_MAP = {
@@ -858,7 +858,7 @@ const Sidebar = ({
               />
               <div className="min-w-0 leading-tight">
                 <p className="text-white text-lg font-semibold truncate">
-                  MOSTECH
+                  Metrostarcare
                 </p>
                 <p className="text-white/70 text-xs truncate">HRMS Solution</p>
               </div>
