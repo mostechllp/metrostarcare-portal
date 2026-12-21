@@ -74,7 +74,7 @@ const MultiPunchCard = () => {
           <div className="flex flex-wrap items-center gap-2">
             <h3 className="text-sm md:text-base font-bold text-gray-800 dark:text-gray-100">
               <i className="fas fa-fingerprint text-green-500 mr-2"></i>
-              Multiple Entry / Exit Log (Today)
+              Daily Entry / Exit Log (Multiple Punches)
             </h3>
             <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-gray-100 text-gray-700 dark:bg-gray-700 dark:text-gray-300">
               {summary.total_punches} punches ({summary.punch_in_count} IN /{" "}
@@ -87,8 +87,18 @@ const MultiPunchCard = () => {
             )}
           </div>
           <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
-            Unlimited daily IN/OUT punches • Auto-calculated against{" "}
+            Track unlimited building IN/OUT entries (separate from main shift
+            timer above) • Shift:{" "}
             <strong>{summary.schedule?.shift_name || "assigned shift"}</strong>
+            {summary.scheduled_break_minutes > 0 && (
+              <>
+                {" "}
+                • Scheduled Break:{" "}
+                <strong className="text-purple-600 dark:text-purple-400">
+                  {formatMinutes(summary.scheduled_break_minutes)}
+                </strong>
+              </>
+            )}
           </p>
         </div>
 
