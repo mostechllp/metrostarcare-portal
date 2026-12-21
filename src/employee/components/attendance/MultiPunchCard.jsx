@@ -1,6 +1,5 @@
 import { useEffect, useState, useCallback } from "react";
 import apiClient from "../../../utils/apiClient";
-import { showToast } from "../../../components/common/Toast";
 
 const formatMinutes = (mins) => {
   const m = Math.max(0, parseInt(mins || 0, 10));
@@ -14,7 +13,6 @@ const formatMinutes = (mins) => {
 const MultiPunchCard = () => {
   const [summary, setSummary] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [punching, setPunching] = useState(false);
 
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
@@ -33,48 +31,24 @@ const MultiPunchCard = () => {
 
   useEffect(() => {
     loadSummary();
+    const onRefresh = () => loadSummary();
+    window.addEventListener("attendance-punches-updated", onRefresh);
+    return () =>
+      window.removeEventListener("attendance-punches-updated", onRefresh);
   }, [loadSummary]);
-
-  const handlePunch = async (punchType) => {
-    setPunching(true);
-    try {
-      const res = await apiClient.post(
-        "/employee/multi-punch",
-        { punch_type: punchType },
-        { headers: { "X-Timezone": tz } },
-      );
-      if (res.data?.data?.summary) {
-        setSummary(res.data.data.summary);
-      } else {
-        await loadSummary();
-      }
-      showToast(
-        res.data?.message || `Punch ${punchType.toUpperCase()} recorded!`,
-        "success",
-      );
-    } catch (err) {
-      showToast(
-        err.response?.data?.message || "Failed to record punch",
-        "error",
-      );
-    } finally {
-      setPunching(false);
-    }
-  };
 
   if (loading || !summary) return null;
 
-  const nextType = summary.next_suggested_type || "in";
   const punches = Array.isArray(summary.punches) ? summary.punches : [];
 
   return (
     <div className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 p-4 md:p-5 shadow-soft space-y-4">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
         <div>
           <div className="flex flex-wrap items-center gap-2">
             <h3 className="text-sm md:text-base font-bold text-gray-800 dark:text-gray-100">
-              <i className="fas fa-fingerprint text-green-500 mr-2"></i>
-              Daily Entry / Exit Log (Multiple Punches)
+              <i className="fas fa-history text-green-500 mr-2"></i>
+              Today&apos;s Punch Timeline &amp; Summary
             </h3>
             <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-gray-100 text-gray-700 dark:bg-gray-700 dark:text-gray-300">
               {summary.total_punches} punches ({summary.punch_in_count} IN /{" "}
@@ -82,13 +56,13 @@ const MultiPunchCard = () => {
             </span>
             {summary.has_missing_punch && (
               <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300">
-                Missing Punch ({summary.missing_punch_count})
+                Active / Missing OUT ({summary.missing_punch_count})
               </span>
             )}
           </div>
           <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
-            Track unlimited building IN/OUT entries (separate from main shift
-            timer above) • Shift:{" "}
+            Use the main <strong>Punch In / Punch Out</strong> button above for
+            every entry &amp; exit • Shift:{" "}
             <strong>{summary.schedule?.shift_name || "assigned shift"}</strong>
             {summary.scheduled_break_minutes > 0 && (
               <>
@@ -102,34 +76,14 @@ const MultiPunchCard = () => {
           </p>
         </div>
 
-        <div className="flex items-center gap-2 flex-shrink-0">
-          <button
-            type="button"
-            disabled={punching}
-            onClick={() => handlePunch("in")}
-            className={`px-4 py-2 rounded-full text-xs font-semibold transition-all shadow-sm disabled:opacity-50 ${
-              nextType === "in"
-                ? "bg-green-500 hover:bg-green-600 text-white"
-                : "bg-green-50 hover:bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-300"
-            }`}
-          >
-            <i className="fas fa-sign-in-alt mr-1"></i>
-            {punching && nextType === "in" ? "Saving..." : "Punch IN"}
-          </button>
-          <button
-            type="button"
-            disabled={punching}
-            onClick={() => handlePunch("out")}
-            className={`px-4 py-2 rounded-full text-xs font-semibold transition-all shadow-sm disabled:opacity-50 ${
-              nextType === "out"
-                ? "bg-red-500 hover:bg-red-600 text-white"
-                : "bg-red-50 hover:bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-300"
-            }`}
-          >
-            <i className="fas fa-sign-out-alt mr-1"></i>
-            {punching && nextType === "out" ? "Saving..." : "Punch OUT"}
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={loadSummary}
+          className="self-start sm:self-center px-3 py-1.5 rounded-full text-xs font-semibold bg-gray-100 hover:bg-gray-200 dark:bg-gray-700 dark:hover:bg-gray-600 text-gray-700 dark:text-gray-200 transition-colors"
+          title="Refresh timeline"
+        >
+          <i className="fas fa-sync-alt mr-1"></i>Refresh
+        </button>
       </div>
 
       {/* Live Metrics */}
@@ -179,7 +133,7 @@ const MultiPunchCard = () => {
       </div>
 
       {/* Punch Timeline */}
-      {punches.length > 0 && (
+      {punches.length > 0 ? (
         <div className="flex flex-wrap gap-2 pt-2 border-t border-gray-100 dark:border-gray-700">
           {punches.map((p, idx) => (
             <span
@@ -198,6 +152,11 @@ const MultiPunchCard = () => {
             </span>
           ))}
         </div>
+      ) : (
+        <p className="text-xs text-gray-400 pt-2 border-t border-gray-100 dark:border-gray-700">
+          No punches recorded yet today. Click <strong>Punch In</strong> above
+          to start your shift.
+        </p>
       )}
     </div>
   );

@@ -692,11 +692,15 @@ const Dashboard = () => {
         localStorage.removeItem("attendance-break-history");
 
         await dispatch(fetchDashboardData());
+        await dispatch(fetchPunchStatus());
+        window.dispatchEvent(new CustomEvent("attendance-punches-updated"));
 
-        showToastMessage(
-          "Task report has been saved! You can view it in Task Reports section.",
-          "success",
-        );
+        if (punchOutData?.tasks_completed?.trim()) {
+          showToastMessage(
+            "Task report has been saved! You can view it in Task Reports section.",
+            "success",
+          );
+        }
       } else {
         showToastMessage(result.payload || "Punch out failed", "error");
       }

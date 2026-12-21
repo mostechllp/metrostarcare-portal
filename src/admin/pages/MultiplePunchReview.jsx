@@ -1,4 +1,5 @@
 import { useEffect, useState, useCallback, useMemo } from "react";
+import { Link } from "react-router-dom";
 import apiClient from "../../utils/apiClient";
 import { showToast } from "../../components/common/Toast";
 
@@ -163,7 +164,13 @@ const MultiplePunchReview = () => {
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <Link
+            to="/admin/attendances"
+            className="px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-800 hover:bg-gray-50 dark:hover:bg-gray-700 text-xs font-semibold text-gray-700 dark:text-gray-200 flex items-center gap-1.5"
+          >
+            <i className="fas fa-arrow-left"></i> Daily Summary
+          </Link>
           <input
             type="date"
             value={date}

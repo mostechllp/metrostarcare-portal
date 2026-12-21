@@ -1,14 +1,12 @@
 /* eslint-disable react-refresh/only-export-components */
-import React, { useEffect } from "react";
+import React, { useEffect, useState, useMemo } from "react";
+import { Link } from "react-router-dom";
 import { useDispatch, useSelector } from "react-redux";
 import { fetchActiveEmployees } from "../store/slices/employeeSlice";
 import { fetchDashboard } from "../store/slices/dashboardSlice";
-import LeavesTodayChart from "../components/dashboard/LeavesTodayChart";
-import WeeklyAttendanceChart from "../components/dashboard/WeeklyAttendanceChart";
-import RecentTasksList from "../components/dashboard/RecentTasksList";
-import DepartmentDistributionChart from "../components/dashboard/DepartmentDistributionChart";
+import apiClient from "../../utils/apiClient";
 
-// ─── COLOR PALETTE (Metrostarcare: sidebar navy, deep green, logo red) ─────────────────────────────────────────────
+// ─── COLOR PALETTE (Metrostarcare: sidebar navy, deep green, logo red) ───
 export const COLORS = {
   blue: "#1d6fb8",
   aqua: "#1f7a63",
@@ -31,14 +29,28 @@ export const STATUS_COLORS = {
 };
 
 export const CHART_COLORS = [
-  "#1f7a63", "#1d6fb8", "#d99100", "#d92d35", "#5b5bb5",
-  "#e8743b", "#7c6bc4", "#cf5c8a", "#1799b5", "#2e8b57",
+  "#1f7a63",
+  "#1d6fb8",
+  "#d99100",
+  "#d92d35",
+  "#5b5bb5",
+  "#e8743b",
+  "#7c6bc4",
+  "#cf5c8a",
+  "#1799b5",
+  "#2e8b57",
 ];
 
 // ─── HELPERS ──────────────────────────────────────────────────────────────
 export const getInitials = (name) => {
   if (!name) return "?";
-  return name.split(" ").map((n) => n[0]).join("").toUpperCase().slice(0, 2);
+  return name
+    .split(" ")
+    .filter(Boolean)
+    .map((n) => n[0])
+    .join("")
+    .toUpperCase()
+    .slice(0, 2);
 };
 
 export const getStatusBadge = (status) => {
@@ -65,76 +77,35 @@ export const formatDateDisplay = (dateString) => {
   });
 };
 
-// ─── SAMPLE HR DATA (replace with API data when endpoints exist) ──────────
-const COVERAGE = [
-  { dept: "General medicine", present: 6, rostered: 7 },
-  { dept: "Paediatrics", present: 3, rostered: 3 },
-  { dept: "Gynaecology", present: 2, rostered: 3 },
-  { dept: "Orthopaedics", present: 2, rostered: 2 },
-  { dept: "Dermatology and cosmetology", present: 3, rostered: 4 },
-  { dept: "ENT and ophthalmology", present: 3, rostered: 4 },
-  { dept: "Laboratory and radiology", present: 5, rostered: 6 },
-  { dept: "Pharmacy", present: 2, rostered: 4 },
-];
-
-const EXPIRIES = [
-  { name: "Maria Santos", item: "Professional licence", days: 12 },
-  { name: "Neha kapoor", item: "Residence visa", days: 24 },
-  { name: "Omar Farouk", item: "Emirates ID", days: 38 },
-  { name: "Lina Haddad", item: "BLS certificate", days: 51 },
-  { name: "Johan Botha", item: "Passport", days: 77 },
-];
-
-const LEAVE_REQUESTS = [
-  { name: "Anjali Menon", type: "Annual leave", dates: "21 Dec – 4 Jan" },
-  { name: "Joseph Mathew", type: "Sick leave", dates: "15 – 16 Dec" },
-  { name: "Arjun Varma", type: "Emergency leave", dates: "17 – 19 Dec" },
-];
-
-const PAYROLL = [
-  { step: "Attendance locked", done: true },
-  { step: "Overtime and deductions reviewed", done: false },
-  { step: "Payroll approved", done: false },
-  { step: "WPS salary file submitted", done: false },
-];
-
-// UAE public holidays 2027. Islamic dates are expected, pending moon sighting.
-const HOLIDAYS = [
-  { name: "New Year’s Day", start: "2027-01-01", label: "1 Jan" },
-  { name: "Eid Al Fitr", start: "2027-03-09", label: "9 – 11 Mar", expected: true },
-  { name: "Arafah Day", start: "2027-05-15", label: "15 May", expected: true },
-  { name: "Eid Al Adha", start: "2027-05-16", label: "16 – 18 May", expected: true },
-  { name: "Hijri New Year", start: "2027-06-06", label: "6 Jun", expected: true },
-  { name: "Prophet’s Birthday", start: "2027-08-14", label: "14 Aug", expected: true },
-  { name: "Eid Al Etihad", start: "2027-12-02", label: "2 – 3 Dec" },
-];
-
-const UPCOMING_LEAVE = [
-  { name: "Thomas Varghese", type: "Annual leave", dates: "20 – 31 Dec" },
-  { name: "Priya Raghavan", type: "Maternity leave", dates: "From 3 Jan" },
-  { name: "Arjun Varma", type: "Study leave", dates: "10 – 12 Jan" },
-];
-
-const TRAINING = [
-  { course: "Basic life support", done: 42, due: 48 },
-  { course: "Infection control", done: 45, due: 48 },
-  { course: "Fire safety", done: 33, due: 48 },
-  { course: "Patient data privacy", done: 38, due: 48 },
-];
+const formatShortRange = (startStr, endStr) => {
+  if (!startStr) return "-";
+  const s = new Date(startStr);
+  const e = endStr ? new Date(endStr) : s;
+  const sFmt = s.toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+  const eFmt = e.toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+  return sFmt === eFmt ? sFmt : `${sFmt} – ${eFmt}`;
+};
 
 // ─── UI PARTS ─────────────────────────────────────────────────────────────
-const Panel = ({ title, sample, note, className = "", children }) => (
+const Panel = ({ title, note, linkTo, linkLabel, className = "", children }) => (
   <section
     className={`min-w-0 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-4 md:p-5 ${className}`}
   >
     <div className="flex items-center justify-between gap-3 mb-4">
-      <h2 className="text-base font-semibold text-slate-800 dark:text-slate-100">{title}</h2>
-      {note && <span className="shrink-0 text-xs text-slate-500">{note}</span>}
-      {sample && (
-        <span className="shrink-0 rounded-md border border-dashed border-amber-400 px-2 py-0.5 text-xs text-amber-700 dark:text-amber-300">
-          Sample data
-        </span>
-      )}
+      <h2 className="text-base font-semibold text-slate-800 dark:text-slate-100">
+        {title}
+      </h2>
+      <div className="flex items-center gap-2 shrink-0">
+        {note && <span className="text-xs text-slate-500">{note}</span>}
+        {linkTo && (
+          <Link
+            to={linkTo}
+            className="text-xs font-semibold text-[#1f7a63] hover:underline"
+          >
+            {linkLabel || "View all"}
+          </Link>
+        )}
+      </div>
     </div>
     {children}
   </section>
@@ -146,8 +117,12 @@ const Vital = ({ label, value, note, icon, color }) => (
       <i className={icon} style={{ color }} aria-hidden="true" />
       {label}
     </div>
-    <div className="mt-2 text-3xl font-semibold tabular-nums text-slate-900 dark:text-white">{value}</div>
-    <div className="mt-1 text-xs text-slate-500 dark:text-slate-400">{note}</div>
+    <div className="mt-2 text-3xl font-semibold tabular-nums text-slate-900 dark:text-white">
+      {value}
+    </div>
+    <div className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+      {note}
+    </div>
   </div>
 );
 
@@ -155,37 +130,178 @@ const Vital = ({ label, value, note, icon, color }) => (
 const Dashboard = () => {
   const dispatch = useDispatch();
   const { user } = useSelector((state) => state.auth);
-  const { stats, charts, recentData, tasks, loading } = useSelector((state) => state.dashboard);
+  const { stats, recentData, loading } = useSelector((state) => state.dashboard);
+
+  const [liveEmployees, setLiveEmployees] = useState([]);
+  const [liveLeaves, setLiveLeaves] = useState([]);
+  const [liveHolidays, setLiveHolidays] = useState([]);
+  const [livePunchSummary, setLivePunchSummary] = useState([]);
+  const [livePayroll, setLivePayroll] = useState(null);
+  const [liveShiftsCount, setLiveShiftsCount] = useState(0);
+
+  const now = new Date();
+  const todayIso = now.toISOString().slice(0, 10);
+  const currentMonth = now.getMonth() + 1;
+  const currentYear = now.getFullYear();
+  const currentMonthName = now.toLocaleDateString("en-US", { month: "long" });
 
   useEffect(() => {
     dispatch(fetchDashboard());
     dispatch(fetchActiveEmployees());
-  }, [dispatch]);
+
+    const loadLiveWidgets = async () => {
+      const results = await Promise.allSettled([
+        apiClient.get("/admin/active-employees"),
+        apiClient.get("/admin/leaves"),
+        apiClient.get("/admin/holidays"),
+        apiClient.get("/admin/multi-punch/summary", { params: { date: todayIso } }),
+        apiClient.get("/admin/payroll-integration/preview", {
+          params: { month: currentMonth, year: currentYear },
+        }),
+        apiClient.get("/admin/shifts"),
+      ]);
+
+      const [empRes, leaveRes, holRes, punchRes, payRes, shiftRes] = results;
+
+      if (empRes.status === "fulfilled") {
+        setLiveEmployees(empRes.value.data?.data || []);
+      }
+      if (leaveRes.status === "fulfilled") {
+        const raw = leaveRes.value.data?.data;
+        setLiveLeaves(Array.isArray(raw?.data) ? raw.data : Array.isArray(raw) ? raw : []);
+      }
+      if (holRes.status === "fulfilled") {
+        const raw = holRes.value.data?.data;
+        setLiveHolidays(Array.isArray(raw?.data) ? raw.data : Array.isArray(raw) ? raw : []);
+      }
+      if (punchRes.status === "fulfilled") {
+        setLivePunchSummary(punchRes.value.data?.data?.records || []);
+      }
+      if (payRes.status === "fulfilled") {
+        setLivePayroll(payRes.value.data?.data || null);
+      }
+      if (shiftRes.status === "fulfilled") {
+        const list = shiftRes.value.data?.data || [];
+        setLiveShiftsCount(Array.isArray(list) ? list.length : 0);
+      }
+    };
+
+    loadLiveWidgets();
+  }, [dispatch, todayIso, currentMonth, currentYear]);
+
+  // ── Live Department Cover Today ──
+  const departmentCoverage = useMemo(() => {
+    const punchedByEmpId = new Set(
+      livePunchSummary.filter((r) => r.total_punches > 0).map((r) => r.employee_id),
+    );
+    const map = new Map();
+    liveEmployees.forEach((emp) => {
+      const deptName = emp.user?.department?.name || "Unassigned";
+      const entry = map.get(deptName) || { dept: deptName, present: 0, rostered: 0 };
+      entry.rostered += 1;
+      if (punchedByEmpId.has(emp.id)) entry.present += 1;
+      map.set(deptName, entry);
+    });
+    return Array.from(map.values())
+      .sort((a, b) => b.rostered - a.rostered)
+      .slice(0, 8);
+  }, [liveEmployees, livePunchSummary]);
+
+  // ── Live Documents Expiring (next 90 days) ──
+  const expiringDocuments = useMemo(() => {
+    const startOfToday = new Date();
+    startOfToday.setHours(0, 0, 0, 0);
+    const fields = [
+      { key: "passport_expiry_date", label: "Passport" },
+      { key: "visa_expiry_date", label: "Residence visa" },
+      { key: "eid_expiry_date", label: "Emirates ID" },
+      { key: "labor_expiry_date", label: "Labor card" },
+    ];
+    const items = [];
+    liveEmployees.forEach((emp) => {
+      const name = `${emp.first_name || ""} ${emp.last_name || ""}`.trim() || "Employee";
+      fields.forEach(({ key, label }) => {
+        if (!emp[key]) return;
+        const d = new Date(emp[key]);
+        if (Number.isNaN(d.getTime())) return;
+        const days = Math.round((d.setHours(0, 0, 0, 0) - startOfToday.getTime()) / 86400000);
+        if (days >= 0 && days <= 90) {
+          items.push({ id: `${emp.id}-${key}`, name, item: label, days });
+        }
+      });
+    });
+    return items.sort((a, b) => a.days - b.days).slice(0, 6);
+  }, [liveEmployees]);
+
+  // ── Live Pending Leave Requests & Upcoming Approved Leaves ──
+  const pendingLeaves = useMemo(
+    () => liveLeaves.filter((l) => String(l.status).toLowerCase() === "pending").slice(0, 5),
+    [liveLeaves],
+  );
+
+  const upcomingApprovedLeaves = useMemo(
+    () =>
+      liveLeaves
+        .filter(
+          (l) =>
+            String(l.status).toLowerCase() === "approved" &&
+            (!l.end_date || String(l.end_date).slice(0, 10) >= todayIso),
+        )
+        .slice(0, 5),
+    [liveLeaves, todayIso],
+  );
+
+  // ── Live Public Holidays ──
+  const upcomingHolidays = useMemo(() => {
+    const startOfToday = new Date();
+    startOfToday.setHours(0, 0, 0, 0);
+    return liveHolidays
+      .map((h) => {
+        const d = new Date(h.date || h.start_date);
+        if (Number.isNaN(d.getTime())) return null;
+        const daysAway = Math.round((d.setHours(0, 0, 0, 0) - startOfToday.getTime()) / 86400000);
+        return {
+          id: h.id,
+          name: h.name || h.title || "Holiday",
+          label: new Date(h.date || h.start_date).toLocaleDateString("en-GB", {
+            day: "numeric",
+            month: "short",
+          }),
+          daysAway,
+        };
+      })
+      .filter((h) => h && h.daysAway >= 0)
+      .sort((a, b) => a.daysAway - b.daysAway)
+      .slice(0, 5);
+  }, [liveHolidays]);
+
+  // ── Live Workforce Breakdown (Doctors vs Non-Doctors, Shifts, Missing Punches) ──
+  const doctorsCount = liveEmployees.filter((e) => e.employee_category === "doctor").length;
+  const nonDoctorsCount = liveEmployees.length - doctorsCount;
+  const missingPunchesToday = livePunchSummary.filter((r) => r.has_missing_punch).length;
 
   if (loading) {
     return (
-      <div className="flex justify-center items-center h-64" role="status" aria-label="Loading dashboard">
+      <div
+        className="flex justify-center items-center h-64"
+        role="status"
+        aria-label="Loading dashboard"
+      >
         <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-[#1f7a63]" />
       </div>
     );
   }
 
-  const totalStaff = recentData?.employees?.length || 0;
+  const totalStaff = liveEmployees.length || recentData?.employees?.length || 0;
   const onDuty = stats?.today?.punched_in || 0;
   const late = stats?.today?.late || 0;
   const absent = stats?.today?.absent || 0;
   const onLeave = recentData?.leaves_today?.length || 0;
-  const attendance = totalStaff ? Math.min(100, Math.round((onDuty / totalStaff) * 100)) : 0;
+  const attendance = totalStaff
+    ? Math.min(100, Math.round((onDuty / totalStaff) * 100))
+    : 0;
 
-  const startOfToday = new Date().setHours(0, 0, 0, 0);
-  const holidays = HOLIDAYS.map((h) => ({
-    ...h,
-    daysAway: Math.round((new Date(`${h.start}T00:00:00`) - startOfToday) / 86400000),
-  }))
-    .filter((h) => h.daysAway >= 0)
-    .slice(0, 5);
-
-  const today = new Date().toLocaleDateString("en-GB", {
+  const today = now.toLocaleDateString("en-GB", {
     weekday: "long",
     day: "numeric",
     month: "long",
@@ -209,180 +325,312 @@ const Dashboard = () => {
               <span className="font-semibold tabular-nums">{attendance}%</span>
             </div>
             <div className="mt-2 h-2 rounded-full bg-black/30">
-              <div className="h-2 rounded-full bg-emerald-300" style={{ width: `${attendance}%` }} />
+              <div
+                className="h-2 rounded-full bg-emerald-300"
+                style={{ width: `${attendance}%` }}
+              />
             </div>
           </div>
         </header>
         <div className="grid grid-cols-2 lg:grid-cols-5 gap-px bg-slate-200 dark:bg-slate-700">
-          <Vital label="Total employees" value={totalStaff} note="On the rolls" icon="fas fa-user-md" color={COLORS.blue} />
-          <Vital label="Punched in" value={onDuty} note="So far today" icon="fas fa-fingerprint" color={COLORS.aqua} />
-          <Vital label="Late" value={late} note="Arrivals today" icon="fas fa-clock" color={COLORS.yellow} />
-          <Vital label="Absent" value={absent} note="Check clinic cover" icon="fas fa-user-slash" color={COLORS.red} />
+          <Vital
+            label="Total employees"
+            value={totalStaff}
+            note="On the rolls"
+            icon="fas fa-user-md"
+            color={COLORS.blue}
+          />
+          <Vital
+            label="Punched in"
+            value={onDuty}
+            note="So far today"
+            icon="fas fa-fingerprint"
+            color={COLORS.aqua}
+          />
+          <Vital
+            label="Late"
+            value={late}
+            note="Arrivals today"
+            icon="fas fa-clock"
+            color={COLORS.yellow}
+          />
+          <Vital
+            label="Absent"
+            value={absent}
+            note="Check clinic cover"
+            icon="fas fa-user-slash"
+            color={COLORS.red}
+          />
           <div className="col-span-2 lg:col-span-1">
-            <Vital label="On leave" value={onLeave} note="Today" icon="fas fa-calendar-minus" color={COLORS.violet} />
+            <Vital
+              label="On leave"
+              value={onLeave}
+              note="Today"
+              icon="fas fa-calendar-minus"
+              color={COLORS.violet}
+            />
           </div>
         </div>
       </div>
 
-      {/* Department cover + document expiry */}
+      {/* Live Department cover + document expiry */}
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-4 md:gap-5">
-        <Panel title="Department cover today" sample className="xl:col-span-2">
-          <div className="grid sm:grid-cols-2 gap-x-8 gap-y-4">
-            {COVERAGE.map((c) => {
-              const short = c.rostered - c.present;
-              return (
-                <div key={c.dept}>
-                  <div className="flex justify-between gap-3 text-sm text-slate-700 dark:text-slate-200">
-                    <span className="truncate">{c.dept}</span>
-                    <span className="shrink-0 tabular-nums">
-                      {c.present} of {c.rostered}
-                    </span>
+        <Panel
+          title="Department cover today"
+          linkTo="/admin/attendances"
+          className="xl:col-span-2"
+        >
+          {departmentCoverage.length > 0 ? (
+            <div className="grid sm:grid-cols-2 gap-x-8 gap-y-4">
+              {departmentCoverage.map((c) => {
+                const pct = c.rostered > 0 ? Math.round((c.present / c.rostered) * 100) : 0;
+                const color =
+                  c.present === c.rostered
+                    ? COLORS.aqua
+                    : c.present > 0
+                      ? COLORS.yellow
+                      : COLORS.red;
+                return (
+                  <div key={c.dept}>
+                    <div className="flex justify-between gap-3 text-sm text-slate-700 dark:text-slate-200">
+                      <span className="truncate">{c.dept}</span>
+                      <span className="shrink-0 tabular-nums">
+                        {c.present} of {c.rostered}
+                      </span>
+                    </div>
+                    <div className="mt-1.5 h-2 rounded-full bg-slate-100 dark:bg-slate-700">
+                      <div
+                        className="h-2 rounded-full"
+                        style={{ width: `${pct}%`, background: color }}
+                      />
+                    </div>
                   </div>
-                  <div className="mt-1.5 h-2 rounded-full bg-slate-100 dark:bg-slate-700">
-                    <div
-                      className="h-2 rounded-full"
-                      style={{
-                        width: `${(c.present / c.rostered) * 100}%`,
-                        background: short === 0 ? COLORS.aqua : short === 1 ? COLORS.yellow : COLORS.red,
-                      }}
-                    />
-                  </div>
-                </div>
-              );
-            })}
-          </div>
+                );
+              })}
+            </div>
+          ) : (
+            <p className="text-sm text-slate-500">No active departments found.</p>
+          )}
         </Panel>
 
-        <Panel title="Documents expiring" sample>
-          <ul className="divide-y divide-slate-100 dark:divide-slate-700">
-            {EXPIRIES.map((c) => (
-              <li key={c.name} className="flex items-center justify-between gap-3 py-2">
-                <div className="min-w-0">
-                  <div className="truncate text-sm font-medium text-slate-800 dark:text-slate-100">{c.item}</div>
-                  <div className="text-xs text-slate-500 dark:text-slate-400">{c.name}</div>
-                </div>
-                <span
-                  className="shrink-0 text-sm font-semibold tabular-nums"
-                  style={{ color: c.days <= 30 ? COLORS.red : COLORS.yellow }}
+        <Panel
+          title="Documents expiring"
+          note="Next 90 days"
+          linkTo="/admin/documents"
+        >
+          {expiringDocuments.length > 0 ? (
+            <ul className="divide-y divide-slate-100 dark:divide-slate-700">
+              {expiringDocuments.map((c) => (
+                <li
+                  key={c.id}
+                  className="flex items-center justify-between gap-3 py-2"
                 >
-                  {c.days} days
-                </span>
-              </li>
-            ))}
-          </ul>
-        </Panel>
-      </div>
-
-      {/* Leave requests, payroll, holidays */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 md:gap-5">
-        <Panel title="Leave requests to approve" sample>
-          <ul className="divide-y divide-slate-100 dark:divide-slate-700">
-            {LEAVE_REQUESTS.map((r) => (
-              <li key={r.name} className="flex items-center gap-3 py-3">
-                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-emerald-50 dark:bg-[#173b34] text-xs font-semibold text-emerald-800 dark:text-emerald-100">
-                  {getInitials(r.name)}
-                </span>
-                <div className="min-w-0 flex-1">
-                  <div className="truncate text-sm font-medium text-slate-800 dark:text-slate-100">{r.name}</div>
-                  <div className="text-xs text-slate-500 dark:text-slate-400">{r.type}</div>
-                </div>
-                <span className="text-sm text-slate-600 dark:text-slate-300">{r.dates}</span>
-              </li>
-            ))}
-          </ul>
-        </Panel>
-
-        <Panel title="December payroll" sample>
-          <ol className="space-y-4">
-            {PAYROLL.map((p) => (
-              <li key={p.step} className="flex items-center gap-3 text-sm text-slate-700 dark:text-slate-200">
-                <i
-                  className={p.done ? "fas fa-check-circle" : "far fa-circle"}
-                  style={{ color: p.done ? COLORS.aqua : "#94a3b8" }}
-                  aria-hidden="true"
-                />
-                <span className="flex-1">{p.step}</span>
-                <span className="text-xs text-slate-500">{p.done ? "Done" : "Pending"}</span>
-              </li>
-            ))}
-          </ol>
-        </Panel>
-
-        <Panel title="Public holidays" note="* date may change">
-          <ul className="divide-y divide-slate-100 dark:divide-slate-700">
-            {holidays.map((h) => (
-              <li key={h.name} className="flex items-center justify-between gap-3 py-2">
-                <div>
-                  <div className="text-sm font-medium text-slate-800 dark:text-slate-100">{h.name}</div>
-                  <div className="text-xs text-slate-500 dark:text-slate-400">
-                    {h.label}
-                    {h.expected ? " *" : ""}
+                  <div className="min-w-0">
+                    <div className="truncate text-sm font-medium text-slate-800 dark:text-slate-100">
+                      {c.item}
+                    </div>
+                    <div className="text-xs text-slate-500 dark:text-slate-400">
+                      {c.name}
+                    </div>
                   </div>
-                </div>
-                <span className="shrink-0 text-sm tabular-nums text-slate-600 dark:text-slate-300">
-                  {h.daysAway === 0 ? "Today" : `In ${h.daysAway} days`}
-                </span>
-              </li>
-            ))}
-            {holidays.length === 0 && (
-              <li className="py-2 text-sm text-slate-500">Add next year’s holiday dates.</li>
-            )}
-          </ul>
+                  <span
+                    className="shrink-0 text-sm font-semibold tabular-nums"
+                    style={{ color: c.days <= 30 ? COLORS.red : COLORS.yellow }}
+                  >
+                    {c.days === 0 ? "Today" : `${c.days} days`}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-sm text-slate-500">
+              No employee documents expiring in the next 90 days.
+            </p>
+          )}
         </Panel>
       </div>
 
-      {/* Upcoming leave + mandatory training */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 md:gap-5">
-        <Panel title="Upcoming approved leave" sample>
-          <ul className="divide-y divide-slate-100 dark:divide-slate-700">
-            {UPCOMING_LEAVE.map((l) => (
-              <li key={l.name} className="flex items-center justify-between gap-3 py-3">
-                <div>
-                  <div className="text-sm font-medium text-slate-800 dark:text-slate-100">{l.name}</div>
-                  <div className="text-xs text-slate-500 dark:text-slate-400">{l.type}</div>
-                </div>
-                <span className="text-sm text-slate-600 dark:text-slate-300">{l.dates}</span>
-              </li>
-            ))}
-          </ul>
+      {/* Live Leave requests, payroll preview, holidays */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 md:gap-5">
+        <Panel title="Leave requests to approve" linkTo="/admin/leaves">
+          {pendingLeaves.length > 0 ? (
+            <ul className="divide-y divide-slate-100 dark:divide-slate-700">
+              {pendingLeaves.map((r) => {
+                const name =
+                  `${r.employee?.first_name || ""} ${r.employee?.last_name || ""}`.trim() ||
+                  "Employee";
+                const typeName = r.leave_type?.name || "Leave";
+                return (
+                  <li key={r.id} className="flex items-center gap-3 py-3">
+                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-emerald-50 dark:bg-[#173b34] text-xs font-semibold text-emerald-800 dark:text-emerald-100">
+                      {getInitials(name)}
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-sm font-medium text-slate-800 dark:text-slate-100">
+                        {name}
+                      </div>
+                      <div className="text-xs text-slate-500 dark:text-slate-400">
+                        {typeName}
+                      </div>
+                    </div>
+                    <span className="text-xs text-slate-600 dark:text-slate-300 whitespace-nowrap">
+                      {formatShortRange(r.start_date, r.end_date)}
+                    </span>
+                  </li>
+                );
+              })}
+            </ul>
+          ) : (
+            <p className="text-sm text-slate-500">No pending leave requests.</p>
+          )}
         </Panel>
 
-        <Panel title="Mandatory training" sample>
-          <div className="space-y-4">
-            {TRAINING.map((t) => (
-              <div key={t.course}>
-                <div className="flex justify-between gap-3 text-sm text-slate-700 dark:text-slate-200">
-                  <span>{t.course}</span>
-                  <span className="tabular-nums">
-                    {t.done} of {t.due}
-                  </span>
-                </div>
-                <div className="mt-1.5 h-2 rounded-full bg-slate-100 dark:bg-slate-700">
-                  <div
-                    className="h-2 rounded-full"
-                    style={{ width: `${(t.done / t.due) * 100}%`, background: COLORS.aqua }}
-                  />
-                </div>
+        <Panel
+          title={`${currentMonthName} payroll`}
+          linkTo="/admin/hr-analytics"
+          linkLabel="Preview"
+        >
+          {livePayroll ? (
+            <div className="space-y-3 text-sm">
+              <div className="flex justify-between">
+                <span className="text-slate-500">Employees covered</span>
+                <span className="font-semibold tabular-nums">
+                  {livePayroll.total_employees ?? 0}
+                </span>
               </div>
-            ))}
+              <div className="flex justify-between">
+                <span className="text-slate-500">LOP Deduction</span>
+                <span className="font-semibold tabular-nums text-red-600">
+                  -{livePayroll.total_lop_deduction ?? 0}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500">Overtime Amount</span>
+                <span className="font-semibold tabular-nums text-blue-600">
+                  +{livePayroll.total_overtime_amount ?? 0}
+                </span>
+              </div>
+              <div className="flex justify-between pt-2 border-t border-slate-100 dark:border-slate-700">
+                <span className="font-semibold text-slate-800 dark:text-slate-100">
+                  Estimated Net Pay
+                </span>
+                <span className="font-bold tabular-nums text-[#1f7a63]">
+                  {livePayroll.total_net_pay ?? 0}
+                </span>
+              </div>
+            </div>
+          ) : (
+            <p className="text-sm text-slate-500">
+              Payroll preview unavailable.
+            </p>
+          )}
+        </Panel>
+
+        <Panel title="Public holidays" linkTo="/admin/settings">
+          {upcomingHolidays.length > 0 ? (
+            <ul className="divide-y divide-slate-100 dark:divide-slate-700">
+              {upcomingHolidays.map((h) => (
+                <li
+                  key={h.id}
+                  className="flex items-center justify-between gap-3 py-2"
+                >
+                  <div>
+                    <div className="text-sm font-medium text-slate-800 dark:text-slate-100">
+                      {h.name}
+                    </div>
+                    <div className="text-xs text-slate-500 dark:text-slate-400">
+                      {h.label}
+                    </div>
+                  </div>
+                  <span className="shrink-0 text-sm tabular-nums text-slate-600 dark:text-slate-300">
+                    {h.daysAway === 0 ? "Today" : `In ${h.daysAway} days`}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-sm text-slate-500">
+              No upcoming public holidays configured.
+            </p>
+          )}
+        </Panel>
+      </div>
+
+      {/* Live Upcoming leave + Workforce & Shifts summary */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 md:gap-5">
+        <Panel title="Upcoming approved leave" linkTo="/admin/leaves">
+          {upcomingApprovedLeaves.length > 0 ? (
+            <ul className="divide-y divide-slate-100 dark:divide-slate-700">
+              {upcomingApprovedLeaves.map((l) => {
+                const name =
+                  `${l.employee?.first_name || ""} ${l.employee?.last_name || ""}`.trim() ||
+                  "Employee";
+                const typeName = l.leave_type?.name || "Leave";
+                return (
+                  <li
+                    key={l.id}
+                    className="flex items-center justify-between gap-3 py-3"
+                  >
+                    <div>
+                      <div className="text-sm font-medium text-slate-800 dark:text-slate-100">
+                        {name}
+                      </div>
+                      <div className="text-xs text-slate-500 dark:text-slate-400">
+                        {typeName}
+                      </div>
+                    </div>
+                    <span className="text-sm text-slate-600 dark:text-slate-300 whitespace-nowrap">
+                      {formatShortRange(l.start_date, l.end_date)}
+                    </span>
+                  </li>
+                );
+              })}
+            </ul>
+          ) : (
+            <p className="text-sm text-slate-500">No upcoming approved leaves.</p>
+          )}
+        </Panel>
+
+        <Panel
+          title="Workforce & shifts overview"
+          linkTo="/admin/shifts"
+          linkLabel="Manage shifts"
+        >
+          <div className="grid grid-cols-2 gap-4">
+            <div className="rounded-lg bg-blue-50 dark:bg-blue-900/20 p-3">
+              <div className="text-xs text-slate-500 dark:text-slate-400">
+                Doctors (8h/day)
+              </div>
+              <div className="text-2xl font-bold text-blue-700 dark:text-blue-300 tabular-nums">
+                {doctorsCount}
+              </div>
+            </div>
+            <div className="rounded-lg bg-slate-50 dark:bg-slate-700/40 p-3">
+              <div className="text-xs text-slate-500 dark:text-slate-400">
+                Non-Doctors (9h/day)
+              </div>
+              <div className="text-2xl font-bold text-slate-700 dark:text-slate-200 tabular-nums">
+                {nonDoctorsCount}
+              </div>
+            </div>
+            <div className="rounded-lg bg-emerald-50 dark:bg-emerald-900/20 p-3">
+              <div className="text-xs text-slate-500 dark:text-slate-400">
+                Active shifts
+              </div>
+              <div className="text-2xl font-bold text-emerald-700 dark:text-emerald-300 tabular-nums">
+                {liveShiftsCount}
+              </div>
+            </div>
+            <div className="rounded-lg bg-amber-50 dark:bg-amber-900/20 p-3">
+              <div className="text-xs text-slate-500 dark:text-slate-400">
+                Missing punches today
+              </div>
+              <div className="text-2xl font-bold text-amber-700 dark:text-amber-300 tabular-nums">
+                {missingPunchesToday}
+              </div>
+            </div>
           </div>
         </Panel>
-      </div>
-
-      {/* Live charts */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 md:gap-5">
-        <div className="min-w-0 overflow-hidden">
-          <WeeklyAttendanceChart data={charts?.weekly_attendance || null} />
-        </div>
-        <div className="min-w-0 overflow-hidden">
-          <DepartmentDistributionChart employees={recentData?.employees || []} />
-        </div>
-        <div className="min-w-0 overflow-hidden">
-          <LeavesTodayChart leavesToday={recentData?.leaves_today || []} />
-        </div>
-        <div className="min-w-0 overflow-hidden">
-          <RecentTasksList tasks={tasks || []} />
-        </div>
       </div>
     </div>
   );

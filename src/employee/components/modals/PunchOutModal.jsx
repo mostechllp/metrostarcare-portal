@@ -284,11 +284,6 @@ export const PunchOutModal = ({
   const handleSubmit = (e) => {
     e.preventDefault();
 
-    if (!tasksCompleted.trim()) {
-      showToast("Please fill in Tasks Completed Today", "error");
-      return;
-    }
-
     const finalOvertime = isOvertimeThresholdExceeded && isOvertimeConfirmed;
     const finalOvertimeHours = finalOvertime
       ? formatDuration(overtimeMs)
