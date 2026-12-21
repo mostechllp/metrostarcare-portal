@@ -47,6 +47,7 @@ import LeavesByDepartment from "../components/attendance/LeavesByDepartment";
 import UpcomingReminders from "../../admin/components/dashboard/UpcomingReminders";
 import DailyQuote, { getDailyQuote } from "../components/common/DailyQuote";
 import MyShiftCard from "../components/attendance/MyShiftCard";
+import MultiPunchCard from "../components/attendance/MultiPunchCard";
 
 // Status tab mapping - assigned goes to its own tab now
 const STATUS_TAB_MAP = {
@@ -1629,8 +1630,9 @@ const Dashboard = () => {
   name={dashboardData?.employee?.first_name}
 />
 
-      <div className="mb-5">
+      <div className="mb-5 space-y-4">
         <MyShiftCard />
+        <MultiPunchCard />
       </div>
 
       {/* Location Info */}

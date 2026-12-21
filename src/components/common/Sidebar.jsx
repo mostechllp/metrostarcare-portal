@@ -609,22 +609,41 @@ const Sidebar = ({ isMobile, mobileOpen, setMobileOpen, collapsed, onToggleColla
           })}
 
           {location.pathname.startsWith("/admin") && (
-            <NavLink
-              key="shifts-duty"
-              to="/admin/shifts"
-              title={isCollapsedDesktop ? "Shifts & Duty" : undefined}
-              onClick={() => isMobile && setMobileOpen(false)}
-              className={({ isActive }) =>
-                `flex items-center gap-3 ${itemPad} py-3 mx-2 rounded-xl transition-all duration-200 cursor-pointer whitespace-nowrap overflow-hidden ${
-                  isActive
-                    ? "sidebar-active text-white"
-                    : "text-gray-400 hover:text-white hover:bg-white/10"
-                }`
-              }
-            >
-              <i className="fas fa-business-time w-6 text-lg text-center flex-shrink-0"></i>
-              {showLabels && <span className="truncate">Shifts &amp; Duty</span>}
-            </NavLink>
+            <>
+              <NavLink
+                key="shifts-duty"
+                to="/admin/shifts"
+                title={isCollapsedDesktop ? "Shifts & Duty" : undefined}
+                onClick={() => isMobile && setMobileOpen(false)}
+                className={({ isActive }) =>
+                  `flex items-center gap-3 ${itemPad} py-3 mx-2 rounded-xl transition-all duration-200 cursor-pointer whitespace-nowrap overflow-hidden ${
+                    isActive
+                      ? "sidebar-active text-white"
+                      : "text-gray-400 hover:text-white hover:bg-white/10"
+                  }`
+                }
+              >
+                <i className="fas fa-business-time w-6 text-lg text-center flex-shrink-0"></i>
+                {showLabels && <span className="truncate">Shifts &amp; Duty</span>}
+              </NavLink>
+
+              <NavLink
+                key="multi-punch-review"
+                to="/admin/multi-punch"
+                title={isCollapsedDesktop ? "Multiple Punches" : undefined}
+                onClick={() => isMobile && setMobileOpen(false)}
+                className={({ isActive }) =>
+                  `flex items-center gap-3 ${itemPad} py-3 mx-2 rounded-xl transition-all duration-200 cursor-pointer whitespace-nowrap overflow-hidden ${
+                    isActive
+                      ? "sidebar-active text-white"
+                      : "text-gray-400 hover:text-white hover:bg-white/10"
+                  }`
+                }
+              >
+                <i className="fas fa-fingerprint w-6 text-lg text-center flex-shrink-0"></i>
+                {showLabels && <span className="truncate">Multiple Punches</span>}
+              </NavLink>
+            </>
           )}
         </nav>
       </aside>
