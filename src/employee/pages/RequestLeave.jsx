@@ -19,6 +19,7 @@ import {
 } from "react-icons/fi";
 import { MdCalculate } from "react-icons/md";
 import DateInput from "../../admin/components/common/DateInput";
+import apiClient from "../../utils/apiClient";
 
 // Color mapping for leave types
 const getLeaveTypeColor = (typeName) => {
@@ -125,13 +126,14 @@ const RequestLeave = () => {
   const [localError, setLocalError] = useState("");
   const [isDataReady, setIsDataReady] = useState(false);
   const [isFirstLoad, setIsFirstLoad] = useState(true);
+  const [priorNoticeMap, setPriorNoticeMap] = useState({});
 
   // Fetch leave types on mount
   useEffect(() => {
     dispatch(fetchLeaveTypes());
   }, [dispatch]);
 
-  // Fetch leaves and balance on mount
+  // Fetch leaves, balance, and prior-notice rules on mount
   useEffect(() => {
     const fetchData = async () => {
       console.log(
@@ -142,6 +144,22 @@ const RequestLeave = () => {
       if (employeeId || authState?.user?.employee_id) {
         const result = await dispatch(fetchLeaveBalance());
         console.log("Fetch balance result:", result);
+        try {
+          const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+          const res = await apiClient.get("/employee/leave-balance", {
+            headers: { "X-Timezone": tz },
+          });
+          const list = res.data?.data?.leave_types || [];
+          const map = {};
+          list.forEach((lt) => {
+            if (lt?.id && lt?.prior_notice) {
+              map[String(lt.id)] = lt.prior_notice;
+            }
+          });
+          setPriorNoticeMap(map);
+        } catch {
+          // Fallback to built-in rules below
+        }
       } else {
         console.warn("No employee ID available, skipping balance fetch");
       }
@@ -331,6 +349,22 @@ const RequestLeave = () => {
       setLocalError("Please provide a reason (minimum 10 characters)");
       return false;
     }
+
+    // Prior-notice date validation matching backend rules
+    const startObj = parseDate(formData.start_date);
+    const minStartObj = getMinStartDate();
+    if (startObj && minStartObj) {
+      startObj.setHours(0, 0, 0, 0);
+      minStartObj.setHours(0, 0, 0, 0);
+      if (startObj < minStartObj) {
+        const noticeInfo = getSelectedPriorNotice();
+        setLocalError(
+          noticeInfo?.message ||
+            `Selected date does not meet the minimum prior-notice requirement.`,
+        );
+        return false;
+      }
+    }
     return true;
   };
 
@@ -379,6 +413,88 @@ const RequestLeave = () => {
       await dispatch(fetchLeaveBalance());
       navigate("/employee/leaves");
     }
+  };
+
+  // Resolve prior-notice rules for the currently selected leave type
+  const getSelectedPriorNotice = () => {
+    if (!formData.leave_type_id) return null;
+    const selectedType = leaveTypes.find(
+      (t) => String(t.id) === String(formData.leave_type_id),
+    );
+    const nameLower = String(selectedType?.name || "").toLowerCase();
+    const apiRule = priorNoticeMap[String(formData.leave_type_id)] || {};
+
+    const minMonths =
+      apiRule.min_notice_months ?? (nameLower.includes("annual") ? 3 : null);
+    const minDays =
+      apiRule.min_notice_days ??
+      (nameLower.includes("paid holiday") || /\bph\b/i.test(nameLower)
+        ? 7
+        : null);
+    const cutoffHours =
+      apiRule.cutoff_hours_before_shift ??
+      (nameLower.includes("emergency") ? 1 : null);
+
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    let minDate = new Date(today);
+
+    if (apiRule.min_selectable_date) {
+      const parsed = parseDate(apiRule.min_selectable_date);
+      if (parsed && parsed > minDate) minDate = parsed;
+    } else {
+      if (minMonths && minMonths > 0) {
+        const d = new Date(today);
+        d.setMonth(d.getMonth() + minMonths);
+        if (d > minDate) minDate = d;
+      }
+      if (minDays && minDays > 0) {
+        const d = new Date(today);
+        d.setDate(d.getDate() + minDays);
+        if (d > minDate) minDate = d;
+      }
+    }
+
+    const formattedMinDate = minDate.toLocaleDateString("en-GB", {
+      day: "2-digit",
+      month: "short",
+      year: "numeric",
+    });
+
+    if (minMonths && minMonths > 0) {
+      return {
+        minDate,
+        type: "notice",
+        message: `${selectedType?.name || "Annual Leave"} must be requested at least ${minMonths} months in advance (earliest date: ${formattedMinDate}).`,
+      };
+    }
+    if (minDays && minDays > 0) {
+      return {
+        minDate,
+        type: "notice",
+        message: `${selectedType?.name || "Public Holiday Leave"} must be requested at least ${minDays} days (1 week) in advance (earliest date: ${formattedMinDate}).`,
+      };
+    }
+    if (cutoffHours && cutoffHours > 0) {
+      const shiftLabel = apiRule.shift_start_time
+        ? `your ${apiRule.shift_start_time} shift`
+        : "your scheduled shift";
+      const cutoffLabel = apiRule.cutoff_time
+        ? `before ${apiRule.cutoff_time} `
+        : "";
+      return {
+        minDate,
+        type: "cutoff",
+        message: `${selectedType?.name || "Emergency Leave"} must be submitted ${cutoffLabel}(at least ${cutoffHours} hour${cutoffHours === 1 ? "" : "s"} before ${shiftLabel} starts).`,
+      };
+    }
+
+    return { minDate, type: null, message: null };
+  };
+
+  const getMinStartDate = () => {
+    const info = getSelectedPriorNotice();
+    return info?.minDate || new Date();
   };
 
   // Get balance for selected leave type
@@ -508,14 +624,36 @@ const RequestLeave = () => {
                   const newType = leaveTypes.find(
                     (lt) => lt.id === parseInt(newId),
                   );
-                  setFormData((prev) => ({
-                    ...prev,
-                    leave_type_id: newId,
-                    // Reset claim_salary whenever the selected type changes to/from LOP
-                    claim_salary: isLossOfPay(newType?.name)
-                      ? "0"
-                      : prev.claim_salary,
-                  }));
+                  setFormData((prev) => {
+                    const nextTypeName = String(newType?.name || "").toLowerCase();
+                    const nextRule = priorNoticeMap[String(newId)] || {};
+                    const today = new Date();
+                    today.setHours(0, 0, 0, 0);
+                    const nextMin = new Date(today);
+                    if (nextRule.min_selectable_date) {
+                      const p = parseDate(nextRule.min_selectable_date);
+                      if (p && p > nextMin) nextMin.setTime(p.getTime());
+                    } else if (nextTypeName.includes("annual")) {
+                      nextMin.setMonth(nextMin.getMonth() + 3);
+                    } else if (
+                      nextTypeName.includes("paid holiday") ||
+                      /\bph\b/i.test(nextTypeName)
+                    ) {
+                      nextMin.setDate(nextMin.getDate() + 7);
+                    }
+                    const currentStart = parseDate(prev.start_date);
+                    const resetDates = currentStart && currentStart < nextMin;
+                    return {
+                      ...prev,
+                      leave_type_id: newId,
+                      start_date: resetDates ? "" : prev.start_date,
+                      end_date: resetDates ? "" : prev.end_date,
+                      // Reset claim_salary whenever the selected type changes to/from LOP
+                      claim_salary: isLossOfPay(newType?.name)
+                        ? "0"
+                        : prev.claim_salary,
+                    };
+                  });
                 }}
                 className="w-full px-3.5 py-2.5 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm text-gray-800 dark:text-gray-200 focus:outline-none focus:border-green-500 focus:ring-2 focus:ring-green-500/20 transition-all cursor-pointer"
               >
@@ -531,6 +669,22 @@ const RequestLeave = () => {
               {loadingLeaveTypes && (
                 <p className="text-xs text-gray-400">Loading leave types...</p>
               )}
+              {(() => {
+                const noticeInfo = getSelectedPriorNotice();
+                if (!noticeInfo?.message) return null;
+                return (
+                  <div
+                    className={`mt-1 flex items-start gap-2 rounded-lg px-3 py-2 text-xs border ${
+                      noticeInfo.type === "cutoff"
+                        ? "bg-amber-50 dark:bg-amber-900/20 border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-200"
+                        : "bg-blue-50 dark:bg-blue-900/20 border-blue-200 dark:border-blue-800 text-blue-800 dark:text-blue-200"
+                    }`}
+                  >
+                    <FiAlertCircle className="mt-0.5 flex-shrink-0" />
+                    <span>{noticeInfo.message}</span>
+                  </div>
+                );
+              })()}
             </div>
 
             {/* Date Inputs with Sessions */}
@@ -545,7 +699,7 @@ const RequestLeave = () => {
                   value={formData.start_date}
                   onChange={handleStartDateChange}
                   type="general"
-                  minDate={new Date()}
+                  minDate={getMinStartDate()}
                   className="w-full"
                   placeholder="dd/mm/yyyy"
                 />
