@@ -35,10 +35,7 @@ const Sidebar = ({ isOpen, setIsOpen }) => {
     { path: "/admin/shifts", icon: "fas fa-business-time", label: "Shifts & Duty", module: "attendance" },
     { path: "/admin/documents", icon: "fas fa-file-signature", label: "Documents", module: "documents" },
     { path: "/admin/leaves", icon: "fas fa-calendar-check", label: "Leaves", module: "leaves" },
-    { path: "/admin/task-reports", icon: "fas fa-tasks", label: "Task Reports", module: "reports" },
     { path: "/admin/reports", icon: "fas fa-chart-line", label: "Reports", module: "reports" },
-    { path: "/admin/projects", icon: "fas fa-file", label: "Projects", module: "projects" },
-    { path: "/admin/tasks", icon: "fas fa-tasks", label: "Tasks", module: "projects" }, // Grouped under projects
     { path: "/admin/payroll", icon: "fas fa-file-invoice-dollar", label: "Payroll", module: "payroll" },
     { path: "/admin/role-management", icon: "fas fa-user-shield", label: "Roles", module: "roles" },
     { path: "/admin/settings", icon: "fas fa-gear", label: "Settings", module: "settings" },
