@@ -40,6 +40,9 @@ const ShiftManagement = lazy(() => import("./admin/pages/ShiftManagement"));
 const MultiplePunchReview = lazy(
   () => import("./admin/pages/MultiplePunchReview"),
 );
+const HrAnalyticsReports = lazy(
+  () => import("./admin/pages/HrAnalyticsReports"),
+);
 const Leaves = lazy(() => import("./admin/pages/Leaves"));
 const LeaveTypeManagement = lazy(
   () => import("./admin/pages/LeaveTypeManagement"),
@@ -584,6 +587,7 @@ function App() {
           <Route path="warnings" element={<Warnings />} />
           <Route path="shifts" element={<ShiftManagement />} />
           <Route path="multi-punch" element={<MultiplePunchReview />} />
+          <Route path="hr-analytics" element={<HrAnalyticsReports />} />
 
           <Route path="crm/dashboard" element={<CrmDashboard />} />
           <Route path="crm">
@@ -1086,6 +1090,7 @@ function App() {
           <Route path="warnings" element={<Warnings />} />
           <Route path="shifts" element={<ShiftManagement />} />
           <Route path="multi-punch" element={<MultiplePunchReview />} />
+          <Route path="hr-analytics" element={<HrAnalyticsReports />} />
 
           <Route path="crm/dashboard" element={<CrmDashboard />} />
           <Route path="crm">
