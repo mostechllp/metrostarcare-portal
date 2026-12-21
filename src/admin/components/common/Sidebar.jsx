@@ -32,6 +32,7 @@ const Sidebar = ({ isOpen, setIsOpen }) => {
     { path: "/admin/employees/offboarding", icon: "fas fa-user-minus", label: "Offboarding", module: "offboarding" },
     { path: "/admin/employees", icon: "fas fa-users", label: "Employees", module: "employees" },
     { path: "/admin/attendances", icon: "fas fa-fingerprint", label: "Attendance", module: "attendance" },
+    { path: "/admin/shifts", icon: "fas fa-business-time", label: "Shifts & Duty", module: "attendance" },
     { path: "/admin/documents", icon: "fas fa-file-signature", label: "Documents", module: "documents" },
     { path: "/admin/leaves", icon: "fas fa-calendar-check", label: "Leaves", module: "leaves" },
     { path: "/admin/task-reports", icon: "fas fa-tasks", label: "Task Reports", module: "reports" },

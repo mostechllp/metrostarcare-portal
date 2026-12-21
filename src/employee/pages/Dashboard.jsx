@@ -46,6 +46,7 @@ import { fetchWorkingHours } from "../../admin/store/slices/settingsSlice";
 import LeavesByDepartment from "../components/attendance/LeavesByDepartment";
 import UpcomingReminders from "../../admin/components/dashboard/UpcomingReminders";
 import DailyQuote, { getDailyQuote } from "../components/common/DailyQuote";
+import MyShiftCard from "../components/attendance/MyShiftCard";
 
 // Status tab mapping - assigned goes to its own tab now
 const STATUS_TAB_MAP = {
@@ -1627,6 +1628,10 @@ const Dashboard = () => {
   dateStr={getTodayInTimezone(workTimezone)}
   name={dashboardData?.employee?.first_name}
 />
+
+      <div className="mb-5">
+        <MyShiftCard />
+      </div>
 
       {/* Location Info */}
       {renderLocationInfo()}
