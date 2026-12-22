@@ -412,7 +412,7 @@ function App() {
 
   return (
     <ThemeProvider>
-      <FeatureAnnouncement />
+      {/* <FeatureAnnouncement /> */}
       <Routes>
         {/* Public Routes - No lazy loading for login */}
         <Route path="/" element={<Login />} />
