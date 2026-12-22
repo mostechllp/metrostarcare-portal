@@ -254,6 +254,41 @@ const groupModules = (singles, pathname) => {
         const item = bySlug.get(slug);
         return { ...item, end: EXACT_PATHS.includes(item.path), children: null };
       });
+
+    // Inject custom Admin HRMS links cleanly into their matching parent groups
+    if (pathname.startsWith("/admin")) {
+      if (parent.slug === "grp-attendance") {
+        children.push(
+          {
+            slug: "shifts-duty",
+            label: "Shifts & Duty",
+            path: "/admin/shifts",
+            icon: "fas fa-business-time",
+            end: false,
+            children: null,
+          },
+          {
+            slug: "multi-punch-review",
+            label: "Multiple Punches",
+            path: "/admin/multi-punch",
+            icon: "fas fa-fingerprint",
+            end: false,
+            children: null,
+          },
+        );
+      }
+      if (parent.slug === "grp-reports") {
+        children.push({
+          slug: "hr-analytics-reports",
+          label: "Shift / LOP / OT Reports",
+          path: "/admin/hr-analytics",
+          icon: "fas fa-chart-line",
+          end: false,
+          children: null,
+        });
+      }
+    }
+
     const isActive = children.some(
       (c) => pathname === c.path || (!c.end && pathname.startsWith(`${c.path}/`)),
     );
@@ -607,44 +642,6 @@ const Sidebar = ({ isMobile, mobileOpen, setMobileOpen, collapsed, onToggleColla
               </NavLink>
             );
           })}
-
-          {location.pathname.startsWith("/admin") && (
-            <>
-              <NavLink
-                key="shifts-duty"
-                to="/admin/shifts"
-                title={isCollapsedDesktop ? "Shifts & Duty" : undefined}
-                onClick={() => isMobile && setMobileOpen(false)}
-                className={({ isActive }) =>
-                  `flex items-center gap-3 ${itemPad} py-3 mx-2 rounded-xl transition-all duration-200 cursor-pointer whitespace-nowrap overflow-hidden ${
-                    isActive
-                      ? "sidebar-active text-white"
-                      : "text-gray-400 hover:text-white hover:bg-white/10"
-                  }`
-                }
-              >
-                <i className="fas fa-business-time w-6 text-lg text-center flex-shrink-0"></i>
-                {showLabels && <span className="truncate">Shifts &amp; Duty</span>}
-              </NavLink>
-
-              <NavLink
-                key="multi-punch-review"
-                to="/admin/multi-punch"
-                title={isCollapsedDesktop ? "Multiple Punches" : undefined}
-                onClick={() => isMobile && setMobileOpen(false)}
-                className={({ isActive }) =>
-                  `flex items-center gap-3 ${itemPad} py-3 mx-2 rounded-xl transition-all duration-200 cursor-pointer whitespace-nowrap overflow-hidden ${
-                    isActive
-                      ? "sidebar-active text-white"
-                      : "text-gray-400 hover:text-white hover:bg-white/10"
-                  }`
-                }
-              >
-                <i className="fas fa-fingerprint w-6 text-lg text-center flex-shrink-0"></i>
-                {showLabels && <span className="truncate">Multiple Punches</span>}
-              </NavLink>
-            </>
-          )}
         </nav>
       </aside>
     </>
