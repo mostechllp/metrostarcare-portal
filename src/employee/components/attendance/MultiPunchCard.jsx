@@ -33,8 +33,11 @@ const MultiPunchCard = () => {
     loadSummary();
     const onRefresh = () => loadSummary();
     window.addEventListener("attendance-punches-updated", onRefresh);
-    return () =>
+    const interval = setInterval(loadSummary, 60000);
+    return () => {
       window.removeEventListener("attendance-punches-updated", onRefresh);
+      clearInterval(interval);
+    };
   }, [loadSummary]);
 
   if (loading || !summary) return null;
@@ -54,9 +57,14 @@ const MultiPunchCard = () => {
               {summary.total_punches} punches ({summary.punch_in_count} IN /{" "}
               {summary.punch_out_count} OUT)
             </span>
+            {summary.is_currently_in && (
+              <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-300">
+                ● Currently Working
+              </span>
+            )}
             {summary.has_missing_punch && (
               <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300">
-                Active / Missing OUT ({summary.missing_punch_count})
+                Missing Punch ({summary.missing_punch_count})
               </span>
             )}
           </div>
