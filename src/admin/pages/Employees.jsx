@@ -24,6 +24,7 @@ const Employees = () => {
   // Local state for filtering and pagination
   // ✅ Default to "Active" so only active employees show initially
   const [statusFilter, setStatusFilter] = useState("Active");
+  const [categoryFilter, setCategoryFilter] = useState("all");
   const [searchTerm, setSearchTerm] = useState("");
   const [currentPage, setCurrentPage] = useState(1);
   const [perPage, setPerPage] = useState(10);
@@ -43,6 +44,12 @@ const Employees = () => {
     let filtered = Array.isArray(employees) ? employees : [];
 
     filtered = filtered.filter((emp) => emp.status === statusFilter);
+
+    if (categoryFilter !== "all") {
+      filtered = filtered.filter(
+        (emp) => (emp.employee_category || "non_doctor") === categoryFilter,
+      );
+    }
 
     if (searchTerm) {
       const searchLower = searchTerm.toLowerCase();
@@ -77,7 +84,7 @@ const Employees = () => {
   // Reset to first page when filters change
   useEffect(() => {
     setCurrentPage(1);
-  }, [statusFilter, searchTerm, perPage]);
+  }, [statusFilter, categoryFilter, searchTerm, perPage]);
 
   const handleSearch = (value) => {
     setSearchTerm(value);
@@ -219,6 +226,16 @@ const Employees = () => {
           }}
         />
         <div className="flex flex-col sm:flex-row gap-3 w-full sm:w-auto">
+          <select
+            value={categoryFilter}
+            onChange={(e) => setCategoryFilter(e.target.value)}
+            className="px-3 py-2 rounded-full text-xs md:text-sm border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-200 focus:outline-none focus:ring-2 focus:ring-green-500"
+            title="Filter by Employee Category"
+          >
+            <option value="all">All Categories</option>
+            <option value="doctor">Doctors (8h/day)</option>
+            <option value="non_doctor">Non-Doctors (9h/day)</option>
+          </select>
           <SearchBar
             value={searchTerm}
             onChange={handleSearch}
@@ -256,6 +273,9 @@ const Employees = () => {
                 </th>
                 <th className="px-3 md:px-4 py-2 md:py-3 text-left text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400">
                   DEPARTMENT
+                </th>
+                <th className="px-3 md:px-4 py-2 md:py-3 text-left text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400">
+                  CATEGORY
                 </th>
                 <th className="px-3 md:px-4 py-2 md:py-3 text-left text-[10px] md:text-xs font-semibold text-gray-500 dark:text-gray-400">
                   STATUS
@@ -356,6 +376,22 @@ const Employees = () => {
                       </td>
                       <td className="px-3 md:px-4 py-2 md:py-3 text-xs md:text-sm text-gray-600 dark:text-gray-400">
                         {emp.department}
+                      </td>
+                      <td className="px-3 md:px-4 py-2 md:py-3">
+                        <span
+                          className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] md:text-xs font-semibold whitespace-nowrap ${
+                            emp.employee_category === "doctor"
+                              ? "bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300"
+                              : "bg-gray-100 text-gray-700 dark:bg-gray-700 dark:text-gray-300"
+                          }`}
+                        >
+                          {emp.employee_category === "doctor"
+                            ? "Doctor"
+                            : "Non-Doctor"}
+                          <span className="ml-1 opacity-75">
+                            • {parseFloat(emp.default_daily_hours || (emp.employee_category === "doctor" ? 8 : 9))}h
+                          </span>
+                        </span>
                       </td>
                       <td className="px-3 md:px-4 py-2 md:py-3">
                         <label

@@ -391,6 +391,66 @@ const EmployeeDetailsForm = () => {
 
             <div className="space-y-1.5">
               <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300">
+                Employee Category <span className="text-red-500">*</span>
+              </label>
+              <Controller
+                name="employeeCategory"
+                control={control}
+                defaultValue="non_doctor"
+                render={({ field }) => (
+                  <select
+                    {...field}
+                    value={field.value || "non_doctor"}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      field.onChange(val);
+                      setValue(
+                        "defaultDailyHours",
+                        val === "doctor" ? "8" : "9",
+                        { shouldDirty: true },
+                      );
+                    }}
+                    className="w-full px-4 py-2.5 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl text-gray-900 dark:text-white transition-all duration-200 outline-none focus:border-green-500 focus:ring-4 focus:ring-green-500/10"
+                  >
+                    <option value="non_doctor">
+                      Non-Doctor (9 hrs/day default)
+                    </option>
+                    <option value="doctor">
+                      Doctor (8 hrs/day default)
+                    </option>
+                  </select>
+                )}
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300">
+                Default Daily Working Hours
+              </label>
+              <Controller
+                name="defaultDailyHours"
+                control={control}
+                defaultValue="9"
+                render={({ field }) => (
+                  <input
+                    {...field}
+                    value={field.value ?? "9"}
+                    type="number"
+                    step="0.5"
+                    min="1"
+                    max="24"
+                    placeholder="8 for Doctors, 9 for Non-Doctors"
+                    className="w-full px-4 py-2.5 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl text-gray-900 dark:text-white transition-all duration-200 outline-none focus:border-green-500 focus:ring-4 focus:ring-green-500/10"
+                  />
+                )}
+              />
+              <p className="text-xs text-gray-400 dark:text-gray-500">
+                Auto-set by category (Doctors: 8h, Non-Doctors: 9h)
+              </p>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300">
                 Joining Date
               </label>
               <Controller

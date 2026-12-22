@@ -85,6 +85,13 @@ export const toApiPayload = (form = {}) => {
 
     department_id: form.departmentId ? Number(form.departmentId) : undefined,
     designation_id: form.designationId ? Number(form.designationId) : undefined,
+    employee_category: form.employeeCategory || "non_doctor",
+    default_daily_hours:
+      form.defaultDailyHours !== "" && form.defaultDailyHours != null
+        ? Number(form.defaultDailyHours)
+        : form.employeeCategory === "doctor"
+          ? 8
+          : 9,
 
     organization_id: form.organizationId ?? undefined,
     company_id: form.companyId ?? undefined,
@@ -146,6 +153,13 @@ export const fromApiResponse = (api = {}) => {
     dob: api.dob || "",
     gender: api.gender || "",
     maritalStatus: api.marital_status || "",
+    employeeCategory: api.employee_category || "non_doctor",
+    defaultDailyHours:
+      api.default_daily_hours != null
+        ? String(parseFloat(api.default_daily_hours))
+        : api.employee_category === "doctor"
+          ? "8"
+          : "9",
 
     departmentId:
       user.department_id != null
