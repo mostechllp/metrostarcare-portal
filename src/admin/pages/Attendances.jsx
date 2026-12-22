@@ -1,5 +1,6 @@
 /* eslint-disable react-hooks/exhaustive-deps */
 import { useEffect, useRef, useState, useCallback } from "react";
+import { Link } from "react-router-dom";
 import { useDispatch, useSelector } from "react-redux";
 import SearchBar from "../components/common/SearchBar";
 import EntriesSelector from "../components/common/EntriesSelector";
@@ -527,13 +528,19 @@ const Attendances = () => {
       )}
 
       {/* Header */}
-      <div className="flex flex-wrap justify-between items-center mb-4 md:mb-6">
+      <div className="flex flex-wrap justify-between items-center gap-3 mb-4 md:mb-6">
         <h2 className="text-lg md:text-2xl font-bold gradient-heading bg-clip-text text-transparent flex flex-wrap items-center gap-2">
           Attendance Records
           <span className="text-[10px] md:text-sm bg-green-100 dark:bg-green-900/30 text-green-600 dark:text-green-400 px-2 md:px-3 py-0.5 md:py-1 rounded-full">
             <i className="fas fa-calendar-check mr-1"></i> Daily Log
           </span>
         </h2>
+        <Link
+          to="/admin/multi-punch"
+          className="px-4 py-2 rounded-full text-xs md:text-sm font-semibold bg-green-500 hover:bg-green-600 text-white shadow-sm flex items-center gap-2 transition-colors"
+        >
+          <i className="fas fa-fingerprint"></i> Punch Log &amp; Corrections
+        </Link>
       </div>
 
       {/* Filters */}

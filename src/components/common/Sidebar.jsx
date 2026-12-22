@@ -258,24 +258,14 @@ const groupModules = (singles, pathname) => {
     // Inject custom Admin HRMS links cleanly into their matching parent groups
     if (pathname.startsWith("/admin")) {
       if (parent.slug === "grp-attendance") {
-        children.push(
-          {
-            slug: "shifts-duty",
-            label: "Shifts & Duty",
-            path: "/admin/shifts",
-            icon: "fas fa-business-time",
-            end: false,
-            children: null,
-          },
-          {
-            slug: "multi-punch-review",
-            label: "Multiple Punches",
-            path: "/admin/multi-punch",
-            icon: "fas fa-fingerprint",
-            end: false,
-            children: null,
-          },
-        );
+        children.push({
+          slug: "shifts-duty",
+          label: "Shifts & Duty",
+          path: "/admin/shifts",
+          icon: "fas fa-business-time",
+          end: false,
+          children: null,
+        });
       }
       if (parent.slug === "grp-reports") {
         children.push({

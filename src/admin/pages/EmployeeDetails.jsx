@@ -813,6 +813,23 @@ const EmployeeDetails = () => {
                   <span className="px-2 py-1 bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-400 rounded-full text-xs font-semibold">
                     ID: {currentEmployee.employee_id}
                   </span>
+                  <span
+                    className={`px-2 py-1 rounded-full text-xs font-semibold ${
+                      currentEmployee.employee_category === "doctor"
+                        ? "bg-indigo-100 dark:bg-indigo-900/30 text-indigo-700 dark:text-indigo-300"
+                        : "bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300"
+                    }`}
+                  >
+                    {currentEmployee.employee_category === "doctor"
+                      ? "Doctor"
+                      : "Non-Doctor"}{" "}
+                    •{" "}
+                    {parseFloat(
+                      currentEmployee.default_daily_hours ??
+                        (currentEmployee.employee_category === "doctor" ? 8 : 9),
+                    )}
+                    h/day
+                  </span>
                   {isSkilled() && (
                     <span className="px-2 py-1 bg-purple-100 dark:bg-purple-900/30 text-purple-700 dark:text-purple-400 rounded-full text-xs font-semibold">
                       <FiAward className="inline mr-1" /> Skilled
