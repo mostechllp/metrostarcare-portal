@@ -14,7 +14,7 @@ import Login from "./pages/Login";
 import { ThemeProvider } from "./context/ThemeContext";
 import NotFound from "./pages/NotFound";
 import OnboardingDashboard from "./admin/pages/Onboarding";
-import FeatureAnnouncement from "./components/common/FeatureAnnouncement";
+// import FeatureAnnouncement from "./components/common/FeatureAnnouncement";
 
 // Lazy load layouts with prefetch
 const AdminLayout = lazy(() => import("./shared/layouts/AdminLayout"));
