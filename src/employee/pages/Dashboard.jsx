@@ -1552,10 +1552,11 @@ const Dashboard = () => {
       }
     }
 
-    // 3. Work Duration = Total Elapsed - Total past breaks - Current active break
+    // 3. Work Duration = Total Elapsed - Total past breaks - Current active break - Multi-punch outside gaps
+    const outsideGapMs = Math.max(0, Number(punchStatus?.outside_gap_minutes || 0)) * 60000;
     let workDurationMs = Math.max(
       0,
-      totalElapsedMs - totalBreakMs - currentBreakMs,
+      totalElapsedMs - totalBreakMs - currentBreakMs - outsideGapMs,
     );
 
     const h = Math.floor(workDurationMs / 3600000);
