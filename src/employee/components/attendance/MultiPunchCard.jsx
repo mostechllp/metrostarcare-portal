@@ -1,4 +1,5 @@
 import { useEffect, useState, useCallback } from "react";
+import { useSelector } from "react-redux";
 import apiClient from "../../../utils/apiClient";
 
 const formatMinutes = (mins) => {
@@ -13,6 +14,8 @@ const formatMinutes = (mins) => {
 const MultiPunchCard = () => {
   const [summary, setSummary] = useState(null);
   const [loading, setLoading] = useState(true);
+  const isPunchedIn = useSelector((state) => state.EmpAttendance?.isPunchedIn);
+  const punchOutTime = useSelector((state) => state.EmpAttendance?.punchOutTime);
 
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
@@ -38,7 +41,7 @@ const MultiPunchCard = () => {
       window.removeEventListener("attendance-punches-updated", onRefresh);
       clearInterval(interval);
     };
-  }, [loadSummary]);
+  }, [loadSummary, isPunchedIn, punchOutTime]);
 
   if (loading || !summary) return null;
 
