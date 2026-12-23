@@ -195,7 +195,7 @@ function RoleManagement() {
                                 type="text"
                                 value={newRoleName}
                                 onChange={(e) => setNewRoleName(e.target.value)}
-                                placeholder="e.g. Developer"
+                                placeholder="e.g. Doctor, Head Nurse, HR Manager"
                                 className="w-full px-3 py-2.5 text-sm rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-800 dark:text-gray-200 focus:ring-2 focus:ring-green-500 focus:border-transparent transition-all"
                             />
                         </div>

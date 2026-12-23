@@ -75,7 +75,7 @@ export const AssetFormModal = ({ isOpen, onClose, onSubmit, formData, setFormDat
                   type="text"
                   value={formData.asset_name}
                   onChange={(e) => setFormData({ ...formData, asset_name: e.target.value })}
-                  placeholder="e.g., Dell XPS 15"
+                  placeholder="e.g., Stethoscope / Hospital Laptop"
                   className="w-full px-4 py-2.5 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-green-500/20"
                 />
               </div>
@@ -115,7 +115,7 @@ export const AssetFormModal = ({ isOpen, onClose, onSubmit, formData, setFormDat
                   type="text" 
                   value={formData.brand} 
                   onChange={(e) => setFormData({ ...formData, brand: e.target.value })} 
-                  placeholder="e.g., Dell, Apple, HP" 
+                  placeholder="e.g., Littmann, Philips, HP" 
                   className="w-full px-4 py-2.5 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-green-500/20" 
                 />
               </div>
@@ -126,7 +126,7 @@ export const AssetFormModal = ({ isOpen, onClose, onSubmit, formData, setFormDat
                   type="text" 
                   value={formData.model} 
                   onChange={(e) => setFormData({ ...formData, model: e.target.value })} 
-                  placeholder="e.g., XPS 15 9520" 
+                  placeholder="e.g., Classic III / ProBook 450" 
                   className="w-full px-4 py-2.5 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-green-500/20" 
                 />
               </div>

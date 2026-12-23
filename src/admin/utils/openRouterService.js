@@ -42,11 +42,11 @@ Strict JSON Schema:
   "phone": "Phone number, preferably in international format (e.g. +971 50 123 4567)",
   "nationality": "Select the closest matching country from this exact list: ['United Arab Emirates', 'India', 'Pakistan', 'United Kingdom', 'United States', 'Philippines']. If it matches another country not listed, use that country's proper name.",
   "address": "Residential address/location (e.g. Downtown Dubai, UAE)",
-  "designation": "Extracted or inferred job title / role (e.g. Senior Software Engineer)",
-  "department": "Select the closest matching department from this exact list: ['Engineering', 'Human Resources', 'Marketing', 'Sales', 'Finance', 'Operations']",
-  "skills": "Comma-separated list of top 5-10 key technical and soft skills",
+  "designation": "Extracted or inferred job title / role (e.g. Consultant Physician, Staff Nurse, Lab Technician)",
+  "department": "Select the closest matching department from this exact list: ['General Medicine', 'Cardiology', 'Pediatrics', 'Orthopedics', 'Gynecology & Obstetrics', 'Emergency & Casualty', 'ICU', 'Nursing', 'Pharmacy', 'Laboratory & Diagnostics', 'Radiology', 'Reception & Front Office', 'Human Resources', 'Administration', 'Finance & Billing']",
+  "skills": "Comma-separated list of top 5-10 key clinical, technical and soft skills",
   "experience": "Estimated experience level (e.g. '8 Years' or '3 Years')",
-  "education": "Highest degree obtained (e.g. 'B.Sc. in Computer Science')",
+  "education": "Highest degree obtained (e.g. 'MBBS', 'MD', 'B.Sc. Nursing', 'B.Pharm', 'DMLT')",
   "joiningDate": "Today's date in YYYY-MM-DD format"
 }
 

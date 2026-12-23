@@ -22,7 +22,7 @@ export const AssetTypeModal = ({ isOpen, onClose, onSubmit, typeData, setTypeDat
               type="text"
               value={typeData.name}
               onChange={(e) => setTypeData({ ...typeData, name: e.target.value })}
-              placeholder="e.g., Tablet, Scanner, Router"
+              placeholder="e.g., Medical Device, Staff ID Card, Laptop"
               className="w-full px-4 py-2.5 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-green-500/20"
             />
           </div>
@@ -53,7 +53,7 @@ export const AssetTypeModal = ({ isOpen, onClose, onSubmit, typeData, setTypeDat
               type="text"
               value={typeData.icon}
               onChange={(e) => setTypeData({ ...typeData, icon: e.target.value })}
-              placeholder="laptop, mobile, printer, etc."
+              placeholder="stethoscope, badge, laptop, etc."
               className="w-full px-4 py-2.5 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-green-500/20"
             />
           </div>

@@ -113,7 +113,7 @@ const DepartmentModal = ({ isOpen, onClose, editingDepartment = null }) => {
               name="name"
               value={formData.name}
               onChange={handleChange}
-              placeholder="Enter department name (e.g., HR, IT, Sales)"
+              placeholder="Enter department name (e.g., General Medicine, Nursing, Pharmacy, HR)"
               className="w-full px-4 py-2.5 bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg text-gray-800 dark:text-gray-200 transition-all focus:outline-none focus:border-green-500 focus:ring-2 focus:ring-green-500/20"
               autoFocus
               required

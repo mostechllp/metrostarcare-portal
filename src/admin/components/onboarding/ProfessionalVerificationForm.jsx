@@ -251,9 +251,9 @@ const ProfessionalVerificationForm = () => {
                   placeholder="https://linkedin.com/in/..."
                 />
                 <InputField
-                  label="GitHub URL"
+                  label="Medical Council / Professional Profile URL"
                   name="githubUrl"
-                  placeholder="https://github.com/..."
+                  placeholder="https://..."
                 />
                 <InputField
                   label="Portfolio URL"
