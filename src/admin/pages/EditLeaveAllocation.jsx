@@ -1,7 +1,11 @@
 import { useEffect, useState } from "react";
-import { useDispatch, useSelector } from "react-redux";
+import { useDispatch } from "react-redux";
 import { useParams, Link } from "react-router-dom";
-import { fetchLeaveBalances } from "@admin/store/slices/LeaveSlice";
+import {
+  fetchLeaveBalances,
+  updateLeaveAllocation,
+} from "@admin/store/slices/LeaveSlice";
+import { showToast } from "../../components/common/Toast";
 
 const EditLeaveAllocation = () => {
   const { id } = useParams();
@@ -12,6 +16,7 @@ const EditLeaveAllocation = () => {
   const [leaveRows, setLeaveRows] = useState([]);
   const [photoError, setPhotoError] = useState(false);
   const [fetching, setFetching] = useState(true);
+  const [saving, setSaving] = useState(false);
 
   // Helper: employee photo URL
   const getEmployeePhoto = (emp) => {
@@ -75,16 +80,17 @@ const EditLeaveAllocation = () => {
         // ── Leave type rows ──
         // The API returns an array of { leave_type, allocated, used, balance }
         const rows = Array.isArray(result?.leave_types)
-          ? result.leave_types.map((row) => ({
-              name: row.leave_type || row.name || "Leave",
-              allocated: parseFloat(row.allocated ?? 0) || 0,
-              used: parseFloat(row.used ?? 0) || 0,
-              balance:
-                row.balance != null
-                  ? parseFloat(row.balance)
-                  : (parseFloat(row.allocated ?? 0) || 0) -
-                    (parseFloat(row.used ?? 0) || 0),
-            }))
+          ? result.leave_types.map((row) => {
+              const allocated = parseInt(row.allocated ?? 0, 10) || 0;
+              const used = parseFloat(row.used ?? 0) || 0;
+              return {
+                leave_type_id: row.leave_type_id ?? row.id ?? null,
+                name: row.leave_type || row.name || "Leave",
+                allocated,
+                used,
+                balance: Math.max(0, allocated - used),
+              };
+            })
           : [];
 
         setLeaveRows(rows);
@@ -99,6 +105,71 @@ const EditLeaveAllocation = () => {
 
     run();
   }, [dispatch, id]);
+
+  const handleAllocatedChange = (index, rawValue) => {
+    const parsed = rawValue === "" ? "" : Math.max(0, parseInt(rawValue, 10) || 0);
+    setLeaveRows((prev) =>
+      prev.map((row, idx) => {
+        if (idx !== index) return row;
+        const numericAlloc = parsed === "" ? 0 : parsed;
+        return {
+          ...row,
+          allocated: parsed,
+          balance: Math.max(0, numericAlloc - row.used),
+        };
+      }),
+    );
+  };
+
+  const handleSave = async () => {
+    if (!id) return;
+    const allocations = {};
+    leaveRows.forEach((row) => {
+      if (isLossOfPayType(row.name)) return;
+      if (!row.leave_type_id) return;
+      allocations[row.leave_type_id] = Math.max(0, parseInt(row.allocated, 10) || 0);
+    });
+
+    if (Object.keys(allocations).length === 0) {
+      showToast("No editable leave types found to update.", "error");
+      return;
+    }
+
+    setSaving(true);
+    try {
+      await dispatch(
+        updateLeaveAllocation({
+          employee_id: parseInt(id, 10),
+          allocations,
+        }),
+      ).unwrap();
+      showToast("Leave allocations updated successfully!", "success");
+
+      // Reload latest balances from server
+      const refreshed = await dispatch(
+        fetchLeaveBalances({ employee_id: parseInt(id, 10) }),
+      ).unwrap();
+      if (Array.isArray(refreshed?.leave_types)) {
+        setLeaveRows(
+          refreshed.leave_types.map((row) => {
+            const allocated = parseInt(row.allocated ?? 0, 10) || 0;
+            const used = parseFloat(row.used ?? 0) || 0;
+            return {
+              leave_type_id: row.leave_type_id ?? row.id ?? null,
+              name: row.leave_type || row.name || "Leave",
+              allocated,
+              used,
+              balance: Math.max(0, allocated - used),
+            };
+          }),
+        );
+      }
+    } catch (err) {
+      showToast(err || "Failed to update leave allocations", "error");
+    } finally {
+      setSaving(false);
+    }
+  };
 
   // ── Loading / not-found states ──
   if (fetching) {
@@ -250,13 +321,18 @@ const EditLeaveAllocation = () => {
           </div>
         </div>
 
-        {/* Right Column — Leave Balances (read-only) */}
+        {/* Right Column — Leave Balances (editable) */}
         <div className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg p-4 shadow-sm">
-          <div className="flex items-center gap-2 pb-2 mb-4 border-b border-gray-200 dark:border-gray-700">
-            <i className="fas fa-calendar-alt text-green-500 text-sm"></i>
-            <h3 className="text-sm font-semibold text-gray-800 dark:text-gray-200">
-              Leave Balance for {new Date().getFullYear()}
-            </h3>
+          <div className="flex items-center justify-between pb-2 mb-4 border-b border-gray-200 dark:border-gray-700">
+            <div className="flex items-center gap-2">
+              <i className="fas fa-calendar-alt text-green-500 text-sm"></i>
+              <h3 className="text-sm font-semibold text-gray-800 dark:text-gray-200">
+                Leave Balance for {new Date().getFullYear()}
+              </h3>
+            </div>
+            <span className="text-[11px] text-gray-500 dark:text-gray-400">
+              Edit allocated days & save
+            </span>
           </div>
 
           {leaveRows.length === 0 ? (
@@ -265,14 +341,14 @@ const EditLeaveAllocation = () => {
             </p>
           ) : (
             <div className="space-y-3">
-              {leaveRows.map((row) => {
+              {leaveRows.map((row, idx) => {
                 const isLop = isLossOfPayType(row.name);
 
                 // ── Loss Of Pay → single-line row ──
                 if (isLop) {
                   return (
                     <div
-                      key={row.name}
+                      key={row.leave_type_id ?? row.name}
                       className="flex items-center justify-between px-3 py-2 rounded-xl border border-gray-100 dark:border-gray-700/70 bg-gray-50/40 dark:bg-gray-900/20"
                     >
                       <div className="flex items-center gap-2">
@@ -288,10 +364,10 @@ const EditLeaveAllocation = () => {
                   );
                 }
 
-                // ── Regular leave types → full card with 3 columns ──
+                // ── Regular leave types → full card with editable Allocated input ──
                 return (
                   <div
-                    key={row.name}
+                    key={row.leave_type_id ?? row.name}
                     className="p-3 rounded-xl border border-gray-100 dark:border-gray-700/70 bg-gray-50/40 dark:bg-gray-900/20"
                   >
                     <div className="flex items-center justify-between mb-2">
@@ -303,20 +379,26 @@ const EditLeaveAllocation = () => {
                       </div>
                     </div>
 
-                    <div className="grid grid-cols-3 gap-2">
+                    <div className="grid grid-cols-3 gap-2 items-center">
                       <div className="text-center">
-                        <div className="text-[10px] uppercase tracking-wide text-gray-400">
+                        <label className="block text-[10px] uppercase tracking-wide text-gray-400 mb-1">
                           Allocated
-                        </div>
-                        <div className="text-sm font-semibold text-gray-800 dark:text-gray-200 mt-0.5">
-                          {row.allocated}
-                        </div>
+                        </label>
+                        <input
+                          type="number"
+                          min="0"
+                          step="1"
+                          value={row.allocated}
+                          onChange={(e) => handleAllocatedChange(idx, e.target.value)}
+                          disabled={!row.leave_type_id || saving}
+                          className="w-20 mx-auto text-center px-2 py-1 text-sm font-semibold rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-800 dark:text-gray-100 focus:ring-2 focus:ring-green-500 focus:border-green-500 outline-none disabled:opacity-50"
+                        />
                       </div>
                       <div className="text-center border-x border-gray-100 dark:border-gray-700/70">
                         <div className="text-[10px] uppercase tracking-wide text-gray-400">
                           Used
                         </div>
-                        <div className="text-sm text-gray-600 dark:text-gray-400 mt-0.5">
+                        <div className="text-sm text-gray-600 dark:text-gray-400 mt-1">
                           {row.used}
                         </div>
                       </div>
@@ -325,7 +407,7 @@ const EditLeaveAllocation = () => {
                           Balance
                         </div>
                         <div
-                          className={`text-sm font-semibold mt-0.5 ${
+                          className={`text-sm font-semibold mt-1 ${
                             row.balance < 0
                               ? "text-red-600 dark:text-red-400"
                               : "text-green-600 dark:text-green-400"
@@ -342,14 +424,34 @@ const EditLeaveAllocation = () => {
           )}
 
           {/* Action Buttons */}
-          <div className="flex justify-end pt-4 mt-4 border-t border-gray-200 dark:border-gray-700">
+          <div className="flex flex-wrap justify-between items-center gap-3 pt-4 mt-4 border-t border-gray-200 dark:border-gray-700">
             <Link
               to="/admin/leaves/allocations"
-              className="px-4 py-1.5 rounded-full text-xs font-semibold bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-600 transition-all"
+              className="px-4 py-2 rounded-full text-xs font-semibold bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-600 transition-all"
             >
               <i className="fas fa-arrow-left text-xs mr-1"></i>
               Back to Allocations
             </Link>
+            {leaveRows.some((r) => !isLossOfPayType(r.name) && r.leave_type_id) && (
+              <button
+                type="button"
+                onClick={handleSave}
+                disabled={saving}
+                className="px-5 py-2 rounded-full text-xs font-semibold bg-green-500 hover:bg-green-600 text-white transition-all shadow-sm hover:shadow-md disabled:opacity-60 flex items-center gap-1.5"
+              >
+                {saving ? (
+                  <>
+                    <span className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin"></span>
+                    Saving...
+                  </>
+                ) : (
+                  <>
+                    <i className="fas fa-save text-xs"></i>
+                    Save Allocations
+                  </>
+                )}
+              </button>
+            )}
           </div>
         </div>
       </div>
