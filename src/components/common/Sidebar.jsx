@@ -244,7 +244,9 @@ const groupModules = (singles, pathname) => {
   const bySlug = new Map(singles.map((item) => [item.slug, item]));
   const used = new Set();
 
-  const groups = HOSPITAL_GROUPS.map(({ modules, ...parent }) => {
+  const groups = HOSPITAL_GROUPS.filter(
+    (g) => !HIDDEN_PARENT_MENUS.has(g.slug),
+  ).map(({ modules, ...parent }) => {
     const children = modules
       .filter((slug) => bySlug.has(slug))
       .map((slug) => {
@@ -252,6 +254,31 @@ const groupModules = (singles, pathname) => {
         const item = bySlug.get(slug);
         return { ...item, end: EXACT_PATHS.includes(item.path), children: null };
       });
+
+    // Inject custom Admin HRMS links cleanly into their matching parent groups
+    if (pathname.startsWith("/admin")) {
+      if (parent.slug === "grp-attendance") {
+        children.push({
+          slug: "shifts-duty",
+          label: "Shifts & Duty",
+          path: "/admin/shifts",
+          icon: "fas fa-business-time",
+          end: false,
+          children: null,
+        });
+      }
+      if (parent.slug === "grp-reports") {
+        children.push({
+          slug: "hr-analytics-reports",
+          label: "Shift / LOP / OT Reports",
+          path: "/admin/hr-analytics",
+          icon: "fas fa-chart-line",
+          end: false,
+          children: null,
+        });
+      }
+    }
+
     const isActive = children.some(
       (c) => pathname === c.path || (!c.end && pathname.startsWith(`${c.path}/`)),
     );
@@ -271,7 +298,28 @@ const ALL_PARENT_CHILD_SLUGS = Object.values(PARENT_MENU_CONFIG).flatMap((c) =>
 
 const MODULE_ORDER = { dashboard: 1 };
 const HIDDEN_FOR_ADMIN = ["my-leaves", "my-tasks", "my-warnings", "my-subscription"];
-const ALWAYS_SHOWN_MODULES = ["projects", "project-tasks"];
+const ALWAYS_SHOWN_MODULES = [];
+const HIDDEN_PARENT_MENUS = new Set([
+  "grp-duties",
+  "grp-meetings",
+  "crm",
+  "subscriptions",
+  "accounts",
+]);
+const HIDDEN_MODULES = new Set([
+  "projects",
+  "project-tasks",
+  "task-reports",
+  "my-tasks",
+  "meetings",
+  "my-meetings",
+  "subscriptions",
+  "subscriptions-plans",
+  "subscriptions-subscribers",
+  "my-subscription",
+  "crm",
+  "accounts",
+]);
 
 const Sidebar = ({ isMobile, mobileOpen, setMobileOpen, collapsed, onToggleCollapse }) => {
   const [expandedMenus, setExpandedMenus] = useState({});
@@ -307,6 +355,7 @@ const Sidebar = ({ isMobile, mobileOpen, setMobileOpen, collapsed, onToggleColla
         mod.status === "active" &&
         activeRouteMap[mod.slug] &&
         hasReadPermission(mod.slug) &&
+        !HIDDEN_MODULES.has(mod.slug) &&
         !(isAdmin && HIDDEN_FOR_ADMIN.includes(mod.slug)),
     )
     .map((mod) => mod.slug);
@@ -317,6 +366,7 @@ const Sidebar = ({ isMobile, mobileOpen, setMobileOpen, collapsed, onToggleColla
     const standaloneItems = [];
 
     Object.entries(PARENT_MENU_CONFIG).forEach(([parentKey, config]) => {
+      if (HIDDEN_PARENT_MENUS.has(parentKey)) return;
       if (!canAccessParent(config)) return;
 
       const mapChildren = (children) =>

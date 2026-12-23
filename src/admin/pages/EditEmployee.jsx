@@ -105,6 +105,8 @@ const EditEmployee = () => {
       department_id: "",
       employee_id: "",
       type: "employee",
+      employee_category: "non_doctor",
+      default_daily_hours: "9",
       joining_date: "",
       currency: "INR",
       payment_cycle: "Monthly",
@@ -430,6 +432,13 @@ const EditEmployee = () => {
         "type",
         currentEmployee.user?.type || currentEmployee.type || "employee",
       );
+      const empCategory = currentEmployee.employee_category || "non_doctor";
+      setValue("employee_category", empCategory);
+      setValue(
+        "default_daily_hours",
+        currentEmployee.default_daily_hours ??
+          (empCategory === "doctor" ? "8" : "9"),
+      );
       setValue(
         "joining_date",
         convertToDisplayDate(currentEmployee.joining_date),
@@ -704,6 +713,13 @@ const EditEmployee = () => {
       setValue(
         "type",
         currentEmployee.user?.type || currentEmployee.type || "employee",
+      );
+      const empCategory = currentEmployee.employee_category || "non_doctor";
+      setValue("employee_category", empCategory);
+      setValue(
+        "default_daily_hours",
+        currentEmployee.default_daily_hours ??
+          (empCategory === "doctor" ? "8" : "9"),
       );
       setValue(
         "joining_date",
@@ -1150,6 +1166,15 @@ const EditEmployee = () => {
     }
 
     formData.append("type", data.type);
+    formData.append(
+      "employee_category",
+      data.employee_category || "non_doctor",
+    );
+    formData.append(
+      "default_daily_hours",
+      data.default_daily_hours ||
+        (data.employee_category === "doctor" ? "8" : "9"),
+    );
     formData.append("gender", data.gender || "");
     formData.append("nationality", data.nationality || "");
     formData.append("marital_status", data.marital_status || "");
@@ -1836,6 +1861,62 @@ const EditEmployee = () => {
                           type="text"
                           className="w-full px-3 md:px-4 py-2 md:py-3 bg-[var(--surface2)] border border-[var(--border)] rounded-lg text-sm md:text-base text-[var(--text)] placeholder:text-[var(--muted)]"
                           placeholder="Enter last name"
+                        />
+                      )}
+                    />
+                  </div>
+
+                  {/* Employee Category */}
+                  <div>
+                    <label className="block text-xs md:text-sm font-semibold text-[var(--text)] mb-1 md:mb-2">
+                      <i className="fas fa-user-md text-green-500 mr-1"></i>{" "}
+                      Employee Category <span className="text-red-500">*</span>
+                    </label>
+                    <Controller
+                      name="employee_category"
+                      control={control}
+                      render={({ field }) => (
+                        <select
+                          {...field}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            field.onChange(val);
+                            setValue(
+                              "default_daily_hours",
+                              val === "doctor" ? "8" : "9",
+                            );
+                          }}
+                          className="w-full px-3 md:px-4 py-2 md:py-3 bg-[var(--surface2)] border border-[var(--border)] rounded-lg text-sm md:text-base text-[var(--text)] focus:border-green-500"
+                        >
+                          <option value="non_doctor">
+                            Non-Doctor (9 hrs/day default)
+                          </option>
+                          <option value="doctor">
+                            Doctor (8 hrs/day default)
+                          </option>
+                        </select>
+                      )}
+                    />
+                  </div>
+
+                  {/* Default Daily Working Hours */}
+                  <div>
+                    <label className="block text-xs md:text-sm font-semibold text-[var(--text)] mb-1 md:mb-2">
+                      <i className="fas fa-clock text-green-500 mr-1"></i>{" "}
+                      Default Daily Working Hours
+                    </label>
+                    <Controller
+                      name="default_daily_hours"
+                      control={control}
+                      render={({ field }) => (
+                        <input
+                          {...field}
+                          type="number"
+                          step="0.5"
+                          min="1"
+                          max="24"
+                          className="w-full px-3 md:px-4 py-2 md:py-3 bg-[var(--surface2)] border border-[var(--border)] rounded-lg text-sm md:text-base text-[var(--text)] placeholder:text-[var(--muted)] focus:border-green-500"
+                          placeholder="8 for Doctors, 9 for Non-Doctors"
                         />
                       )}
                     />

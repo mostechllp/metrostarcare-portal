@@ -32,6 +32,9 @@ export const fromApiPolicy = (p = {}) => ({
   enable_carry_forward: Boolean(p.enable_carry_forward),
   unlimited_carry_forward: Boolean(p.unlimited_carry_forward),
   maximum_carry_forward: p.maximum_carry_forward ?? "",
+  min_notice_months: p.min_notice_months ?? "",
+  min_notice_days: p.min_notice_days ?? "",
+  cutoff_hours_before_shift: p.cutoff_hours_before_shift ?? "",
   status: p.status === false ? false : true,
   created_at: p.created_at,
   updated_at: p.updated_at,
@@ -61,6 +64,19 @@ export const toApiPolicy = (form = {}) => {
       ? null
       : enableCF
         ? Number(form.maximum_carry_forward) || 0
+        : null,
+    min_notice_months:
+      form.min_notice_months !== "" && form.min_notice_months != null
+        ? Number(form.min_notice_months)
+        : null,
+    min_notice_days:
+      form.min_notice_days !== "" && form.min_notice_days != null
+        ? Number(form.min_notice_days)
+        : null,
+    cutoff_hours_before_shift:
+      form.cutoff_hours_before_shift !== "" &&
+      form.cutoff_hours_before_shift != null
+        ? Number(form.cutoff_hours_before_shift)
         : null,
     status: form.status !== false,
   };

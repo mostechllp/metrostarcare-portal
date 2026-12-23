@@ -14,7 +14,7 @@ import Login from "./pages/Login";
 import { ThemeProvider } from "./context/ThemeContext";
 import NotFound from "./pages/NotFound";
 import OnboardingDashboard from "./admin/pages/Onboarding";
-import FeatureAnnouncement from "./components/common/FeatureAnnouncement";
+// import FeatureAnnouncement from "./components/common/FeatureAnnouncement";
 
 // Lazy load layouts with prefetch
 const AdminLayout = lazy(() => import("./shared/layouts/AdminLayout"));
@@ -36,6 +36,13 @@ const Agreements = lazy(() => import("./admin/pages/Agreements"));
 const AddAgreement = lazy(() => import("./admin/pages/AddAgreement"));
 const EditAgreement = lazy(() => import("./admin/pages/EditAgreement"));
 const Attendances = lazy(() => import("./admin/pages/Attendances"));
+const ShiftManagement = lazy(() => import("./admin/pages/ShiftManagement"));
+const MultiplePunchReview = lazy(
+  () => import("./admin/pages/MultiplePunchReview"),
+);
+const HrAnalyticsReports = lazy(
+  () => import("./admin/pages/HrAnalyticsReports"),
+);
 const Leaves = lazy(() => import("./admin/pages/Leaves"));
 const LeaveTypeManagement = lazy(
   () => import("./admin/pages/LeaveTypeManagement"),
@@ -405,7 +412,7 @@ function App() {
 
   return (
     <ThemeProvider>
-      <FeatureAnnouncement />
+      {/* <FeatureAnnouncement /> */}
       <Routes>
         {/* Public Routes - No lazy loading for login */}
         <Route path="/" element={<Login />} />
@@ -578,6 +585,9 @@ function App() {
           <Route path="role-management" element={<RoleManagement />} />
           <Route path="modules" element={<ModuleManagement />} />
           <Route path="warnings" element={<Warnings />} />
+          <Route path="shifts" element={<ShiftManagement />} />
+          <Route path="multi-punch" element={<MultiplePunchReview />} />
+          <Route path="hr-analytics" element={<HrAnalyticsReports />} />
 
           <Route path="crm/dashboard" element={<CrmDashboard />} />
           <Route path="crm">
@@ -1078,6 +1088,9 @@ function App() {
             element={<EditCompany />}
           />
           <Route path="warnings" element={<Warnings />} />
+          <Route path="shifts" element={<ShiftManagement />} />
+          <Route path="multi-punch" element={<MultiplePunchReview />} />
+          <Route path="hr-analytics" element={<HrAnalyticsReports />} />
 
           <Route path="crm/dashboard" element={<CrmDashboard />} />
           <Route path="crm">

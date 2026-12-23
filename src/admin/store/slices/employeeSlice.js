@@ -280,6 +280,8 @@ const employeeSlice = createSlice({
             designation: emp.user?.designation?.name || "-",
             department: emp.user?.department?.name || "-",
             company: emp.user?.company?.name || "-",
+            employee_category: emp.employee_category || "non_doctor",
+            default_daily_hours: emp.default_daily_hours ?? (emp.employee_category === "doctor" ? 8 : 9),
             avatar: avatarValue,
             raw: emp,
           };
@@ -327,6 +329,8 @@ const employeeSlice = createSlice({
             designation: emp.user?.designation?.name || "-",
             department: emp.user?.department?.name || "-",
             company: emp.user?.company?.name || "-",
+            employee_category: emp.employee_category || "non_doctor",
+            default_daily_hours: emp.default_daily_hours ?? (emp.employee_category === "doctor" ? 8 : 9),
             avatar: avatarValue,
             raw: emp,
           };

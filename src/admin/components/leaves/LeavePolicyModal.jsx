@@ -22,6 +22,9 @@ const emptyForm = {
   enable_carry_forward: false,
   unlimited_carry_forward: false,
   maximum_carry_forward: "",
+  min_notice_months: "",
+  min_notice_days: "",
+  cutoff_hours_before_shift: "",
   status: true,
 };
 
@@ -57,6 +60,9 @@ const LeavePolicyModal = ({ isOpen, onClose, editingPolicy = null }) => {
         enable_carry_forward: !!editingPolicy.enable_carry_forward,
         unlimited_carry_forward: !!editingPolicy.unlimited_carry_forward,
         maximum_carry_forward: editingPolicy.maximum_carry_forward ?? "",
+        min_notice_months: editingPolicy.min_notice_months ?? "",
+        min_notice_days: editingPolicy.min_notice_days ?? "",
+        cutoff_hours_before_shift: editingPolicy.cutoff_hours_before_shift ?? "",
         status: editingPolicy.status !== false,
       });
     } else {
@@ -342,6 +348,64 @@ const LeavePolicyModal = ({ isOpen, onClose, editingPolicy = null }) => {
                 )}
               </>
             )}
+
+            {/* Prior-Notice & Cutoff Restrictions */}
+            <div className="md:col-span-2 pt-3 border-t border-gray-200 dark:border-gray-700">
+              <p className="text-xs md:text-sm font-bold text-gray-700 dark:text-gray-200 mb-3 flex items-center gap-2">
+                <i className="fas fa-clock text-green-500"></i>
+                Prior-Notice &amp; Shift Cutoff Rules (Optional)
+              </p>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div>
+                  <label className="block text-xs font-semibold text-gray-600 dark:text-gray-300 mb-1">
+                    Min Notice (Months)
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    max="12"
+                    value={form.min_notice_months}
+                    onChange={(e) =>
+                      handleChange("min_notice_months", e.target.value)
+                    }
+                    className="w-full px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm"
+                    placeholder="e.g. 3 (Annual)"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-gray-600 dark:text-gray-300 mb-1">
+                    Min Notice (Days)
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    max="365"
+                    value={form.min_notice_days}
+                    onChange={(e) =>
+                      handleChange("min_notice_days", e.target.value)
+                    }
+                    className="w-full px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm"
+                    placeholder="e.g. 7 (PH Leave)"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-gray-600 dark:text-gray-300 mb-1">
+                    Cutoff Before Shift (Hrs)
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    max="24"
+                    value={form.cutoff_hours_before_shift}
+                    onChange={(e) =>
+                      handleChange("cutoff_hours_before_shift", e.target.value)
+                    }
+                    className="w-full px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm"
+                    placeholder="e.g. 1 (Emergency)"
+                  />
+                </div>
+              </div>
+            </div>
 
             {/* Status */}
             <div>

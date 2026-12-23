@@ -46,6 +46,8 @@ import { fetchWorkingHours } from "../../admin/store/slices/settingsSlice";
 import LeavesByDepartment from "../components/attendance/LeavesByDepartment";
 import UpcomingReminders from "../../admin/components/dashboard/UpcomingReminders";
 import DailyQuote, { getDailyQuote } from "../components/common/DailyQuote";
+import MyShiftCard from "../components/attendance/MyShiftCard";
+import MultiPunchCard from "../components/attendance/MultiPunchCard";
 
 // Status tab mapping - assigned goes to its own tab now
 const STATUS_TAB_MAP = {
@@ -198,6 +200,8 @@ const Dashboard = () => {
   const isPunchedInFromStatus = punchStatus?.is_punched_in;
   const isPunchedOutFromStatus = punchStatus?.is_punched_out;
   const canPunchInFromStatus = punchStatus?.can_punch_in;
+  const hasPendingPunchOut = punchStatus?.has_pending_punch_out === true;
+  const pendingPunchOutDateFromStatus = punchStatus?.pending_punch_out_date || null;
   const isExemptFromLate = punchStatus?.exempt_from_late === true;
   const isLateFromStatus =
     hasLeaveToday || isExemptFromLate
@@ -690,11 +694,15 @@ const Dashboard = () => {
         localStorage.removeItem("attendance-break-history");
 
         await dispatch(fetchDashboardData());
+        await dispatch(fetchPunchStatus());
+        window.dispatchEvent(new CustomEvent("attendance-punches-updated"));
 
-        showToastMessage(
-          "Task report has been saved! You can view it in Task Reports section.",
-          "success",
-        );
+        if (punchOutData?.tasks_completed?.trim()) {
+          showToastMessage(
+            "Task report has been saved! You can view it in Task Reports section.",
+            "success",
+          );
+        }
       } else {
         showToastMessage(result.payload || "Punch out failed", "error");
       }
@@ -704,6 +712,12 @@ const Dashboard = () => {
   // Handle Punch In/Out
   const handlePunch = async () => {
     if (!isActuallyPunchedIn) {
+      if (hasPendingPunchOut && pendingPunchOutDateFromStatus) {
+        setPendingPunchDate(pendingPunchOutDateFromStatus);
+        setShowPendingModal(true);
+        return;
+      }
+
       if (hasLeaveToday) {
         showToastMessage(
           "You have applied for leave today. Punch-in is not permitted.",
@@ -1378,6 +1392,7 @@ const Dashboard = () => {
   // Determine if button should be disabled
   const isButtonDisabled = () => {
     if (loading || isSubmitting || punchStatusLoading) return true;
+    if (hasPendingPunchOut && !isActuallyPunchedIn) return false;
     if (hasLeaveToday && !isActuallyPunchedIn) return true;
     if (isWaitingForApproval) return true;
     if (!isActuallyPunchedIn && isLatePending) return true;
@@ -1388,6 +1403,8 @@ const Dashboard = () => {
   // Get button text
   const getButtonText = () => {
     if (loading || isSubmitting || punchStatusLoading) return "Processing...";
+    if (hasPendingPunchOut && !isActuallyPunchedIn)
+      return "Complete Pending Punch Out";
     if (hasLeaveToday && !isActuallyPunchedIn) return "On Leave Today";
     if (isWaitingForApproval || (!isActuallyPunchedIn && isLatePending))
       return "Pending HR Approval";
@@ -1397,6 +1414,12 @@ const Dashboard = () => {
 
   // Get status display
   const getStatusDisplay = () => {
+    if (hasPendingPunchOut && !isActuallyPunchedIn) {
+      return {
+        text: `Pending Punch Out (${pendingPunchOutDateFromStatus})`,
+        color: "text-amber-500",
+      };
+    }
     if (hasLeaveToday && !isActuallyPunchedIn) {
       return { text: "On Leave Today", color: "text-amber-500" };
     }
@@ -1529,10 +1552,11 @@ const Dashboard = () => {
       }
     }
 
-    // 3. Work Duration = Total Elapsed - Total past breaks - Current active break
+    // 3. Work Duration = Total Elapsed - Total past breaks - Current active break - Multi-punch outside gaps
+    const outsideGapMs = Math.max(0, Number(punchStatus?.outside_gap_minutes || 0)) * 60000;
     let workDurationMs = Math.max(
       0,
-      totalElapsedMs - totalBreakMs - currentBreakMs,
+      totalElapsedMs - totalBreakMs - currentBreakMs - outsideGapMs,
     );
 
     const h = Math.floor(workDurationMs / 3600000);
@@ -1628,8 +1652,42 @@ const Dashboard = () => {
   name={dashboardData?.employee?.first_name}
 />
 
+      <div className="mb-5 space-y-4">
+        <MyShiftCard />
+        <MultiPunchCard />
+      </div>
+
       {/* Location Info */}
       {renderLocationInfo()}
+
+      {/* ─── Pending Previous Day Punch-Out Banner ─────────────── */}
+      {hasPendingPunchOut && !isActuallyPunchedIn && (
+        <div className="bg-amber-500/10 border border-amber-500/30 text-amber-900 dark:text-amber-100 rounded-xl p-4 mb-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 shadow-sm">
+          <div className="flex items-start gap-3">
+            <div className="w-10 h-10 rounded-xl bg-amber-500/20 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
+              <i className="fas fa-exclamation-triangle text-lg"></i>
+            </div>
+            <div>
+              <div className="font-bold text-sm">
+                Pending Punch-Out from {pendingPunchOutDateFromStatus}
+              </div>
+              <p className="text-xs text-amber-800 dark:text-amber-300 mt-0.5">
+                You forgot to punch out on {pendingPunchOutDateFromStatus}. Complete it before starting today&apos;s punch-in.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setPendingPunchDate(pendingPunchOutDateFromStatus);
+              setShowPendingModal(true);
+            }}
+            className="px-4 py-2 rounded-full bg-amber-500 hover:bg-amber-600 text-white text-xs font-semibold shrink-0 transition-colors"
+          >
+            Complete Punch Out
+          </button>
+        </div>
+      )}
 
       {/* ─── Late Punch-In Status Banners ───────────────────────── */}
       {isLateApproved && (
