@@ -581,6 +581,14 @@ const attendanceSlice = createSlice({
         state.isPunchedIn = false;
         state.punchOutTime = action.payload.punch_out;
         state.error = null;
+        if (state.punchStatus) {
+          state.punchStatus = {
+            ...state.punchStatus,
+            has_pending_punch_out: false,
+            pending_punch_out_date: null,
+            can_punch_in: !state.punchStatus.has_leave_today,
+          };
+        }
       })
       .addCase(pendingPunchOut.rejected, (state, action) => {
         state.loading = false;
