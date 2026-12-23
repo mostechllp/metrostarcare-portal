@@ -14,6 +14,7 @@ import {
   fetchMyWarnings,
   fetchMyWarningById,
   setCurrentPage,
+  setFilters,
   clearCurrentWarning,
 } from "../store/slices/employeeWarningSlice";
 
@@ -61,8 +62,7 @@ const EmployeeWarnings = () => {
     const t = setTimeout(() => {
       if (searchInput !== filters.search) {
         dispatch(
-          // reuse the same setFilters action from the employee warning slice
-          require("../store/slices/employeeWarningSlice").setFilters({
+          setFilters({
             search: searchInput,
           }),
         );
