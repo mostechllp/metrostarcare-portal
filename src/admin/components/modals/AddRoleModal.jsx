@@ -89,7 +89,7 @@ const AddRoleModal = ({ isOpen, onClose, onCreated }) => {
                 type="text"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                placeholder="e.g. HR Manager, Team Lead, Accountant"
+                placeholder="e.g. Doctor, Nursing Supervisor, HR Manager"
                 autoFocus
                 className="w-full px-4 py-2.5 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-xl text-gray-900 dark:text-white placeholder:text-gray-400 dark:placeholder:text-gray-500 outline-none focus:border-green-500 focus:ring-4 focus:ring-green-500/10 transition-all"
               />

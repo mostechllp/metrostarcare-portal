@@ -608,7 +608,7 @@ const OnboardingReview = () => {
                     value: professionalVerification.linkedInUrl,
                   },
                   {
-                    label: "GitHub",
+                    label: "Professional Profile",
                     value: professionalVerification.githubUrl,
                   },
                   {
