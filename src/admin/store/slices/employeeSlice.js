@@ -270,6 +270,8 @@ const employeeSlice = createSlice({
 
           return {
             id: emp.id,
+            user_id: emp.user_id ?? emp.user?.id ?? null,
+            employee_id: emp.employee_id ?? null,
             name: [emp.first_name, emp.last_name].filter(Boolean).join(" "),
             status:
               emp.user?.status === "active"
@@ -319,6 +321,8 @@ const employeeSlice = createSlice({
 
           return {
             id: emp.id,
+            user_id: emp.user_id ?? emp.user?.id ?? null,
+            employee_id: emp.employee_id ?? null,
             name: [emp.first_name, emp.last_name].filter(Boolean).join(" "),
             status:
               emp.user?.status === "active"

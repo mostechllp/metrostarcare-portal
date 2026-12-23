@@ -350,7 +350,9 @@ const Attendances = () => {
   // Handle employee selection from dropdown
   const handleEmployeeSelect = (employee) => {
     if (employee) {
-      setSelectedEmployeeId(employee.id.toString());
+      const userId =
+        employee.user_id ?? employee.raw?.user_id ?? employee.raw?.user?.id ?? employee.id;
+      setSelectedEmployeeId(String(userId));
       setEmployeeSearchTerm(employee.name || "");
     } else {
       setSelectedEmployeeId("");
