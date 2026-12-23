@@ -19,16 +19,19 @@ const ManualAttendanceModal = ({ isOpen, onClose, onSubmit, submitting }) => {
     (state) => state.employees,
   );
 
-  // ✅ Employee options for SearchableSelect
+  // ✅ Employee options for SearchableSelect (value MUST be users.id for attendance_logs.userid)
   const employeeOptions = useMemo(
     () =>
       (Array.isArray(employees) ? employees : [])
-        .filter((emp) => emp && emp.id)
         .map((emp) => {
+          const userId = emp?.user_id ?? emp?.raw?.user_id ?? emp?.raw?.user?.id;
+          if (!emp || !userId) return null;
           const name = emp.name || "Unnamed";
-          const label = emp.employee_id ? `${name} (${emp.employee_id})` : name;
-          return { value: String(emp.id), label };
+          const code = emp.employee_id ?? emp.raw?.employee_id;
+          const label = code ? `${name} (${code})` : name;
+          return { value: String(userId), label };
         })
+        .filter(Boolean)
         .sort((a, b) =>
           a.label.localeCompare(b.label, undefined, { sensitivity: "base" }),
         ),

@@ -68,7 +68,7 @@ const AddDepartmentModal = ({ isOpen, onClose, onCreated }) => {
             <input
               type="text"
               autoFocus
-              placeholder="e.g. Engineering"
+              placeholder="e.g. General Medicine, Nursing, Pharmacy"
               {...register("name", { required: "Department name is required" })}
               className={`w-full px-3.5 py-2.5 bg-white dark:bg-gray-900 border rounded-lg text-sm text-gray-900 dark:text-white outline-none transition-all ${
                 errors.name

@@ -73,7 +73,7 @@ const AddDesignationModal = ({ isOpen, onClose, onCreated }) => {
             <input
               type="text"
               autoFocus
-              placeholder="e.g. Senior Software Engineer"
+              placeholder="e.g. Consultant Physician, Staff Nurse"
               {...register("name", {
                 required: "Designation name is required",
               })}

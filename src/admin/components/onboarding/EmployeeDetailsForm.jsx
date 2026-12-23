@@ -483,14 +483,14 @@ const EmployeeDetailsForm = () => {
               <InputField
                 label="Key Skills"
                 name="skills"
-                placeholder="React, Tailwind, Node.js etc."
+                placeholder="e.g. Patient Care, ICU, Clinical Diagnosis, Pharmacy"
               />
             </div>
             <div className="md:col-span-2">
               <InputField
                 label="Highest Education"
                 name="education"
-                placeholder="University Degree etc."
+                placeholder="e.g. MBBS, B.Sc. Nursing, B.Pharm"
               />
             </div>
 

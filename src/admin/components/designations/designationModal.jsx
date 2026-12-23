@@ -134,7 +134,7 @@ const DesignationModal = ({ isOpen, onClose, editingDesignation }) => {
               name="name"
               value={formData.name}
               onChange={handleChange}
-              placeholder="Enter designation name (e.g., Manager, Driver)"
+              placeholder="Enter designation name (e.g., Consultant Doctor, Staff Nurse)"
               className="w-full px-4 py-2.5 bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg text-gray-800 dark:text-gray-200 transition-all focus:outline-none focus:border-green-500 focus:ring-2 focus:ring-green-500/20"
               autoFocus
               required
@@ -155,7 +155,7 @@ const DesignationModal = ({ isOpen, onClose, editingDesignation }) => {
                 </p>
                 <p className="text-[10px] text-blue-500 dark:text-blue-400 mt-1">
                   <i className="fas fa-info-circle mr-1"></i>
-                  e.g. Delivery Man, Salesperson
+                  e.g. Ambulance Driver, Home Care Staff
                 </p>
               </div>
               <button

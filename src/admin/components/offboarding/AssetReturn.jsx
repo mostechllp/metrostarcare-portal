@@ -531,7 +531,7 @@ const AssetReturn = () => {
                 <label className="block text-xs font-bold text-gray-500 dark:text-gray-400 uppercase mb-1">Asset Name *</label>
                 <input
                   type="text"
-                  placeholder="e.g., MacBook Pro"
+                  placeholder="e.g., Staff ID Card / Hospital Laptop"
                   value={newAsset.name}
                   onChange={(e) => setNewAsset({ ...newAsset, name: e.target.value })}
                   className="w-full px-4 py-2 bg-gray-50 dark:bg-gray-900 border rounded-lg text-sm focus:ring-2 focus:ring-green-500 outline-none"

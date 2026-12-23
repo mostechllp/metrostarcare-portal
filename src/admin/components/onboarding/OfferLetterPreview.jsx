@@ -179,7 +179,7 @@ const OfferLetterPreview = () => {
     const cycle = (paymentCycle || "Monthly").toLowerCase();
     const title = designation || "[Job Title]";
     const name = empName || "[Candidate Name]";
-    const dept = department || "Software Development";
+    const dept = department || "Hospital Operations";
 
     return `# Offer of Employment - ${title}
 
@@ -215,13 +215,12 @@ Your employment will initially be on a probation period of three (3) months. Dur
 
 As a ${title} at Metrostarcare, your key duties and responsibilities include:
 
-- Assisting in designing, developing, and maintaining websites and web applications based on requirements.
-- Working with latest technologies under the guidance of senior developers.
-- Assisting in project development, testing, debugging, and deployment of applications.
-- Collaborating with designers and developers to convert UI/UX designs into responsive web pages.
-- Learning and implementing best coding practices and maintaining proper documentation.
-- Troubleshooting issues and assisting in optimizing websites for performance and security.
-- Participating in team discussions, project planning, and development activities.
+- Providing professional duties and patient-care/operational support in the ${dept} department as assigned.
+- Following hospital protocols, clinical/safety guidelines, and quality assurance standards.
+- Collaborating effectively with doctors, nurses, and multidisciplinary hospital teams.
+- Maintaining accurate documentation, records, and timely shift handovers.
+- Assisting in departmental workflows, compliance audits, and continuous service improvement.
+- Participating in staff briefings, training sessions, and quality initiatives.
 
 ## Acknowledgment and Acceptance
 
@@ -269,8 +268,8 @@ ANNEXURES
 
 ### B.1 - Ownership of Work
 
-- All work, designs, content, or materials produced during your employment remain the exclusive property of Mostech Business Solutions.
-- This includes work for clients handled by you during employment.
+- All records, documents, protocols, and materials created during your employment remain the exclusive property of Metrostarcare Hospital.
+- This includes patient care documentation and institutional processes handled by you during employment.
 
 ### B.2 - Confidentiality Obligations
 
@@ -591,7 +590,7 @@ ANNEXURES
         doc.setFontSize(9);
         doc.setTextColor(90, 90, 90);
         doc.text(
-          "Mostech Business Solutions (MOS)",
+          "Metrostarcare Hospital",
           pageWidth / 2,
           titleY + 5,
           { align: "center" },
@@ -781,9 +780,9 @@ ANNEXURES
         </head>
         <body>
           <div class="letterhead">
-            <img src="/fav-light.png" alt="Mostech Business Solutions" />
+            <img src="/fav-light.png" alt="Metrostarcare Hospital" />
             <h1>Offer of Employment</h1>
-            <div class="company">Mostech Business Solutions (MOS)</div>
+            <div class="company">Metrostarcare Hospital</div>
           </div>
           <div class="content">
             ${html}
@@ -823,7 +822,7 @@ ANNEXURES
               onChange={(e) => setTemplate(e.target.value)}
               className="w-full px-4 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-xl text-sm"
             >
-              <option value="standard">Standard MOS (Multi-page)</option>
+              <option value="standard">Standard Hospital (Multi-page)</option>
               <option value="modern">Modern</option>
             </select>
           </div>

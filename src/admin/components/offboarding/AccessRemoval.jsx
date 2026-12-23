@@ -132,7 +132,7 @@ const AccessRemoval = () => {
           <div className="p-6 sm:p-8 space-y-8">
             <div className="space-y-4">
               <h3 className="text-sm font-semibold text-gray-900 dark:text-white uppercase tracking-wider">
-                IT & Access Revocation Checklist
+                System & Physical Access Revocation Checklist
               </h3>
 
               <label className="flex items-start gap-3 p-4 border border-gray-200 dark:border-gray-700 rounded-xl hover:bg-gray-50 dark:hover:bg-gray-700/50 cursor-pointer transition-colors">
@@ -192,7 +192,7 @@ const AccessRemoval = () => {
                     Other Tools & Physical Access (Optional)
                   </p>
                   <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
-                    Any other software tools, VPNs, or physical access cards
+                    Any other hospital systems, biometric access, or staff ID cards
                     have been revoked.
                   </p>
                 </div>
