@@ -378,6 +378,7 @@ const Dashboard = () => {
         dispatch(fetchPunchStatus()).unwrap(),
         dispatch(fetchDashboardData()).unwrap(),
       ]);
+      window.dispatchEvent(new CustomEvent("attendance-punches-updated"));
       showToastMessage("Status refreshed successfully", "success");
     } catch (err) {
       console.warn("Failed to refresh status:", err);
@@ -440,9 +441,10 @@ const Dashboard = () => {
         }),
       );
 
-      // Fetch latest status from API
+      // Fetch latest status from API & refresh unified punch timeline
       dispatch(fetchPunchStatus());
       dispatch(fetchDashboardData());
+      window.dispatchEvent(new CustomEvent("attendance-punches-updated"));
     } else if (
       result.payload?.request_status === "pending" ||
       (result.payload?.status === 403 && result.payload?.request_status === "pending")
@@ -608,6 +610,7 @@ const Dashboard = () => {
             "success",
           );
         }
+        window.dispatchEvent(new CustomEvent("attendance-punches-updated"));
         await Promise.all([
           dispatch(fetchDashboardData()),
           dispatch(fetchPunchStatus()),
@@ -775,6 +778,7 @@ const Dashboard = () => {
         "success",
       );
       setShowPendingModal(false);
+      setPendingPunchDate("");
 
       // Clear any break state
       setIsOnBreak(false);
@@ -787,8 +791,12 @@ const Dashboard = () => {
       localStorage.removeItem("attendance-breaks-count");
       localStorage.removeItem("attendance-break-history");
 
-      // Refresh dashboard data
-      await dispatch(fetchDashboardData());
+      // Refresh dashboard data, punch status & unified punch timeline immediately
+      await Promise.all([
+        dispatch(fetchDashboardData()),
+        dispatch(fetchPunchStatus()),
+      ]);
+      window.dispatchEvent(new CustomEvent("attendance-punches-updated"));
 
       // Now the user can punch in for today
       setTimeout(() => {
