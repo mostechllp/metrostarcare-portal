@@ -1,6 +1,7 @@
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useMemo } from "react";
 import apiClient from "../../../utils/apiClient";
 import { showToast } from "../../../components/common/Toast";
+import SearchableSelect from "../../../components/common/SearchableSelect";
 
 const RosterCalendar = ({ shifts = [], departments = [] }) => {
   const [startDate, setStartDate] = useState(new Date().toISOString().slice(0, 10));
@@ -13,6 +14,15 @@ const RosterCalendar = ({ shifts = [], departments = [] }) => {
   const [assignCell, setAssignCell] = useState(null);
   const [selectedShiftId, setSelectedShiftId] = useState("");
   const [saving, setSaving] = useState(false);
+
+  const shiftOptions = useMemo(
+    () =>
+      shifts.map((s) => ({
+        value: String(s.id),
+        label: `${s.name} (${parseFloat(s.required_hours)}h)`,
+      })),
+    [shifts],
+  );
 
   const loadRoster = useCallback(async () => {
     setLoading(true);
@@ -233,19 +243,17 @@ const RosterCalendar = ({ shifts = [], departments = [] }) => {
               Assign Shift — {assignCell.employee_name}
             </h4>
             <p className="text-xs text-gray-500">Date: {assignCell.date}</p>
-            <select
+            <SearchableSelect
+              label="Shift"
               value={selectedShiftId}
-              onChange={(e) => setSelectedShiftId(e.target.value)}
-              className="w-full px-3 py-2 text-sm rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900"
+              onChange={(val) => setSelectedShiftId(val)}
+              options={shiftOptions}
               required
-            >
-              <option value="">Select Shift</option>
-              {shifts.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name} ({s.required_hours}h)
-                </option>
-              ))}
-            </select>
+              placeholder="Select Shift"
+              searchPlaceholder="Search shift timings..."
+              emptyMessage="No shifts found"
+              clearable
+            />
             <div className="flex justify-end gap-2">
               <button
                 type="button"
