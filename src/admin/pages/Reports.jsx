@@ -65,15 +65,6 @@ const Reports = () => {
 
       // Fetch report data with specific parameters
       await Promise.all([
-        // Task reports - fetch current month
-        dispatch(fetchTaskReports({
-          page: 1,
-          per_page: 1,
-          date_range: "custom",
-          from_date: new Date(new Date().getFullYear(), new Date().getMonth(), 1).toISOString().split("T")[0],
-          to_date: new Date().toISOString().split("T")[0],
-        })),
-        
         // Pending leaves - fetch all pending
         dispatch(fetchPendingLeavesReport({
           page: 1,
@@ -158,16 +149,6 @@ const Reports = () => {
       iconColor: "text-green-600 dark:text-green-400",
       link: `${basePath}/reports/attendance-reports`,
       count: attendanceRecords.length,
-    },
-    {
-      id: "task-reports",
-      title: "Task Reports",
-      description: "Employee task reports",
-      icon: "fas fa-tasks",
-      iconBg: "bg-indigo-100 dark:bg-indigo-900/30",
-      iconColor: "text-indigo-600 dark:text-indigo-400",
-      link: `${basePath}/reports/task-reports`,
-      count: totalTaskReports,
     },
     {
       id: "leave-requests",

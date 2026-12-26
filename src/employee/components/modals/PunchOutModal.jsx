@@ -305,9 +305,9 @@ export const PunchOutModal = ({
     console.groupEnd();
 
     onSubmit({
-      tasks_completed: tasksCompleted,
-      plan_tomorrow: planTomorrow || null,
-      pending_tasks: pendingWorks || null,
+      tasks_completed: null,
+      plan_tomorrow: null,
+      pending_tasks: null,
       is_overtime: finalOvertime,
       overtime_hours: finalOvertimeHours,
     });
@@ -438,53 +438,8 @@ export const PunchOutModal = ({
               </div>
             )}
 
-            <div className="mb-5">
-              <label className="block text-sm font-semibold text-[var(--text)] mb-2">
-                Tasks Completed Today <span className="text-red-500">*</span>
-              </label>
-              <textarea
-                value={tasksCompleted}
-                onChange={(e) => setTasksCompleted(e.target.value)}
-                placeholder="What tasks did you complete today?"
-                rows="4"
-                className="w-full p-3 bg-[var(--surface2)] border border-[var(--border)] rounded-lg text-sm text-[var(--text)] focus:outline-none focus:border-green-500 focus:ring-2 focus:ring-green-500/20 transition-all resize-y"
-                required
-              />
-            </div>
-
-            <div className="mb-5">
-              <label className="block text-sm font-semibold text-[var(--text)] mb-2">
-                Pending Works{" "}
-                <span className="text-gray-400 text-xs font-normal">
-                  (Optional)
-                </span>
-              </label>
-              <textarea
-                value={pendingWorks}
-                onChange={(e) => setPendingWorks(e.target.value)}
-                placeholder="What tasks are still pending? (Optional)"
-                rows="3"
-                className="w-full p-3 bg-[var(--surface2)] border border-[var(--border)] rounded-lg text-sm text-[var(--text)] focus:outline-none focus:border-green-500 focus:ring-2 focus:ring-green-500/20 transition-all resize-y"
-              />
-              <p className="text-xs text-[var(--muted)] mt-1">
-                List any incomplete tasks that need to be carried forward
-              </p>
-            </div>
-
-            <div className="mb-5">
-              <label className="block text-sm font-semibold text-[var(--text)] mb-2">
-                Plan for Tomorrow{" "}
-                <span className="text-gray-400 text-xs font-normal">
-                  (Optional)
-                </span>
-              </label>
-              <textarea
-                value={planTomorrow}
-                onChange={(e) => setPlanTomorrow(e.target.value)}
-                placeholder="What are your plans for tomorrow? (Optional)"
-                rows="4"
-                className="w-full p-3 bg-[var(--surface2)] border border-[var(--border)] rounded-lg text-sm text-[var(--text)] focus:outline-none focus:border-green-500 focus:ring-2 focus:ring-green-500/20 transition-all resize-y"
-              />
+            <div className="p-3 rounded-lg bg-[var(--surface2)] border border-[var(--border)] text-xs text-[var(--muted)] text-center mb-2">
+              Please review your working hours above and click <strong className="text-[var(--text)]">Confirm Punch Out</strong> to complete your punch out.
             </div>
           </div>
 
@@ -498,7 +453,7 @@ export const PunchOutModal = ({
             </button>
             <button
               type="submit"
-              disabled={loading || !tasksCompleted.trim()}
+              disabled={loading}
               className="flex-1 py-2.5 px-4 bg-green-500 text-white rounded-lg font-semibold hover:bg-green-600 transition-all disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
             >
               {loading ? (
