@@ -97,15 +97,19 @@ export const fetchLeaveById = createAsyncThunk(
 export const updateLeaveStatus = createAsyncThunk(
   "leaves/updateStatus",
   async (
-    { id, status, processedBy, rejection_reason },
+    { id, status, processedBy, rejection_reason, is_lop },
     { rejectWithValue },
   ) => {
     try {
-      const response = await apiClient.post(`/admin/leaves/${id}/status`, {
+      const payload = {
         status,
         processed_by: processedBy,
         rejection_reason: rejection_reason || null,
-      });
+      };
+      if (typeof is_lop === "boolean") {
+        payload.is_lop = is_lop;
+      }
+      const response = await apiClient.post(`/admin/leaves/${id}/status`, payload);
 
       let updatedLeave = response.data?.data || response.data;
       return transformAdminLeaveData(updatedLeave);

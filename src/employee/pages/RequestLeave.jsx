@@ -20,6 +20,7 @@ import {
 import { MdCalculate } from "react-icons/md";
 import DateInput from "../../admin/components/common/DateInput";
 import apiClient from "../../utils/apiClient";
+import SplitLeaveModal from "../components/SplitLeaveModal";
 
 // Color mapping for leave types
 const getLeaveTypeColor = (typeName) => {
@@ -127,6 +128,7 @@ const RequestLeave = () => {
   const [isDataReady, setIsDataReady] = useState(false);
   const [isFirstLoad, setIsFirstLoad] = useState(true);
   const [priorNoticeMap, setPriorNoticeMap] = useState({});
+  const [showSplitModal, setShowSplitModal] = useState(false);
 
   // Fetch leave types on mount
   useEffect(() => {
@@ -586,14 +588,34 @@ const RequestLeave = () => {
       </div>
 
       {/* Page Header */}
-      <div className="mb-4 md:mb-6">
-        <h2 className="text-lg md:text-2xl font-bold bg-gradient-to-r from-gray-800 to-green-600 dark:from-gray-200 dark:to-green-400 bg-clip-text text-transparent">
-          <i className="fas fa-calendar-plus mr-2"></i> Leave Application
-        </h2>
-        <p className="text-xs md:text-sm text-gray-500 dark:text-gray-400 mt-1">
-          Submit a request for leave
-        </p>
+      <div className="mb-4 md:mb-6 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-lg md:text-2xl font-bold bg-gradient-to-r from-gray-800 to-green-600 dark:from-gray-200 dark:to-green-400 bg-clip-text text-transparent">
+            <i className="fas fa-calendar-plus mr-2"></i> Leave Application
+          </h2>
+          <p className="text-xs md:text-sm text-gray-500 dark:text-gray-400 mt-1">
+            Submit a single leave request or split across multiple leave types
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => setShowSplitModal(true)}
+          className="px-4 py-2 rounded-full text-xs md:text-sm font-semibold bg-blue-500 hover:bg-blue-600 text-white shadow-sm flex items-center gap-2 transition-all"
+        >
+          <i className="fas fa-layer-group"></i>
+          Split Leave (Multiple Types)
+        </button>
       </div>
+
+      <SplitLeaveModal
+        isOpen={showSplitModal}
+        onClose={() => setShowSplitModal(false)}
+        leaveTypes={leaveTypes}
+        onSuccess={() => {
+          dispatch(fetchEmployeeLeaves());
+          dispatch(fetchLeaveBalance());
+        }}
+      />
 
       {/* Error Display */}
       {(localError || error) && (
