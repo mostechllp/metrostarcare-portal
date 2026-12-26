@@ -70,7 +70,7 @@ export const PunchOutModal = ({
   // Parse punch times in the timezone the shift ran in (utils/timezone.js)
   const parsePunchTime = (time) => parseAttendanceTime(time, workTimezone);
 
-  const DEFAULT_LIMIT_HOURS = [0, 9, 9, 9, 9, 9, 4];
+  const DEFAULT_LIMIT_HOURS = [0, 9, 9, 9, 9, 9, 9];
 
   const DAY_KEYS = [
     "sunday",
