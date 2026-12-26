@@ -1,7 +1,8 @@
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useMemo } from "react";
 import apiClient from "../../utils/apiClient";
 import { showToast } from "../../components/common/Toast";
 import RosterCalendar from "../components/shifts/RosterCalendar";
+import SearchableSelect from "../../components/common/SearchableSelect";
 
 const formatTime12 = (timeStr) => {
   if (!timeStr) return "-";
@@ -46,6 +47,34 @@ const ShiftManagement = () => {
   const [editingShift, setEditingShift] = useState(null);
   const [shiftForm, setShiftForm] = useState(emptyShiftForm);
   const [saving, setSaving] = useState(false);
+  const [empSearch, setEmpSearch] = useState("");
+
+  const shiftOptions = useMemo(
+    () =>
+      shifts.map((s) => ({
+        value: String(s.id),
+        label: `${s.name} (${parseFloat(s.required_hours)}h)`,
+      })),
+    [shifts],
+  );
+
+  const departmentOptions = useMemo(
+    () =>
+      departments.map((d) => ({
+        value: String(d.id),
+        label: d.name,
+      })),
+    [departments],
+  );
+
+  const filteredAssignEmployees = useMemo(() => {
+    const q = empSearch.trim().toLowerCase();
+    if (!q) return employees;
+    return employees.filter((emp) => {
+      const fullName = `${emp.first_name || ""} ${emp.last_name || ""}`.toLowerCase();
+      return fullName.includes(q);
+    });
+  }, [employees, empSearch]);
 
   const [assignForm, setAssignForm] = useState({
     shift_id: "",
@@ -405,112 +434,167 @@ const ShiftManagement = () => {
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           <form
             onSubmit={handleAssignSubmit}
-            className="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-5 space-y-4 shadow-soft h-fit"
+            className="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-4 sm:p-5 space-y-4 shadow-soft h-fit"
           >
             <h3 className="text-base font-bold text-gray-800 dark:text-gray-100">
               Assign Shift / Rotating Schedule
             </h3>
 
             <div>
-              <label className="block text-xs font-semibold text-gray-600 dark:text-gray-300 mb-1">
-                Shift *
-              </label>
-              <select
-                value={assignForm.shift_id}
-                onChange={(e) =>
-                  setAssignForm({ ...assignForm, shift_id: e.target.value })
+              <SearchableSelect
+                label="Shift"
+                value={assignForm.shift_id ? String(assignForm.shift_id) : ""}
+                onChange={(val) =>
+                  setAssignForm({ ...assignForm, shift_id: val })
                 }
+                options={shiftOptions}
                 required
-                className="w-full px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-600 bg-gray-50 dark:bg-gray-700 text-sm"
-              >
-                <option value="">Select Shift</option>
-                {shifts.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.name} ({parseFloat(s.required_hours)}h)
-                  </option>
-                ))}
-              </select>
+                placeholder="Select Shift"
+                searchPlaceholder="Search shift timings..."
+                emptyMessage="No shifts found"
+                clearable
+              />
             </div>
 
-            <div className="flex gap-4 text-xs font-semibold">
-              <label className="flex items-center gap-1.5 cursor-pointer">
-                <input
-                  type="radio"
-                  checked={assignForm.mode === "employees"}
-                  onChange={() =>
-                    setAssignForm({ ...assignForm, mode: "employees" })
-                  }
-                />
+            <div className="grid grid-cols-2 gap-2 p-1 rounded-lg bg-gray-100 dark:bg-gray-700/60 text-xs font-semibold">
+              <button
+                type="button"
+                onClick={() =>
+                  setAssignForm({ ...assignForm, mode: "employees" })
+                }
+                className={`py-2 px-3 rounded-md transition-all ${
+                  assignForm.mode === "employees"
+                    ? "bg-white dark:bg-gray-800 text-green-600 dark:text-green-400 shadow-sm"
+                    : "text-gray-600 dark:text-gray-300"
+                }`}
+              >
                 By Employees
-              </label>
-              <label className="flex items-center gap-1.5 cursor-pointer">
-                <input
-                  type="radio"
-                  checked={assignForm.mode === "department"}
-                  onChange={() =>
-                    setAssignForm({ ...assignForm, mode: "department" })
-                  }
-                />
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  setAssignForm({ ...assignForm, mode: "department" })
+                }
+                className={`py-2 px-3 rounded-md transition-all ${
+                  assignForm.mode === "department"
+                    ? "bg-white dark:bg-gray-800 text-green-600 dark:text-green-400 shadow-sm"
+                    : "text-gray-600 dark:text-gray-300"
+                }`}
+              >
                 By Department
-              </label>
+              </button>
             </div>
 
             {assignForm.mode === "employees" ? (
-              <div>
-                <label className="block text-xs font-semibold text-gray-600 dark:text-gray-300 mb-1">
-                  Employees (hold Ctrl to select multiple)
-                </label>
-                <select
-                  multiple
-                  value={assignForm.employee_ids}
-                  onChange={(e) =>
-                    setAssignForm({
-                      ...assignForm,
-                      employee_ids: Array.from(
-                        e.target.selectedOptions,
-                        (o) => o.value,
-                      ),
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="text-xs font-semibold text-gray-600 dark:text-gray-300">
+                    Employees ({assignForm.employee_ids.length} selected)
+                  </label>
+                  <div className="flex gap-2 text-[11px] font-semibold">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setAssignForm({
+                          ...assignForm,
+                          employee_ids: filteredAssignEmployees.map((e) => String(e.id)),
+                        })
+                      }
+                      className="text-green-600 dark:text-green-400 hover:underline"
+                    >
+                      Select All
+                    </button>
+                    {assignForm.employee_ids.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setAssignForm({ ...assignForm, employee_ids: [] })
+                        }
+                        className="text-gray-500 hover:underline"
+                      >
+                        Clear
+                      </button>
+                    )}
+                  </div>
+                </div>
+                <input
+                  type="text"
+                  value={empSearch}
+                  onChange={(e) => setEmpSearch(e.target.value)}
+                  placeholder="Search employees..."
+                  className="w-full px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-600 bg-gray-50 dark:bg-gray-700 text-xs sm:text-sm"
+                />
+                <div className="max-h-48 overflow-y-auto rounded-lg border border-gray-200 dark:border-gray-600 divide-y divide-gray-100 dark:divide-gray-700 bg-gray-50/50 dark:bg-gray-900/30">
+                  {filteredAssignEmployees.length > 0 ? (
+                    filteredAssignEmployees.map((emp) => {
+                      const empIdStr = String(emp.id);
+                      const checked = assignForm.employee_ids.map(String).includes(empIdStr);
+                      return (
+                        <label
+                          key={emp.id}
+                          className={`flex items-center justify-between gap-2 px-3 py-2.5 text-xs sm:text-sm cursor-pointer transition-colors ${
+                            checked
+                              ? "bg-green-50 dark:bg-green-900/20"
+                              : "hover:bg-gray-100/70 dark:hover:bg-gray-800/60"
+                          }`}
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() => {
+                                const current = assignForm.employee_ids.map(String);
+                                const next = checked
+                                  ? current.filter((id) => id !== empIdStr)
+                                  : [...current, empIdStr];
+                                setAssignForm({ ...assignForm, employee_ids: next });
+                              }}
+                              className="w-4 h-4 rounded border-gray-300 text-green-500 focus:ring-green-500 flex-shrink-0"
+                            />
+                            <span className="truncate font-medium text-gray-800 dark:text-gray-100">
+                              {emp.first_name} {emp.last_name || ""}
+                            </span>
+                          </div>
+                          <span
+                            className={`text-[10px] font-semibold px-2 py-0.5 rounded-full flex-shrink-0 ${
+                              emp.employee_category === "doctor"
+                                ? "bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300"
+                                : "bg-gray-200 text-gray-700 dark:bg-gray-700 dark:text-gray-300"
+                            }`}
+                          >
+                            {emp.employee_category === "doctor" ? "Doctor" : "Staff"}
+                          </span>
+                        </label>
+                      );
                     })
-                  }
-                  className="w-full h-36 px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-600 bg-gray-50 dark:bg-gray-700 text-sm"
-                >
-                  {employees.map((emp) => (
-                    <option key={emp.id} value={emp.id}>
-                      {emp.first_name} {emp.last_name || ""} (
-                      {emp.employee_category === "doctor"
-                        ? "Doctor"
-                        : "Non-Doctor"}
-                      )
-                    </option>
-                  ))}
-                </select>
+                  ) : (
+                    <div className="px-3 py-4 text-center text-xs text-gray-400">
+                      No employees found
+                    </div>
+                  )}
+                </div>
               </div>
             ) : (
               <div>
-                <label className="block text-xs font-semibold text-gray-600 dark:text-gray-300 mb-1">
-                  Department
-                </label>
-                <select
-                  value={assignForm.department_id}
-                  onChange={(e) =>
+                <SearchableSelect
+                  label="Department"
+                  value={assignForm.department_id ? String(assignForm.department_id) : ""}
+                  onChange={(val) =>
                     setAssignForm({
                       ...assignForm,
-                      department_id: e.target.value,
+                      department_id: val,
                     })
                   }
-                  className="w-full px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-600 bg-gray-50 dark:bg-gray-700 text-sm"
-                >
-                  <option value="">Select Department</option>
-                  {departments.map((d) => (
-                    <option key={d.id} value={d.id}>
-                      {d.name}
-                    </option>
-                  ))}
-                </select>
+                  options={departmentOptions}
+                  placeholder="Select Department"
+                  searchPlaceholder="Search department..."
+                  emptyMessage="No departments found"
+                  clearable
+                />
               </div>
             )}
 
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="block text-xs font-semibold text-gray-600 dark:text-gray-300 mb-1">
                   From Date *
