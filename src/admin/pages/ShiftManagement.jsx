@@ -1,6 +1,7 @@
 import { useEffect, useState, useCallback } from "react";
 import apiClient from "../../utils/apiClient";
 import { showToast } from "../../components/common/Toast";
+import RosterCalendar from "../components/shifts/RosterCalendar";
 
 const formatTime12 = (timeStr) => {
   if (!timeStr) return "-";
@@ -19,6 +20,7 @@ const emptyShiftForm = {
   start_time: "09:00",
   end_time: "18:00",
   break_minutes: 0,
+  break_type: "straight",
   required_hours: 9,
   employee_category: "all",
   is_split_duty: false,
@@ -26,8 +28,8 @@ const emptyShiftForm = {
   description: "",
   is_active: true,
   shift_segments: [
-    { label: "Morning", start_time: "09:00", end_time: "13:00" },
-    { label: "Evening", start_time: "17:00", end_time: "22:00" },
+    { label: "Morning", start_time: "09:00", end_time: "13:00", break_minutes: 20 },
+    { label: "Evening", start_time: "17:00", end_time: "21:00", break_minutes: 20 },
   ],
 };
 
@@ -243,10 +245,11 @@ const ShiftManagement = () => {
       </div>
 
       {/* Tabs */}
-      <div className="flex gap-2 border-b border-gray-200 dark:border-gray-700">
+      <div className="flex flex-wrap gap-2 border-b border-gray-200 dark:border-gray-700">
         {[
           { id: "shifts", label: `Shifts (${shifts.length})` },
           { id: "assignments", label: `Assignments (${assignments.length})` },
+          { id: "roster", label: "Duty Roster (Calendar)" },
         ].map((tab) => (
           <button
             key={tab.id}
@@ -626,6 +629,11 @@ const ShiftManagement = () => {
         </div>
       )}
 
+      {/* Roster Calendar Tab */}
+      {activeTab === "roster" && (
+        <RosterCalendar shifts={shifts} departments={departments} />
+      )}
+
       {/* Create / Edit Shift Modal */}
       {showShiftModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
@@ -757,6 +765,23 @@ const ShiftManagement = () => {
               </div>
             </div>
 
+            <div>
+              <label className="block text-xs font-semibold mb-1">
+                Break Type
+              </label>
+              <select
+                value={shiftForm.break_type || "straight"}
+                onChange={(e) =>
+                  setShiftForm({ ...shiftForm, break_type: e.target.value })
+                }
+                className="w-full px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-600 bg-gray-50 dark:bg-gray-700 text-sm"
+              >
+                <option value="straight">Straight Break</option>
+                <option value="split">Split Break</option>
+                <option value="team_parallel">Team / Parallel Break</option>
+              </select>
+            </div>
+
             <label className="flex items-center gap-2 text-sm font-semibold cursor-pointer">
               <input
                 type="checkbox"
@@ -773,8 +798,14 @@ const ShiftManagement = () => {
 
             {shiftForm.is_split_duty && (
               <div className="space-y-2 p-3 rounded-lg bg-purple-50 dark:bg-purple-900/20 border border-purple-200 dark:border-purple-800">
+                <div className="grid grid-cols-4 gap-2 text-[10px] font-semibold text-purple-700 dark:text-purple-300 uppercase">
+                  <span>Label</span>
+                  <span>Start</span>
+                  <span>End</span>
+                  <span>Break (min)</span>
+                </div>
                 {shiftForm.shift_segments.map((seg, idx) => (
-                  <div key={idx} className="grid grid-cols-3 gap-2">
+                  <div key={idx} className="grid grid-cols-4 gap-2">
                     <input
                       value={seg.label}
                       onChange={(e) => {
@@ -801,6 +832,19 @@ const ShiftManagement = () => {
                       onChange={(e) => {
                         const updated = [...shiftForm.shift_segments];
                         updated[idx] = { ...seg, end_time: e.target.value };
+                        setShiftForm({ ...shiftForm, shift_segments: updated });
+                      }}
+                      className="px-2 py-1.5 rounded border text-xs bg-white dark:bg-gray-800"
+                    />
+                    <input
+                      type="number"
+                      min="0"
+                      max="240"
+                      placeholder="20"
+                      value={seg.break_minutes ?? 0}
+                      onChange={(e) => {
+                        const updated = [...shiftForm.shift_segments];
+                        updated[idx] = { ...seg, break_minutes: Number(e.target.value) || 0 };
                         setShiftForm({ ...shiftForm, shift_segments: updated });
                       }}
                       className="px-2 py-1.5 rounded border text-xs bg-white dark:bg-gray-800"

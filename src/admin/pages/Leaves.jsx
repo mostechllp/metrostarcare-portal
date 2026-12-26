@@ -42,6 +42,7 @@ const Leaves = () => {
   const [actionType, setActionType] = useState(null);
   const [selectedLeaveId, setSelectedLeaveId] = useState(null);
   const [rejectionReason, setRejectionReason] = useState("");
+  const [markAsLop, setMarkAsLop] = useState(false);
   const [actionLoading, setActionLoading] = useState(false);
 
   const baseUrl = import.meta.env.VITE_API_URL?.replace("/api", "") || "";
@@ -134,6 +135,7 @@ const Leaves = () => {
         status: actionType === "approve" ? "approved" : "rejected",
         processedBy: "HR Admin",
         rejection_reason: actionType === "reject" ? rejectionReason : null,
+        is_lop: markAsLop,
       }),
     );
 
@@ -145,6 +147,7 @@ const Leaves = () => {
       setConfirmOpen(false);
       setSelectedLeaveId(null);
       setRejectionReason("");
+      setMarkAsLop(false);
       setActionType(null);
       dispatch(fetchLeaves());
     } else {
@@ -621,6 +624,7 @@ const Leaves = () => {
           setConfirmOpen(false);
           setSelectedLeaveId(null);
           setRejectionReason("");
+          setMarkAsLop(false);
           setActionType(null);
         }}
         onConfirm={handleConfirmAction}
@@ -638,6 +642,23 @@ const Leaves = () => {
         loading={actionLoading}
         variant={actionType === "approve" ? "success" : "danger"}
       >
+        <div className="mt-4 p-3 rounded-lg border border-amber-200 dark:border-amber-800/60 bg-amber-50/70 dark:bg-amber-900/20">
+          <label className="flex items-start gap-2.5 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={markAsLop}
+              onChange={(e) => setMarkAsLop(e.target.checked)}
+              className="mt-0.5 w-4 h-4 rounded border-gray-300 text-amber-600 focus:ring-amber-500"
+            />
+            <span className="text-xs text-gray-700 dark:text-gray-200">
+              <span className="font-semibold block">Treat as Loss of Pay (LOP)</span>
+              <span className="text-gray-500 dark:text-gray-400">
+                If checked, these leave days will be deducted from salary (e.g., for Emergency Leave not covered by entitlement).
+              </span>
+            </span>
+          </label>
+        </div>
+
         {actionType === "reject" && (
           <div className="mt-4">
             <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">

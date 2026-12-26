@@ -266,6 +266,14 @@ const groupModules = (singles, pathname) => {
           end: false,
           children: null,
         });
+        children.push({
+          slug: "overtime-claims",
+          label: "Overtime Claims",
+          path: "/admin/overtime-claims",
+          icon: "fas fa-clock",
+          end: false,
+          children: null,
+        });
       }
       if (parent.slug === "grp-reports") {
         children.push({
@@ -277,6 +285,17 @@ const groupModules = (singles, pathname) => {
           children: null,
         });
       }
+    }
+
+    if (pathname.startsWith("/employee") && parent.slug === "grp-attendance") {
+      children.push({
+        slug: "employee-overtime-claims",
+        label: "My Overtime Claims",
+        path: "/employee/overtime-claims",
+        icon: "fas fa-clock",
+        end: false,
+        children: null,
+      });
     }
 
     const isActive = children.some(

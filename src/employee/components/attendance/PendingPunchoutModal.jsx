@@ -12,9 +12,6 @@ const PendingPunchOutModal = ({ isOpen, onClose, onSubmit, loading, pendingDate 
     e.preventDefault();
     setError('');
 
-    if (!tasksCompleted.trim()) {
-      return setError('Please describe the tasks completed');
-    }
     if (!punchOutTime) {
       return setError('Please select punch out time');
     }
@@ -26,9 +23,9 @@ const PendingPunchOutModal = ({ isOpen, onClose, onSubmit, loading, pendingDate 
     }
 
     await onSubmit({ 
-      tasks_completed: tasksCompleted, 
-      plan_tomorrow: planTomorrow || null,
-      pending_works: pendingWorks || null,
+      tasks_completed: null, 
+      plan_tomorrow: null,
+      pending_works: null,
       punch_out_time: punchOutTime
     });
   };
@@ -81,49 +78,6 @@ const PendingPunchOutModal = ({ isOpen, onClose, onSubmit, loading, pendingDate 
               <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
                 Time you left work on {pendingDate}
               </p>
-            </div>
-
-            <div className="mb-3">
-              <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-1.5">
-                Tasks Completed <span className="text-red-500">*</span>
-              </label>
-              <textarea
-                value={tasksCompleted}
-                onChange={(e) => setTasksCompleted(e.target.value)}
-                rows={3}
-                className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-amber-500 focus:border-amber-500 dark:bg-gray-700 dark:text-white resize-y text-sm"
-                placeholder="What tasks did you complete on this day?"
-                required
-              />
-            </div>
-
-            <div className="mb-3">
-              <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-1.5">
-                Pending Works <span className="text-gray-400 text-xs font-normal">(Optional)</span>
-              </label>
-              <textarea
-                value={pendingWorks}
-                onChange={(e) => setPendingWorks(e.target.value)}
-                rows={2}
-                className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-amber-500 focus:border-amber-500 dark:bg-gray-700 dark:text-white resize-y text-sm"
-                placeholder="Any tasks still pending from that day?"
-              />
-              <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
-                List incomplete tasks to carry forward
-              </p>
-            </div>
-
-            <div className="mb-2">
-              <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-1.5">
-                Plan for Tomorrow <span className="text-gray-400 text-xs font-normal">(Optional)</span>
-              </label>
-              <textarea
-                value={planTomorrow}
-                onChange={(e) => setPlanTomorrow(e.target.value)}
-                rows={3}
-                className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-amber-500 focus:border-amber-500 dark:bg-gray-700 dark:text-white resize-y text-sm"
-                placeholder="What are your plans for tomorrow? (Optional)"
-              />
             </div>
           </form>
         </div>
