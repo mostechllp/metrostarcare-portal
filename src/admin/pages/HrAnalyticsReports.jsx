@@ -6,6 +6,7 @@ const TABS = [
   { id: "shift-wise", label: "Shift-wise Attendance", icon: "fas fa-business-time" },
   { id: "lop-overtime", label: "LOP & Overtime", icon: "fas fa-calculator" },
   { id: "missing-punches", label: "Missing Punches", icon: "fas fa-exclamation-triangle" },
+  { id: "roster-summary", label: "Roster Summary", icon: "fas fa-calendar-week" },
   { id: "payroll-preview", label: "Payroll Preview", icon: "fas fa-file-invoice-dollar" },
 ];
 
@@ -36,6 +37,10 @@ const HrAnalyticsReports = () => {
         res = await apiClient.get("/admin/hr-reports/missing-punches", {
           params: { date },
         });
+      } else if (activeTab === "roster-summary") {
+        res = await apiClient.get("/admin/hr-reports/roster-summary", {
+          params: { month, year },
+        });
       } else {
         res = await apiClient.get("/admin/payroll-integration/preview", {
           params: { month, year },
@@ -64,9 +69,10 @@ const HrAnalyticsReports = () => {
         "shift-wise": "/admin/hr-reports/shift-wise",
         "lop-overtime": "/admin/hr-reports/lop-overtime",
         "missing-punches": "/admin/hr-reports/missing-punches",
+        "roster-summary": "/admin/hr-reports/roster-summary",
       };
       const params =
-        activeTab === "lop-overtime"
+        activeTab === "lop-overtime" || activeTab === "roster-summary"
           ? { month, year, export: "csv" }
           : { date, export: "csv" };
       const res = await apiClient.get(endpointMap[activeTab], {
@@ -78,8 +84,8 @@ const HrAnalyticsReports = () => {
       const a = document.createElement("a");
       a.href = url;
       a.download =
-        activeTab === "lop-overtime"
-          ? `lop-overtime-${year}-${month}.csv`
+        activeTab === "lop-overtime" || activeTab === "roster-summary"
+          ? `${activeTab}-${year}-${month}.csv`
           : `${activeTab}-${date}.csv`;
       document.body.appendChild(a);
       a.click();
@@ -328,6 +334,72 @@ const HrAnalyticsReports = () => {
               ))}
             </tbody>
           </table>
+        ) : activeTab === "roster-summary" ? (
+          <div className="space-y-5 p-4">
+            {/* Department-wise Roster Summary */}
+            {Array.isArray(data?.department_summary) && data.department_summary.length > 0 && (
+              <div>
+                <h4 className="text-xs font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-3">
+                  Department-wise Roster Summary
+                </h4>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                  {data.department_summary.map((dept) => (
+                    <div
+                      key={dept.department}
+                      className="p-3 rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50/70 dark:bg-gray-900/30"
+                    >
+                      <div className="font-bold text-sm text-gray-800 dark:text-gray-100 truncate">
+                        {dept.department}
+                      </div>
+                      <div className="text-[11px] text-gray-500 dark:text-gray-400 mt-1 space-y-0.5">
+                        <div>Staff: <span className="font-semibold text-gray-700 dark:text-gray-200">{dept.employees}</span></div>
+                        <div>Assigned Days: <span className="font-semibold text-green-600">{dept.assigned_days}</span></div>
+                        <div>Split Duty Days: <span className="font-semibold text-purple-600">{dept.split_duty_days}</span></div>
+                        <div>Unassigned Days: <span className="font-semibold text-amber-600">{dept.unassigned_days}</span></div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Employee-wise Roster Summary */}
+            <table className="w-full border-collapse min-w-[850px]">
+              <thead>
+                <tr className="bg-gray-50 dark:bg-gray-700/50 border-b text-left text-xs font-semibold text-gray-500">
+                  <th className="px-4 py-3">EMPLOYEE</th>
+                  <th className="px-4 py-3">DEPARTMENT</th>
+                  <th className="px-4 py-3">PRIMARY SHIFT</th>
+                  <th className="px-4 py-3">ASSIGNED</th>
+                  <th className="px-4 py-3">SPLIT DUTY</th>
+                  <th className="px-4 py-3">UNASSIGNED</th>
+                </tr>
+              </thead>
+              <tbody>
+                {records.map((r) => (
+                  <tr key={r.employee_id} className="border-b border-gray-200 dark:border-gray-700 text-sm">
+                    <td className="px-4 py-3 font-semibold text-gray-800 dark:text-gray-100">
+                      {r.employee_name}
+                      <div className="text-[11px] font-normal text-gray-400">
+                        {r.employee_category === "doctor" ? "Doctor" : "Staff"} • {r.designation}
+                      </div>
+                    </td>
+                    <td className="px-4 py-3 text-xs">{r.department}</td>
+                    <td className="px-4 py-3 text-xs">{r.primary_shift}</td>
+                    <td className="px-4 py-3 text-xs font-semibold text-green-600">
+                      {r.assigned_days} / {r.days_in_month}
+                    </td>
+                    <td className="px-4 py-3 text-xs font-semibold text-purple-600">
+                      {r.split_duty_days}
+                    </td>
+                    <td className="px-4 py-3 text-xs font-semibold text-amber-600">
+                      {r.unassigned_days}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         ) : (
           <table className="w-full border-collapse min-w-[950px]">
             <thead>
