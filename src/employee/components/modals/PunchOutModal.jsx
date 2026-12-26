@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import { FiX, FiCheckCircle, FiClock } from "react-icons/fi";
 import { showToast } from "../common/Toast";
+import apiClient from "../../../utils/apiClient";
 import {
   parseAttendanceTime,
   getTodayInTimezone,
@@ -31,6 +32,32 @@ export const PunchOutModal = ({
   const [pendingWorks, setPendingWorks] = useState("");
   const [isOvertimeConfirmed, setIsOvertimeConfirmed] = useState(false);
   const [workingMs, setWorkingMs] = useState(0);
+  const [assignedShiftHours, setAssignedShiftHours] = useState(null);
+
+  // Fetch employee's actual assigned shift required hours when modal opens
+  useEffect(() => {
+    if (!isOpen) return;
+    let active = true;
+    apiClient
+      .get("/employee/my-shift")
+      .then((res) => {
+        if (!active) return;
+        const d = res.data?.data;
+        const hrs =
+          d?.current_shift?.shift?.required_hours ??
+          d?.default_daily_hours ??
+          null;
+        if (hrs && Number(hrs) > 0) {
+          setAssignedShiftHours(Number(hrs));
+        }
+      })
+      .catch(() => {
+        // Fallback to workingHours/default hours silently
+      });
+    return () => {
+      active = false;
+    };
+  }, [isOpen]);
 
   // Format duration helper (Xh Ym)
   const formatDuration = (ms) => {
@@ -56,6 +83,11 @@ export const PunchOutModal = ({
   ];
 
   const getLimitMs = () => {
+    // Always prioritize the employee's assigned shift / category daily hours (e.g. Doctor 8h / Non-Doctor 9h)
+    if (assignedShiftHours && Number(assignedShiftHours) > 0) {
+      return Number(assignedShiftHours) * 3600000;
+    }
+
     if (!punchInTime) return 9 * 3600000;
     const date = parsePunchTime(punchInTime);
     if (!date || isNaN(date.getTime())) return 9 * 3600000;
