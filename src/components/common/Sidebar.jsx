@@ -257,6 +257,16 @@ const groupModules = (singles, pathname) => {
 
     // Inject custom Admin HRMS links cleanly into their matching parent groups
     if (pathname.startsWith("/admin")) {
+      if (parent.slug === "grp-leave") {
+        children.push({
+          slug: "leave-encashment",
+          label: "Leave Encashment",
+          path: "/admin/leave-encashment",
+          icon: "fas fa-hand-holding-usd",
+          end: false,
+          children: null,
+        });
+      }
       if (parent.slug === "grp-attendance") {
         children.push({
           slug: "shifts-duty",
@@ -285,6 +295,17 @@ const groupModules = (singles, pathname) => {
           children: null,
         });
       }
+    }
+
+    if (pathname.startsWith("/employee") && parent.slug === "grp-leave") {
+      children.push({
+        slug: "employee-leave-encashment",
+        label: "Leave Encashment",
+        path: "/employee/leave-encashment",
+        icon: "fas fa-hand-holding-usd",
+        end: false,
+        children: null,
+      });
     }
 
     if (pathname.startsWith("/employee") && parent.slug === "grp-attendance") {
