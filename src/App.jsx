@@ -371,6 +371,8 @@ const Warnings = lazy(() => import("./admin/pages/Warnings"));
 const EmployeeWarnings = lazy(() => import("./employee/pages/Warnings"));
 const AdminOvertimeClaims = lazy(() => import("./admin/pages/OvertimeClaims"));
 const EmployeeOvertimeClaims = lazy(() => import("./employee/pages/OvertimeClaims"));
+const AdminLeaveEncashment = lazy(() => import("./admin/pages/LeaveEncashment"));
+const EmployeeLeaveEncashment = lazy(() => import("./employee/pages/LeaveEncashment"));
 const MyMeetings = lazy(() => import("./employee/pages/MyMeetings"));
 const MySubscriptionPage   = lazy(
   () => import("./employee/pages/MySubscriptionPage"),
@@ -589,6 +591,7 @@ function App() {
           <Route path="warnings" element={<Warnings />} />
           <Route path="shifts" element={<ShiftManagement />} />
           <Route path="overtime-claims" element={<AdminOvertimeClaims />} />
+          <Route path="leave-encashment" element={<AdminLeaveEncashment />} />
           <Route path="multi-punch" element={<MultiplePunchReview />} />
           <Route path="hr-analytics" element={<HrAnalyticsReports />} />
 
@@ -956,6 +959,7 @@ function App() {
           <Route path="organizations" element={<Organizations />} />
           <Route path="my-warnings" element={<EmployeeWarnings />} />
           <Route path="overtime-claims" element={<EmployeeOvertimeClaims />} />
+          <Route path="leave-encashment" element={<EmployeeLeaveEncashment />} />
 
           {/* Employee Offboarding Routes */}
           <Route path="offboarding" element={<Offboarding />} />

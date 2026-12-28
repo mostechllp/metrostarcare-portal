@@ -62,7 +62,6 @@ const HrAnalyticsReports = () => {
   }, [loadData]);
 
   const handleExportCsv = async () => {
-    if (activeTab === "payroll-preview") return;
     setDownloading(true);
     try {
       const endpointMap = {
@@ -70,9 +69,12 @@ const HrAnalyticsReports = () => {
         "lop-overtime": "/admin/hr-reports/lop-overtime",
         "missing-punches": "/admin/hr-reports/missing-punches",
         "roster-summary": "/admin/hr-reports/roster-summary",
+        "payroll-preview": "/admin/hr-reports/lop-overtime",
       };
       const params =
-        activeTab === "lop-overtime" || activeTab === "roster-summary"
+        activeTab === "lop-overtime" ||
+        activeTab === "roster-summary" ||
+        activeTab === "payroll-preview"
           ? { month, year, export: "csv" }
           : { date, export: "csv" };
       const res = await apiClient.get(endpointMap[activeTab], {
@@ -84,7 +86,9 @@ const HrAnalyticsReports = () => {
       const a = document.createElement("a");
       a.href = url;
       a.download =
-        activeTab === "lop-overtime" || activeTab === "roster-summary"
+        activeTab === "lop-overtime" ||
+        activeTab === "roster-summary" ||
+        activeTab === "payroll-preview"
           ? `${activeTab}-${year}-${month}.csv`
           : `${activeTab}-${date}.csv`;
       document.body.appendChild(a);
@@ -151,16 +155,14 @@ const HrAnalyticsReports = () => {
             </>
           )}
 
-          {activeTab !== "payroll-preview" && (
-            <button
-              onClick={handleExportCsv}
-              disabled={downloading || loading}
-              className="px-4 py-2 rounded-full bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold flex items-center gap-2 disabled:opacity-50"
-            >
-              <i className="fas fa-download"></i>
-              {downloading ? "Downloading..." : "Export CSV"}
-            </button>
-          )}
+          <button
+            onClick={handleExportCsv}
+            disabled={downloading || loading}
+            className="px-4 py-2 rounded-full bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold flex items-center gap-2 disabled:opacity-50"
+          >
+            <i className="fas fa-download"></i>
+            {downloading ? "Downloading..." : "Export CSV"}
+          </button>
         </div>
       </div>
 
@@ -408,8 +410,9 @@ const HrAnalyticsReports = () => {
                 <th className="px-4 py-3">DAYS (W/P/LOP)</th>
                 <th className="px-4 py-3">HOURS (WORK/OT)</th>
                 <th className="px-4 py-3">GROSS</th>
+                <th className="px-4 py-3">ENCASHMENT</th>
                 <th className="px-4 py-3">LOP DEDUCTION</th>
-                <th className="px-4 py-3">OT AMOUNT</th>
+                <th className="px-4 py-3">OT (SEPARATE)</th>
                 <th className="px-4 py-3">NET PAY</th>
               </tr>
             </thead>
@@ -430,6 +433,11 @@ const HrAnalyticsReports = () => {
                     {r.total_worked_hours}h / <span className="text-blue-600 font-semibold">{r.overtime_hours}h</span>
                   </td>
                   <td className="px-4 py-3 text-xs font-medium">{r.gross_salary}</td>
+                  <td className="px-4 py-3 text-xs font-semibold text-emerald-600">
+                    {Number(r.leave_encashment_amount || 0) > 0
+                      ? `+${r.leave_encashment_amount} (${r.leave_encashment_days}d)`
+                      : "0"}
+                  </td>
                   <td className="px-4 py-3 text-xs font-semibold text-red-600">-{r.lop_deduction}</td>
                   <td className="px-4 py-3 text-xs font-semibold text-blue-600">+{r.overtime_amount}</td>
                   <td className="px-4 py-3 text-sm font-bold text-green-600">{r.net_pay}</td>
