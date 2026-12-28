@@ -967,22 +967,6 @@ const RequestLeave = () => {
                 </div>
               </div>
 
-              {/* ── Accrual info ── */}
-              {!selectedIsLossOfPay && (
-                <div className="mb-4 p-3 rounded-lg bg-amber-50 dark:bg-amber-900/20 border border-amber-100 dark:border-amber-900/40">
-                  <div className="flex items-start gap-2">
-                    <i className="fas fa-clock text-amber-600 dark:text-amber-400 text-xs mt-0.5"></i>
-                    <p className="text-[11px] leading-relaxed text-amber-800 dark:text-amber-300">
-                      The allocation shown reflects the leave accrued up to{" "}
-                      <span className="font-semibold">{currentMonthLabel}</span>
-                      . Additional days will be credited to your account each
-                      coming month, based on the accrual policy configured by
-                      HR/Admin.
-                    </p>
-                  </div>
-                </div>
-              )}
-
               <div className="info-note mt-4 p-3 bg-blue-50 dark:bg-blue-900/20 rounded-lg">
                 <p className="text-xs text-blue-600 dark:text-blue-400">
                   <FiAlertCircle className="inline mr-1" />
