@@ -125,7 +125,7 @@ const [roleModalOpen, setRoleModalOpen] = useState(false);
       employee_category: "non_doctor",
       default_daily_hours: "9",
       joining_date: "",
-      currency: "INR",
+      currency: "AED",
       payment_cycle: "Monthly",
       dob: "",
       gender: "male",
