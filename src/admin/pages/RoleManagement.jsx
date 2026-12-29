@@ -24,6 +24,16 @@ const FALLBACK_MODULES = [
     { id: 9, name: "Roles" }
 ];
 
+// Unused modules hidden from the Hospital HRMS Roles & Permissions table (reversible, preserves saved DB permissions)
+const HIDDEN_PERMISSION_MODULES = new Set([
+    "crm",
+    "meetings",
+    "my meetings",
+    "accounts",
+    "subscriptions",
+    "my subscription"
+]);
+
 function RoleManagement() {
     const dispatch = useDispatch();
     const navigate = useNavigate();
@@ -331,7 +341,9 @@ function RoleManagement() {
                                 </tr>
                             </thead>
                             <tbody>
-                                {localPermissions.map((p) => (
+                                {localPermissions
+                                    .filter((p) => !HIDDEN_PERMISSION_MODULES.has((p.module_name || "").trim().toLowerCase()))
+                                    .map((p) => (
                                     <tr
                                         key={p.module_id}
                                         className="border-b border-gray-100 dark:border-gray-700 hover:bg-gray-50/80 dark:hover:bg-gray-700/30 transition-colors"
