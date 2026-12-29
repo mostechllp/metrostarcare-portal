@@ -84,7 +84,7 @@ const SalaryBankDetailsForm = () => {
   const [isSavingDraft, setIsSavingDraft] = useState(false);
 
   // ─── Salary state ───
-  const [currency, setCurrency] = useState("INR");
+  const [currency, setCurrency] = useState("AED");
   const [salaryComponents, setSalaryComponents] = useState([]);
   const [newComponentName, setNewComponentName] = useState("");
   const [newComponentPrice, setNewComponentPrice] = useState("");
