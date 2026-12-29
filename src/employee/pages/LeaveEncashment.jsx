@@ -111,7 +111,7 @@ const EmployeeLeaveEncashment = () => {
         <div className="p-4 rounded-xl bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 shadow-sm">
           <div className="text-xs text-gray-500 dark:text-gray-400">Daily Rate</div>
           <div className="text-xl font-bold text-blue-600 dark:text-blue-400 mt-1">
-            ₹{perDayRate.toFixed(2)}
+            AED {perDayRate.toFixed(2)}
           </div>
         </div>
       </div>
@@ -157,7 +157,7 @@ const EmployeeLeaveEncashment = () => {
           />
           {Number(form.days || 0) > 0 && (
             <p className="text-[11px] text-green-600 mt-1 font-semibold">
-              Est. Amount: ₹{estimatedAmount}
+              Est. Amount: AED {estimatedAmount}
             </p>
           )}
         </div>
@@ -216,7 +216,7 @@ const EmployeeLeaveEncashment = () => {
                 <tr key={r.id} className="border-b border-gray-100 dark:border-gray-700/50">
                   <td className="px-4 py-3 font-medium">{r.leave_type?.name || "-"}</td>
                   <td className="px-4 py-3">{r.days}</td>
-                  <td className="px-4 py-3 font-semibold">₹{Number(r.amount || 0).toFixed(2)}</td>
+                  <td className="px-4 py-3 font-semibold">AED {Number(r.amount || 0).toFixed(2)}</td>
                   <td className="px-4 py-3">
                     <span className={`px-2.5 py-1 rounded-full text-xs font-semibold capitalize ${badge(r.status)}`}>
                       {r.status}

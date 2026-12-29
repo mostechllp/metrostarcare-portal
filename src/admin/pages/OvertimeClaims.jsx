@@ -170,7 +170,7 @@ const AdminOvertimeClaims = () => {
                   </td>
                   <td className="px-4 py-3">{c.claim_date}</td>
                   <td className="px-4 py-3 font-semibold">{c.hours} hrs</td>
-                  <td className="px-4 py-3">{c.amount != null ? `₹${Number(c.amount).toFixed(2)}` : "-"}</td>
+                  <td className="px-4 py-3">{c.amount != null ? `AED ${Number(c.amount).toFixed(2)}` : "-"}</td>
                   <td className="px-4 py-3 max-w-xs truncate" title={c.reason}>{c.reason}</td>
                   <td className="px-4 py-3">
                     <span className={`px-2.5 py-1 rounded-full text-xs font-semibold capitalize ${badge(c.status)}`}>
