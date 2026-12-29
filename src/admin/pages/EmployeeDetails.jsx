@@ -592,76 +592,40 @@ const EmployeeDetails = () => {
   ];
 
   const getDocumentFields = () => {
-    if (selectedCountry === "UAE") {
-      return [
-        {
-          key: "passport_1st_page",
-          label: "Passport 1st Page",
-          icon: "fas fa-passport",
-        },
-        {
-          key: "passport_2nd_page",
-          label: "Passport 2nd Page",
-          icon: "fas fa-passport",
-        },
-        {
-          key: "passport_outer_page",
-          label: "Passport Outer",
-          icon: "fas fa-passport",
-        },
-        {
-          key: "passport_id_page",
-          label: "Passport ID",
-          icon: "fas fa-id-card",
-        },
-        { key: "visa_page", label: "Visa Page", icon: "fas fa-file-contract" },
-        { key: "labor_card", label: "Labor Card", icon: "fas fa-id-card" },
-        {
-          key: "labor_contract",
-          label: "Labor Contract",
-          icon: "fas fa-file-signature",
-        },
-        {
-          key: "eid_1st_page",
-          label: "EID Front Side",
-          icon: "fas fa-id-card",
-        },
-        { key: "eid_2nd_page", label: "EID Back Side", icon: "fas fa-id-card" },
-        {
-          key: "educational_1st_page",
-          label: "Educational Certificate (Front)",
-          icon: "fas fa-graduation-cap",
-        },
-        {
-          key: "educational_2nd_page",
-          label: "Educational Certificate (Back)",
-          icon: "fas fa-graduation-cap",
-        },
-        {
-          key: "home_country_id_proof",
-          label: "Home Country ID Proof",
-          icon: "fas fa-home",
-        },
-      ];
-    }
     return [
       {
-        key: "aadhar_photo",
-        label: "Aadhaar Card Photo",
-        icon: "fas fa-id-card",
-      },
-      { key: "pan_photo", label: "PAN Card Photo", icon: "fas fa-id-card" },
-      { key: "voter_id", label: "Voter ID", icon: "fas fa-id-card" },
-      {
-        key: "driving_license",
-        label: "Driving License",
-        icon: "fas fa-id-card",
-      },
-      {
-        key: "passport_india",
-        label: "Passport (India)",
+        key: "passport_1st_page",
+        label: "Passport 1st Page",
         icon: "fas fa-passport",
       },
+      {
+        key: "passport_2nd_page",
+        label: "Passport 2nd Page",
+        icon: "fas fa-passport",
+      },
+      {
+        key: "passport_outer_page",
+        label: "Passport Outer",
+        icon: "fas fa-passport",
+      },
+      {
+        key: "passport_id_page",
+        label: "Passport ID",
+        icon: "fas fa-id-card",
+      },
+      { key: "visa_page", label: "Visa Page", icon: "fas fa-file-contract" },
+      { key: "labor_card", label: "Labor Card", icon: "fas fa-id-card" },
+      {
+        key: "labor_contract",
+        label: "Labor Contract",
+        icon: "fas fa-file-signature",
+      },
+      {
+        key: "eid_1st_page",
+        label: "EID Front Side",
+        icon: "fas fa-id-card",
+      },
+      { key: "eid_2nd_page", label: "EID Back Side", icon: "fas fa-id-card" },
       {
         key: "educational_1st_page",
         label: "Educational Certificate (Front)",
@@ -1217,6 +1181,32 @@ const EmployeeDetails = () => {
                           value={formatDate(currentEmployee.eid_expiry_date)}
                         />
                       </div>
+                    </div>
+                  </>
+                )}
+
+                {/* ─── 7b. MOH / Healthcare License ───────────────── */}
+                {(selectedCountry === "UAE" ||
+                  currentEmployee.moh_license_number ||
+                  currentEmployee.moh_license_expiry_date) && (
+                  <>
+                    <SectionHeader
+                      icon={<FaIdCard />}
+                      title="MOH / Healthcare License Details"
+                    />
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                      <InfoRow
+                        label="MOH / DHA / DOH License Number"
+                        value={currentEmployee.moh_license_number}
+                      />
+                      <InfoRow
+                        label="License Expiry Date"
+                        value={
+                          currentEmployee.moh_license_expiry_date
+                            ? formatDate(currentEmployee.moh_license_expiry_date)
+                            : "N/A"
+                        }
+                      />
                     </div>
                   </>
                 )}

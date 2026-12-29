@@ -407,7 +407,8 @@ const PreOnboardingChecklist = () => {
             </div>
           </div>
 
-          {/* Section 3: Google Meet Introduction */}
+          {/* Hidden for on-site Hospital HRMS: Section 3 — Google Meet Introduction */}
+          {false && (
           <div className="space-y-4 pt-4">
             <h3 className="text-lg font-bold text-gray-900 dark:text-white flex items-center gap-2 border-b border-gray-100 dark:border-gray-700 pb-2">
               Section 3 — Google Meet Introduction
@@ -503,6 +504,7 @@ const PreOnboardingChecklist = () => {
               )}
             </div>
           </div>
+          )}
         </div>
 
         {/* Footer actions */}

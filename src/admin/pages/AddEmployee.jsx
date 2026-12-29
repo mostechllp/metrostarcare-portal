@@ -151,6 +151,8 @@ const [roleModalOpen, setRoleModalOpen] = useState(false);
       eid_number: "",
       eid_issued_date: "",
       eid_expiry_date: "",
+      moh_license_number: "",
+      moh_license_expiry_date: "",
       dependents: 0,
       company_email: "",
       company_mobile_number: "",
@@ -271,36 +273,21 @@ const [roleModalOpen, setRoleModalOpen] = useState(false);
       );
       setSelectedCompanyDetails(company || null);
 
-      const companyCountry = company?.country || company?.raw?.country || "UAE";
-      const normalizedCountry =
-        companyCountry === "AE" ? "UAE" : companyCountry;
+      // UAE Hospital HRMS: always use UAE fields & never require India PAN/Aadhaar
+      const normalizedCountry = "UAE";
 
       setSelectedCountry(normalizedCountry);
       setCountryConfig(getCountryConfig(normalizedCountry));
 
       const currentCurrency = watch("currency");
       if (!currentCurrency || currentCurrency === "") {
-        setValue("currency", normalizedCountry === "UAE" ? "AED" : "INR");
+        setValue("currency", "AED");
       }
 
-      if (normalizedCountry === "India") {
-        setValue("visa_number", "");
-        setValue("visa_type", "");
-        setValue("visa_issued_date", "");
-        setValue("visa_expiry_date", "");
-        setValue("eid_number", "");
-        setValue("eid_issued_date", "");
-        setValue("eid_expiry_date", "");
+      if (company && company.raw?.trade_license === "freezone") {
         setValue("labor_number", "");
         setValue("labor_issued_date", "");
         setValue("labor_expiry_date", "");
-        setIsSkilled(false);
-      } else {
-        if (company && company.raw?.trade_license === "freezone") {
-          setValue("labor_number", "");
-          setValue("labor_issued_date", "");
-          setValue("labor_expiry_date", "");
-        }
       }
     } else {
       setSelectedCompanyDetails(null);
@@ -936,6 +923,11 @@ const [roleModalOpen, setRoleModalOpen] = useState(false);
       data.default_daily_hours ||
         (data.employee_category === "doctor" ? "8" : "9"),
     );
+    formData.append("moh_license_number", data.moh_license_number || "");
+    formData.append(
+      "moh_license_expiry_date",
+      convertDateToBackend(data.moh_license_expiry_date) || "",
+    );
     formData.append(
       "dependents",
       data.dependents ? String(data.dependents) : "0",
@@ -1511,6 +1503,45 @@ const [roleModalOpen, setRoleModalOpen] = useState(false);
                       />
                     )}
                   />
+
+                  {/* MOH / Healthcare License Number */}
+                  <div>
+                    <label className="block text-xs md:text-sm font-semibold text-gray-700 dark:text-gray-300 mb-1 md:mb-2">
+                      <i className="fas fa-id-badge text-green-500 mr-1"></i>{" "}
+                      MOH / DHA / DOH License Number
+                    </label>
+                    <Controller
+                      name="moh_license_number"
+                      control={control}
+                      render={({ field }) => (
+                        <input
+                          {...field}
+                          type="text"
+                          className="w-full px-3 md:px-4 py-2 md:py-3 bg-gray-50 dark:bg-gray-700/40 border border-gray-200 dark:border-gray-600 rounded-lg text-sm md:text-base text-gray-800 dark:text-gray-100 placeholder:text-gray-400 dark:placeholder:text-gray-500 focus:outline-none focus:border-green-500 focus:ring-2 focus:ring-green-500/20"
+                          placeholder="e.g., MOH-DR-12345"
+                        />
+                      )}
+                    />
+                  </div>
+
+                  {/* License Expiry Date */}
+                  <div>
+                    <label className="block text-xs md:text-sm font-semibold text-gray-700 dark:text-gray-300 mb-1 md:mb-2">
+                      <i className="fas fa-calendar-times text-green-500 mr-1"></i>{" "}
+                      License Expiry Date
+                    </label>
+                    <Controller
+                      name="moh_license_expiry_date"
+                      control={control}
+                      render={({ field }) => (
+                        <DateInput
+                          {...field}
+                          placeholder="dd/mm/yyyy"
+                          error={!!errors.moh_license_expiry_date}
+                        />
+                      )}
+                    />
+                  </div>
 
                   {/* ✅ Currency — searchable */}
                   <Controller
