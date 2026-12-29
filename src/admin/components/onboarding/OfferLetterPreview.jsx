@@ -240,111 +240,101 @@ ANNEXURES
 
 ### A.1 - Place of Work
 
-- Workplace: Both Work-from-Home (WFH) and Work-from-Office (WFO) options are available.
-- Employees may work remotely, with the flexibility to work from the office if required or preferred.
-- Office visits may be requested occasionally for meetings, training, or project-related requirements.
+- Workplace: Metrostarcare Hospital premises (on-site clinical/operational duty as assigned).
+- Staff may be assigned across hospital departments, branches, or units as required for patient care and hospital operations.
 
-### A.2 - Working Hours
+### A.2 - Working Hours & Duty Roster
 
-- Monday to Friday: 9:00 AM to 6:00 PM
-- Saturday: 9:00 AM to 1:00 PM
-- Sunday: Weekly off
-- Occasional extended hours may be required depending on projects or client requirements.
+- Standard working hours are **8 hours per day for Doctors** and **9 hours per day for General Staff**, as per the assigned **Duty Roster / Shift Schedule** (including straight and split-duty shifts where applicable).
+- Weekly off is scheduled according to the department's 24×7 Duty Roster.
+- Accurate biometric / HRMS punch-in and punch-out is mandatory for every entry and exit, including breaks.
+- Approved overtime worked beyond scheduled duty hours is tracked and paid separately as per hospital policy.
 
 ### A.3 - Leave Policy
 
-- You are entitled to 30 days total leave per calendar year, inclusive of annual leave, public holidays, and sick/casual leave.
-- Detailed leave information is provided in Annexure C - Holiday Handbook.
-- Any leave beyond this limit will be unpaid.
-- Unused leave cannot be carried forward unless specifically approved by management.
+- Annual Leave: As per UAE employment contract terms (e.g., 30 days per year, prior notice of 2–3 months required).
+- Public Holidays (PH): Credited as per the UAE Public Holiday calendar; staff scheduled on duty on a Public Holiday may avail the leave later with minimum 7 days' prior notice or opt for encashment subject to management approval.
+- Sick Leave, Emergency Leave, and Loss of Pay (LOP): Governed by hospital HR policy and management approval. Emergency Leave must be submitted before the cutoff time prior to shift start.
+- Any unapproved or excess unpaid leave will be treated as Loss of Pay (LOP).
 
 ### A.4 - Probation & Confirmation
 
-- Probation: 3 months with 15-day notice period during probation.
-- Confirmation: Post-probation, a one-month notice period applies.
-- Salary and benefits may be revised at Company discretion after confirmation.
+- Probation: As per the employment contract, with notice period applicable under UAE Labour Law and hospital policy.
+- Confirmation: Subject to satisfactory performance evaluation by hospital management.
+- Salary and benefits may be revised at hospital management discretion after confirmation.
 
-## Annexure B - Confidentiality & Intellectual Property
+## Annexure B - Confidentiality & Patient Data Protection
 
-### B.1 - Ownership of Work
+### B.1 - Ownership of Records
 
 - All records, documents, protocols, and materials created during your employment remain the exclusive property of Metrostarcare Hospital.
 - This includes patient care documentation and institutional processes handled by you during employment.
 
 ### B.2 - Confidentiality Obligations
 
-- You must maintain confidentiality of all company and client information during and after employment.
-- Disclosure of confidential information to unauthorized parties is strictly prohibited.
+- You must maintain strict confidentiality of all patient records, medical data, and hospital information during and after employment.
+- Disclosure of confidential patient or institutional information to unauthorized parties is strictly prohibited.
 
 ### B.3 - Data Protection
 
-- All company data, client data, and proprietary materials must be securely stored.
-- Use of company devices and platforms should comply with internal IT and security policies.
-- Personal use of company data is prohibited without prior approval.
+- All hospital data, patient records, and proprietary materials must be securely stored and accessed strictly on authorized systems.
+- Use of hospital devices and HRMS/EMR platforms must comply with internal security and UAE healthcare data protection policies.
+- Personal use of hospital or patient data is strictly prohibited.
 
 ### B.4 - Non-Disclosure & Non-Compete
 
-- You agree not to engage with competitors or disclose proprietary processes for 2 years post-employment. This covers intellectual property, trade secrets, and client-related information.
+- You agree not to disclose proprietary hospital processes or confidential patient/institutional information during or after employment, in accordance with applicable UAE laws.
 
-## Annexure C - Holiday Handbook
+## Annexure C - Holiday Handbook (UAE)
 
 ### C.1 - Public Holidays (UAE)
 
-- New Year's Day
-- Republic Day
-- Maha Shivaratri
-- Eid Al-Fitr (as per lunar calendar)
-- Good Friday
-- Vishu
-- Easter
-- Labour Day
-- Eid Al-Adha
-- Independence Day
-- Onam / Thiruvonam Day
-- Gandhi Jayanti
-- Diwali
-- Christmas
-- Milad-un-Nabi (as per lunar calendar)
+- New Year's Day (1 January)
+- Eid Al-Fitr (as announced by UAE authorities)
+- Arafat Day & Eid Al-Adha (as announced by UAE authorities)
+- Islamic New Year / Hijri New Year (as announced by UAE authorities)
+- Prophet Muhammad's Birthday / Mawlid (as announced by UAE authorities)
+- Commemoration Day (as announced by UAE authorities)
+- UAE National Day / Eid Al Etihad (2–3 December)
 
-### C.2 - Sick/Casual Leave
+### C.2 - Sick & Emergency Leave
 
-- 12 working days per calendar year, included in the total 30-day leave limit.
+- Sick Leave is granted as per hospital HR policy with supporting medical documentation where required.
+- Emergency Leave requires HR/management approval and may be treated as paid or Loss of Pay (LOP) based on entitlement.
 
-### C.3 - Optional / Restricted Holidays
+### C.3 - Public Holiday Availing & Encashment
 
-- Employees may choose to work on holidays not assigned to them and claim the leave in combination as needed.
-- The maximum number of days that can be claimed together is 15 days.
+- As a 24×7 hospital, staff rostered to work on a UAE Public Holiday retain their PH entitlement for future use (with minimum 7 days' prior notice) or encashment, subject to management approval.
 
 ## Annexure D - Compliance & Conduct
 
 ### D.1 - Policies & Procedures
 
-- You are required to follow all company policies, procedures, and ethical standards.
-- Misconduct, dishonesty, or policy violations may lead to disciplinary action or termination.
+- You are required to follow all hospital policies, clinical/safety protocols, and ethical standards.
+- Misconduct, negligence, dishonesty, or policy violations may lead to disciplinary action or termination.
 
 ### D.2 - Gifts & Benefits
 
-- Accepting gifts, commissions, or benefits from clients/vendors must be disclosed immediately to management.
+- Accepting gifts, commissions, or benefits from patients, vendors, or third parties must be disclosed immediately to management.
 
-### D.3 - Background Verification
+### D.3 - Background & Licensing Verification
 
-- Employment is subject to successful completion of background verification.
+- Employment is subject to successful verification of credentials, qualifications, and valid UAE healthcare/professional licenses (where applicable).
 - Any falsified or misleading information may result in immediate termination.
 
-## Annexure E - Office Dress Code
+## Annexure E - Hospital Dress Code & Grooming
 
-### E.1 - Daily Dress Code
+### E.1 - Daily Duty Attire
 
-- Formal attire Monday to Friday
-- Casual attire on Saturday
+- Prescribed hospital uniform, scrubs, lab coat, or formal attire according to your department and role, along with your Staff ID Badge displayed at all times.
 
-### E.2 - Traditional / Festive Dress
+### E.2 - Special / Festive Events
 
-- Traditional attire allowed during cultural/company events.
+- Appropriate attire as notified by hospital administration during official events.
 
-### E.3 - Grooming & Appearance
+### E.3 - Grooming & Hygiene
 
-- Professional grooming and hygiene standards are expected.
+- Strict clinical hygiene, infection-control, and professional grooming standards are mandatory at all times.
 
 ## Annexure F - Travel, Conferences & Exhibitions
 
