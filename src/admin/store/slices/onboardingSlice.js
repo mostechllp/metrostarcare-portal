@@ -425,7 +425,7 @@ export const updateProfessionalVerificationApi = createAsyncThunk(
 // ----------------------------------------------------
 
 const toSalaryPayload = (form = {}) => ({
-  currency: form.currency || "INR",
+  currency: form.currency || "AED",
   payment_cycle: form.paymentCycle || "Monthly",
   salary_components: Array.isArray(form.salaryComponents)
     ? form.salaryComponents.map((c) => ({
@@ -461,7 +461,7 @@ const fromSalaryResponse = (api = {}) => {
   }
 
   return {
-    currency: s.currency || "INR",
+    currency: s.currency || "AED",
     paymentCycle: s.payment_cycle || "Monthly",
     totalMonthlySalary: total,
     basicSalary: String(basicSalary),
@@ -1028,6 +1028,7 @@ const initialState = {
     basicSalary: "",
     otherAllowance: "",
     totalMonthlySalary: 0,
+    currency: "AED",
     paymentCycle: "Monthly",
     bankName: "",
     accountNumber: "",
