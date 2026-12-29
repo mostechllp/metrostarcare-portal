@@ -195,9 +195,9 @@ Welcome to Metrostarcare!
 
 It was a pleasure meeting you and discussing the opportunity to join our organization. Based on our discussions, we are pleased to offer you the position of ${title} at Metrostarcare.
 
-We are pleased to offer you a ${cycle} salary of INR ${formatMoney(
+We are pleased to offer you a ${cycle} salary of AED ${formatMoney(
       total,
-    )} (Rupees ${totalWords} only), equivalent to INR ${formatMoney(
+    )} (UAE Dirhams ${totalWords} only), equivalent to AED ${formatMoney(
       annualSalary,
     )} per annum. This offer is effective from ${joinDateLong}, which will be your joining date.
 
@@ -205,9 +205,9 @@ Your employment will initially be on a probation period of three (3) months. Dur
 
 ## Salary Structure
 
-- Basic Salary: INR ${formatMoney(basic)}
-- Housing and Other Allowances: INR ${formatMoney(other)}
-- Total ${cycle.charAt(0).toUpperCase() + cycle.slice(1)} Salary: INR ${formatMoney(
+- Basic Salary: AED ${formatMoney(basic)}
+- Housing and Other Allowances: AED ${formatMoney(other)}
+- Total ${cycle.charAt(0).toUpperCase() + cycle.slice(1)} Salary: AED ${formatMoney(
       total,
     )}
 
@@ -288,7 +288,7 @@ ANNEXURES
 
 ## Annexure C - Holiday Handbook
 
-### C.1 - Public Holidays (Kerala-Optimized)
+### C.1 - Public Holidays (UAE)
 
 - New Year's Day
 - Republic Day

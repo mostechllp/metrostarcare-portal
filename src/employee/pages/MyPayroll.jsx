@@ -66,8 +66,8 @@ const MyPayroll = () => {
     }
   };
 
-  const formatCurrency = (amount, currencyCode = "INR") => {
-    return new Intl.NumberFormat("en-IN", {
+  const formatCurrency = (amount, currencyCode = "AED") => {
+    return new Intl.NumberFormat("en-AE", {
       style: "currency",
       currency: currencyCode,
       minimumFractionDigits: 0,

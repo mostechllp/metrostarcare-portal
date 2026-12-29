@@ -161,7 +161,7 @@ const AdminLeaveEncashment = () => {
                   </td>
                   <td className="px-4 py-3">{r.leave_type?.name || "-"}</td>
                   <td className="px-4 py-3 font-semibold">{r.days}</td>
-                  <td className="px-4 py-3 font-semibold">₹{Number(r.amount || 0).toFixed(2)}</td>
+                  <td className="px-4 py-3 font-semibold">AED {Number(r.amount || 0).toFixed(2)}</td>
                   <td className="px-4 py-3">
                     <span className={`px-2.5 py-1 rounded-full text-xs font-semibold capitalize ${badge(r.status)}`}>
                       {r.status}
