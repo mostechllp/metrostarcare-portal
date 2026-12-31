@@ -185,14 +185,14 @@ const PayrollList = () => {
 
     // Prefer Intl for proper grouping — fallback to plain if the code is invalid
     try {
-      return new Intl.NumberFormat("en-IN", {
+      return new Intl.NumberFormat("en-US", {
         style: "currency",
         currency,
         minimumFractionDigits: 2,
         maximumFractionDigits: 2,
       }).format(numeric);
     } catch {
-      return `${getCurrencySymbol(currency)}${numeric.toLocaleString("en-IN", {
+      return `${getCurrencySymbol(currency)}${numeric.toLocaleString("en-US", {
         minimumFractionDigits: 2,
         maximumFractionDigits: 2,
       })}`;

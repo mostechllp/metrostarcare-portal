@@ -588,14 +588,6 @@ const SalaryBankDetailsForm = () => {
   const handleSubmit = (e) => {
     e.preventDefault();
 
-    if (!isSalarySaved) {
-      showToast(
-        "Please save your Salary Structure before continuing",
-        "warning",
-      );
-      return;
-    }
-
     const computedValues = computeAggregateSalary();
 
     const finalPayload = {
@@ -678,7 +670,6 @@ const SalaryBankDetailsForm = () => {
                     value={currency}
                     onChange={(val) => setCurrency(val)}
                     options={currencyOptions}
-                    required
                     placeholder="Select Currency"
                     searchPlaceholder="Search currency..."
                     emptyMessage="No currency found"
@@ -690,7 +681,6 @@ const SalaryBankDetailsForm = () => {
                     value={paymentCycle}
                     onChange={(val) => setPaymentCycle(val)}
                     options={paymentCycleOptions}
-                    required
                     placeholder="Select Payment Cycle"
                     searchPlaceholder="Search payment cycle..."
                     emptyMessage="No payment cycle found"
@@ -984,7 +974,6 @@ const SalaryBankDetailsForm = () => {
                           handleBankFieldChange(acc._id, "bankCountry", val)
                         }
                         options={bankCountryOptions}
-                        required
                         placeholder="Select Bank Country"
                         searchPlaceholder="Search country..."
                         emptyMessage="No country found"
@@ -1325,11 +1314,7 @@ const SalaryBankDetailsForm = () => {
           <button
             type="submit"
             disabled={salarySaving || bankSaving}
-            className={`w-full sm:w-auto px-8 py-3 rounded-full text-sm font-bold flex items-center justify-center gap-2 transition-all shadow-md hover:shadow-lg whitespace-nowrap text-white ${
-              isSalarySaved
-                ? "bg-green-500 hover:bg-green-600 hover:scale-[1.02]"
-                : "bg-gray-300 dark:bg-gray-700 cursor-not-allowed text-gray-500 dark:text-gray-400 opacity-60"
-            }`}
+            className="w-full sm:w-auto px-8 py-3 rounded-full text-sm font-bold flex items-center justify-center gap-2 transition-all shadow-md hover:shadow-lg whitespace-nowrap text-white bg-green-500 hover:bg-green-600 hover:scale-[1.02]"
           >
             Save and Continue
             <FiChevronRight size={18} />

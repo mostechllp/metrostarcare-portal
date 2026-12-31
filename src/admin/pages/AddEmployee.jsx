@@ -113,6 +113,7 @@ const [roleModalOpen, setRoleModalOpen] = useState(false);
     formState: { errors },
     trigger,
     setValue,
+    getValues,
   } = useForm({
     defaultValues: {
       first_name: "",
@@ -245,6 +246,32 @@ const [roleModalOpen, setRoleModalOpen] = useState(false);
     dispatch(fetchDepartments());
     dispatch(fetchRoles());
   }, [dispatch]);
+
+  useEffect(() => {
+    if (!Array.isArray(roles) || roles.length === 0) return;
+    if (getValues("role")) return;
+    const employeeRole = roles.find(
+      (r) => r?.name?.trim().toLowerCase() === "employee",
+    );
+    if (employeeRole?.id) {
+      setValue("role", String(employeeRole.id));
+    }
+  }, [roles, getValues, setValue]);
+
+  useEffect(() => {
+    if (!Array.isArray(organizations) || organizations.length === 0) return;
+    if (getValues("organization_id")) return;
+    const metroOrg =
+      organizations.find(
+        (o) => o?.name?.trim().toLowerCase() === "metro",
+      ) ||
+      organizations.find((o) =>
+        o?.name?.trim().toLowerCase().includes("metro"),
+      );
+    if (metroOrg?.id) {
+      setValue("organization_id", String(metroOrg.id));
+    }
+  }, [organizations, getValues, setValue]);
 
   useEffect(() => {
     if (watchOrganizationId) {

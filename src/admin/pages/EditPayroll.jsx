@@ -128,7 +128,7 @@ function EditPayroll() {
     {
       id: 1,
       type: "",
-      currency: "INR",
+      currency: "AED",
       amount: "0",
       is_statutory: "no",
     },
@@ -492,7 +492,7 @@ function EditPayroll() {
           manual_deductions_details: deductions.map((d) => ({
             type: d.type,
             amount: parseFloat(d.amount) || 0,
-            currency: d.currency || "INR",
+            currency: d.currency || "AED",
             is_statutory: d.is_statutory || "no",
           })),
           leave_deductions_details: leaveDeductions,
@@ -909,7 +909,7 @@ function EditPayroll() {
           manual_deductions_details: deductions.map((d) => ({
             type: d.type,
             amount: parseFloat(d.amount) || 0,
-            currency: d.currency || "INR",
+            currency: d.currency || "AED",
             is_statutory: d.is_statutory || "no",
           })),
           leave_deductions_details: leaveDeductions,
@@ -1057,7 +1057,7 @@ function EditPayroll() {
       {
         id: newId,
         type: "",
-        currency: "INR",
+        currency: "AED",
         amount: "",
         is_statutory: "no",
       },
