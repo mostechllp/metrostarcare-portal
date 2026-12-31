@@ -222,7 +222,7 @@ const HOSPITAL_GROUPS = [
   group("grp-workforce", "Workforce Management", "fas fa-users", 2,
     ["employees", "onboarding", "offboarding", "warnings", "my-warnings"]),
   group("grp-attendance", "Attendance & Time", "fas fa-fingerprint", 3,
-    ["attendance", "attendance-requests", "my-attendance-requests", "wfh-requests", "employee-schedules",]),
+    ["attendance", "attendance-requests", "my-attendance-requests", "employee-schedules",]),
   group("grp-leave", "Leave Management", "fas fa-calendar-check", 4, ["leaves", "my-leaves"]),
   group("grp-payroll", "Payroll", "fas fa-money-check-dollar", 5, ["payroll", "my-payroll"]),
   group("grp-documents", "Employee Documents", "fas fa-folder-open", 6, ["documents"]),
@@ -359,6 +359,7 @@ const HIDDEN_MODULES = new Set([
   "my-subscription",
   "crm",
   "accounts",
+  "wfh-requests",
 ]);
 
 const Sidebar = ({ isMobile, mobileOpen, setMobileOpen, collapsed, onToggleCollapse }) => {

@@ -30,75 +30,38 @@ import apiClient from "../../../utils/apiClient";
 // ----------------------------------------------------
 // ZOD RESOLVER SCHEMA
 // ----------------------------------------------------
-const offboardingSchema = z
-  .object({
-    employeeId: z
-      .union([z.string(), z.number()])
-      .transform((val) => String(val))
-      .pipe(z.string().min(1, "Employee ID is required")),
-    backendEmployeeId: z
-      .union([z.string(), z.number()])
-      .optional()
-      .transform((val) => (val ? String(val) : "")),
-    employeeName: z.string().min(1, "Employee name is required"),
-    department: z.string().min(1, "Department is required"),
-    designation: z.string().min(1, "Designation is required"),
-    reportingManager: z.string().min(1, "Reporting manager is required"),
-    reportingManagerId: z.union([z.string(), z.number()]).optional(),
-    email: z.string().email("Invalid email").optional().or(z.literal("")),
-    joiningDate: z.string().optional(),
+const offboardingSchema = z.object({
+  employeeId: z
+    .union([z.string(), z.number()])
+    .optional()
+    .transform((val) => (val != null ? String(val) : "")),
+  backendEmployeeId: z
+    .union([z.string(), z.number()])
+    .optional()
+    .transform((val) => (val ? String(val) : "")),
+  employeeName: z.string().optional(),
+  department: z.string().optional(),
+  designation: z.string().optional(),
+  reportingManager: z.string().optional(),
+  reportingManagerId: z.union([z.string(), z.number()]).optional(),
+  email: z.string().email("Invalid email").optional().or(z.literal("")),
+  joiningDate: z.string().optional(),
 
-    exitType: z.string().min(1, "Exit Type is required"),
-    exitInitiationDate: z.string().min(1, "Exit initiation date is required"),
-    lastWorkingDay: z.string().min(1, "Last working day is required"),
-    noticePeriodDays: z.coerce.number().optional(),
-    reasonForLeaving: z
-      .string()
-      .min(5, "Please enter a reason for leaving (min 5 chars)"),
+  exitType: z.string().optional(),
+  exitInitiationDate: z.string().optional(),
+  lastWorkingDay: z.string().optional(),
+  noticePeriodDays: z.coerce.number().optional(),
+  reasonForLeaving: z.string().optional(),
 
-    resignationSubmissionDate: z.string().optional(),
-    resignationAcceptanceStatus: z.string().optional(),
-    resignationReason: z.string().optional(),
+  resignationSubmissionDate: z.string().optional(),
+  resignationAcceptanceStatus: z.string().optional(),
+  resignationReason: z.string().optional(),
 
-    terminationDiscussionDate: z.string().optional(),
-    discussionCompleted: z.string().optional(),
-    terminationReason: z.string().optional(),
-    managementRemarks: z.string().optional(),
-  })
-  .superRefine((data, ctx) => {
-    if (data.exitType === "Resignation") {
-      if (!data.resignationSubmissionDate) {
-        ctx.addIssue({
-          path: ["resignationSubmissionDate"],
-          message: "Required for resignation",
-          code: z.ZodIssueCode.custom,
-        });
-      }
-      if (!data.resignationReason) {
-        ctx.addIssue({
-          path: ["resignationReason"],
-          message: "Required for resignation",
-          code: z.ZodIssueCode.custom,
-        });
-      }
-    }
-    if (data.exitType === "Termination") {
-      if (!data.terminationDiscussionDate) {
-        ctx.addIssue({
-          path: ["terminationDiscussionDate"],
-          message: "Required for termination",
-          code: z.ZodIssueCode.custom,
-        });
-      }
-      if (!data.terminationReason) {
-        ctx.addIssue({
-          path: ["terminationReason"],
-          message: "Required for termination",
-          code: z.ZodIssueCode.custom,
-        });
-      }
-    }
-  });
+  terminationDiscussionDate: z.string().optional(),
+  discussionCompleted: z.string().optional(),
+  terminationReason: z.string().optional(),
+  managementRemarks: z.string().optional(),
+});
 
 // ----------------------------------------------------
 // Helpers
@@ -1058,7 +1021,6 @@ const OffboardingInitiation = () => {
                       loading={offboardingEmployeesLoading}
                       error={errors.employeeName?.message}
                       disabled={isEditMode}
-                      required
                       placeholder="Search or select employee..."
                       searchPlaceholder="Search by name, ID or email..."
                       emptyMessage="No employees found"
@@ -1165,7 +1127,6 @@ const OffboardingInitiation = () => {
                       }}
                       options={managerOptions}
                       error={errors.reportingManager?.message}
-                      required
                       placeholder="Search or select reporting manager..."
                       searchPlaceholder="Search managers..."
                       emptyMessage="No managers found"
@@ -1230,7 +1191,7 @@ const OffboardingInitiation = () => {
             <div className="grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-5">
               <div className="space-y-1.5">
                 <label className="block text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wide">
-                  Exit Type <span className="text-red-500">*</span>
+                  Exit Type
                 </label>
                 <select
                   {...register("exitType")}
@@ -1248,7 +1209,7 @@ const OffboardingInitiation = () => {
 
               <div className="space-y-1.5">
                 <label className="block text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wide">
-                  Exit Initiation Date <span className="text-red-500">*</span>
+                  Exit Initiation Date
                 </label>
                 <Controller
                   name="exitInitiationDate"
@@ -1271,7 +1232,7 @@ const OffboardingInitiation = () => {
 
               <div className="space-y-1.5">
                 <label className="block text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wide">
-                  Last Working Day <span className="text-red-500">*</span>
+                  Last Working Day
                 </label>
                 <Controller
                   name="lastWorkingDay"
@@ -1306,8 +1267,7 @@ const OffboardingInitiation = () => {
 
               <div className="space-y-1.5 md:col-span-2">
                 <label className="block text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wide">
-                  Reason for Leaving / Exit Reason{" "}
-                  <span className="text-red-500">*</span>
+                  Reason for Leaving / Exit Reason
                 </label>
                 <textarea
                   rows={3}
@@ -1338,8 +1298,7 @@ const OffboardingInitiation = () => {
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-5">
                   <div className="space-y-1.5">
                     <label className="block text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wide">
-                      Resignation Submission Date{" "}
-                      <span className="text-red-500">*</span>
+                      Resignation Submission Date
                     </label>
                     <Controller
                       name="resignationSubmissionDate"
@@ -1375,7 +1334,7 @@ const OffboardingInitiation = () => {
 
                   <div className="space-y-1.5 md:col-span-2">
                     <label className="block text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wide">
-                      Resignation Reason <span className="text-red-500">*</span>
+                      Resignation Reason
                     </label>
                     <textarea
                       rows={3}
@@ -1408,8 +1367,7 @@ const OffboardingInitiation = () => {
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-5">
                   <div className="space-y-1.5">
                     <label className="block text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wide">
-                      Termination Discussion Date{" "}
-                      <span className="text-red-500">*</span>
+                      Termination Discussion Date
                     </label>
                     <Controller
                       name="terminationDiscussionDate"
@@ -1445,7 +1403,7 @@ const OffboardingInitiation = () => {
 
                   <div className="space-y-1.5 md:col-span-2">
                     <label className="block text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wide">
-                      Termination Reason <span className="text-red-500">*</span>
+                      Termination Reason
                     </label>
                     <textarea
                       rows={3}
