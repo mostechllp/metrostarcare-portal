@@ -666,21 +666,18 @@ const FinalSettlement = () => {
                 type="number"
                 value={form.basic_salary}
                 onChange={(e) => setField("basic_salary", e.target.value)}
-                currency={currency}
               />
               <EditableInput
                 label="Gross Salary"
                 type="number"
                 value={form.gross_salary}
                 onChange={(e) => setField("gross_salary", e.target.value)}
-                currency={currency}
               />
               <EditableInput
                 label="Per Day Salary"
                 type="number"
                 value={form.per_day_salary}
                 onChange={(e) => setField("per_day_salary", e.target.value)}
-                currency={currency}
               />
               <EditableInput
                 label="Currency"

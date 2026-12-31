@@ -114,7 +114,7 @@ const PayrollDetails = () => {
     const numAmount = typeof amount === 'string' ? parseFloat(amount) : amount;
     if (isNaN(numAmount)) return `${currency} 0.00`;
     try {
-      return new Intl.NumberFormat("en-IN", {
+      return new Intl.NumberFormat("en-US", {
         style: "currency",
         currency: currency,
         minimumFractionDigits: 2,
@@ -240,7 +240,7 @@ const PayrollDetails = () => {
 
   const payroll = currentPayroll;
   const stepData = payroll.step_data || {};
-  const targetCurrency = payroll.currency || "INR";
+  const targetCurrency = payroll.currency || "AED";
 
   // Get data from the API response structure
   const employee = payroll.employee || {};

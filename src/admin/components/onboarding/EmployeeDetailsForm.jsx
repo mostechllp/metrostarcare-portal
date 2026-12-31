@@ -187,7 +187,7 @@ const EmployeeDetailsForm = () => {
       <div className="relative group">
         {options ? (
           <select
-            {...register(name, { required: `${label} is required` })}
+            {...register(name)}
             className={`w-full px-4 py-2.5 bg-white dark:bg-gray-800 border rounded-xl text-gray-900 dark:text-white transition-all duration-200 outline-none ${
               errors[name]
                 ? "border-red-500 focus:ring-4 focus:ring-red-500/10"
@@ -205,7 +205,7 @@ const EmployeeDetailsForm = () => {
           <input
             type={type}
             placeholder={placeholder}
-            {...register(name, { required: `${label} is required` })}
+            {...register(name)}
             className={`w-full px-4 py-2.5 bg-white dark:bg-gray-800 border rounded-xl text-gray-900 dark:text-white transition-all duration-200 outline-none ${
               errors[name]
                 ? "border-red-500 focus:ring-4 focus:ring-red-500/10"
@@ -311,14 +311,13 @@ const EmployeeDetailsForm = () => {
             <InputField
               label="Phone Number"
               name="phone"
-              placeholder="+91 ----- -----"
+              placeholder="+971 ----- -----"
             />
 
             {/* ✅ Nationality — now a searchable dropdown with full list */}
             <Controller
               name="nationality"
               control={control}
-              rules={{ required: "Nationality is required" }}
               render={({ field }) => (
                 <SearchableSelect
                   label="Nationality"
@@ -329,7 +328,6 @@ const EmployeeDetailsForm = () => {
                     label: n,
                   }))}
                   error={errors.nationality?.message}
-                  required
                   placeholder="Select Nationality"
                   searchPlaceholder="Search nationality..."
                   emptyMessage="No nationality found"
@@ -348,7 +346,6 @@ const EmployeeDetailsForm = () => {
             <Controller
               name="departmentId"
               control={control}
-              rules={{ required: "Department is required" }}
               render={({ field }) => (
                 <SearchableSelect
                   label="Department"
@@ -357,7 +354,6 @@ const EmployeeDetailsForm = () => {
                   options={departmentOptions}
                   loading={departmentsLoading}
                   error={errors.departmentId?.message}
-                  required
                   placeholder="Select Department"
                   searchPlaceholder="Search departments..."
                   emptyMessage="No departments found"
@@ -370,7 +366,6 @@ const EmployeeDetailsForm = () => {
             <Controller
               name="designationId"
               control={control}
-              rules={{ required: "Designation is required" }}
               render={({ field }) => (
                 <SearchableSelect
                   label="Designation"
@@ -379,7 +374,6 @@ const EmployeeDetailsForm = () => {
                   options={designationOptions}
                   loading={designationsLoading}
                   error={errors.designationId?.message}
-                  required
                   placeholder="Select Designation"
                   searchPlaceholder="Search designations..."
                   emptyMessage="No designations found"
@@ -391,7 +385,7 @@ const EmployeeDetailsForm = () => {
 
             <div className="space-y-1.5">
               <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300">
-                Employee Category <span className="text-red-500">*</span>
+                Employee Category
               </label>
               <Controller
                 name="employeeCategory"
@@ -456,7 +450,6 @@ const EmployeeDetailsForm = () => {
               <Controller
                 name="joiningDate"
                 control={control}
-                rules={{ required: "Joining Date is required" }}
                 render={({ field }) => (
                   <DateInput
                     {...field}

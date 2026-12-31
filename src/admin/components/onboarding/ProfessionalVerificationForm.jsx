@@ -248,22 +248,22 @@ const ProfessionalVerificationForm = () => {
                 <InputField
                   label="LinkedIn URL"
                   name="linkedInUrl"
-                  placeholder="https://linkedin.com/in/..."
+                  placeholder="Enter LinkedIn URL"
                 />
                 <InputField
                   label="Medical Council / Professional Profile URL"
                   name="githubUrl"
-                  placeholder="https://..."
+                  placeholder="Enter profile URL"
                 />
                 <InputField
                   label="Portfolio URL"
                   name="portfolioUrl"
-                  placeholder="https://yourportfolio.com"
+                  placeholder="Enter portfolio URL"
                 />
                 <InputField
                   label="Other Professional URL"
                   name="otherUrl"
-                  placeholder="https://..."
+                  placeholder="Enter URL"
                 />
               </div>
             </div>
