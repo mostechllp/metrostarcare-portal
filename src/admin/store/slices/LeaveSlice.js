@@ -29,6 +29,15 @@ const transformAdminLeaveData = (leave) => {
     document_path: leave.document_path || leave.document || leave.doc || null,
     reason: leave.reason || "-",
     status: (leave.status || "pending").toLowerCase(),
+    approval_stage: leave.approval_stage || "pending_team_lead",
+    team_lead_id: leave.team_lead_id || null,
+    team_lead: leave.team_lead || null,
+    team_lead_remark: leave.team_lead_remark || null,
+    team_lead_action_at: leave.team_lead_action_at || null,
+    manager_id: leave.manager_id || null,
+    manager: leave.manager || null,
+    manager_remark: leave.manager_remark || null,
+    manager_action_at: leave.manager_action_at || null,
     approved_by: leave.approved_by,
     approver: leave.approver || null,
     admin_remark: leave.admin_remark || null,
@@ -116,6 +125,24 @@ export const updateLeaveStatus = createAsyncThunk(
     } catch (error) {
       return rejectWithValue(
         error.response?.data?.message || "Failed to update leave status",
+      );
+    }
+  },
+);
+
+export const recommendLeave = createAsyncThunk(
+  "leaves/recommend",
+  async ({ id, remark }, { rejectWithValue }) => {
+    try {
+      const response = await apiClient.post(`/admin/leaves/${id}/recommend`, {
+        remark,
+        action: "forward",
+      });
+      const updatedLeave = response.data?.data || response.data;
+      return transformAdminLeaveData(updatedLeave);
+    } catch (error) {
+      return rejectWithValue(
+        error.response?.data?.message || "Failed to forward leave recommendation",
       );
     }
   },
@@ -487,6 +514,16 @@ const leaveSlice = createSlice({
       })
 
       // Fetch leave types
+      .addCase(recommendLeave.fulfilled, (state, action) => {
+        const updated = action.payload;
+        const idx = state.leaves.findIndex((l) => l.id === updated.id);
+        if (idx !== -1) {
+          state.leaves[idx] = updated;
+        }
+        if (state.currentLeave?.id === updated.id) {
+          state.currentLeave = updated;
+        }
+      })
       .addCase(fetchLeaveTypes.pending, (state) => {
         state.loading = true;
       })

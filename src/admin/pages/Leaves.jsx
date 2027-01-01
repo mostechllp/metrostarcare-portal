@@ -13,6 +13,7 @@ import {
   fetchLeaves,
   fetchLeaveById,
   updateLeaveStatus,
+  recommendLeave,
   clearError,
 } from "@admin/store/slices/LeaveSlice";
 import Pagination from "@admin/components/common/Paginations";
@@ -44,6 +45,9 @@ const Leaves = () => {
   const [rejectionReason, setRejectionReason] = useState("");
   const [markAsLop, setMarkAsLop] = useState(false);
   const [actionLoading, setActionLoading] = useState(false);
+  const [recommendTarget, setRecommendTarget] = useState(null);
+  const [recommendRemark, setRecommendRemark] = useState("");
+  const [recommendLoading, setRecommendLoading] = useState(false);
 
   const baseUrl = import.meta.env.VITE_API_URL?.replace("/api", "") || "";
 
@@ -511,6 +515,28 @@ const Leaves = () => {
                       >
                         {leave.status || "pending"}
                       </span>
+                      {(leave.status || "").toLowerCase() === "pending" &&
+                        leave.approval_stage && (
+                          <div className="text-[10px] text-gray-500 dark:text-gray-400 mt-0.5 whitespace-nowrap">
+                            {leave.approval_stage === "pending_team_lead"
+                              ? "Awaiting Dept Head"
+                              : leave.approval_stage === "pending_manager"
+                                ? "Forwarded to Manager"
+                                : leave.approval_stage === "pending_super_admin"
+                                  ? "Forwarded to Super Admin"
+                                  : leave.approval_stage.replace(/_/g, " ")}
+                          </div>
+                        )}
+                      {(leave.team_lead_remark || leave.manager_remark) && (
+                        <div
+                          className="text-[10px] text-blue-600 dark:text-blue-400 mt-0.5 max-w-[140px] truncate"
+                          title={`TL: ${leave.team_lead_remark || "-"}\nManager: ${leave.manager_remark || "-"}`}
+                        >
+                          {leave.manager_remark
+                            ? `Mgr: ${leave.manager_remark}`
+                            : `TL: ${leave.team_lead_remark}`}
+                        </div>
+                      )}
                     </td>
                     <td className="px-3 md:px-4 py-2 md:py-3 text-xs md:text-sm text-gray-600 dark:text-gray-400 whitespace-nowrap">
                       {leave.processed_by ||
@@ -547,6 +573,16 @@ const Leaves = () => {
                         {(leave.status === "pending" ||
                           leave.status === "Pending") && (
                           <>
+                            <button
+                              onClick={() => {
+                                setRecommendTarget(leave);
+                                setRecommendRemark("");
+                              }}
+                              className="p-1.5 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700 text-indigo-500 transition-colors"
+                              title="Add Remark & Forward"
+                            >
+                              <i className="fas fa-share text-xs md:text-sm"></i>
+                            </button>
                             <button
                               onClick={() => handleApproveClick(leave.id)}
                               className="p-1.5 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700 text-green-500 transition-colors"
@@ -616,6 +652,68 @@ const Leaves = () => {
         }}
         leaveToEdit={leaveToEdit}
       />
+
+      {/* Recommend / Forward Modal (Team Lead -> Manager -> Super Admin) */}
+      {recommendTarget && (
+        <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
+          <div className="bg-white dark:bg-gray-800 rounded-xl shadow-xl w-full max-w-md p-6 border border-gray-200 dark:border-gray-700">
+            <h3 className="text-base font-bold text-gray-800 dark:text-gray-100 mb-1">
+              Add Remark & Forward Leave
+            </h3>
+            <p className="text-xs text-gray-500 dark:text-gray-400 mb-4">
+              Employee: <span className="font-semibold">{getEmployeeName(recommendTarget)}</span>
+            </p>
+            <textarea
+              value={recommendRemark}
+              onChange={(e) => setRecommendRemark(e.target.value)}
+              rows="3"
+              placeholder="Enter recommendation / review comments..."
+              className="w-full px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm text-gray-800 dark:text-gray-200 focus:outline-none focus:border-indigo-500"
+            />
+            <div className="flex justify-end gap-2 mt-4">
+              <button
+                type="button"
+                onClick={() => {
+                  setRecommendTarget(null);
+                  setRecommendRemark("");
+                }}
+                className="px-4 py-2 text-xs font-semibold rounded-lg bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={recommendLoading}
+                onClick={async () => {
+                  if (!recommendRemark.trim()) {
+                    showToast("Please enter a remark before forwarding", "error");
+                    return;
+                  }
+                  setRecommendLoading(true);
+                  try {
+                    await dispatch(
+                      recommendLeave({
+                        id: recommendTarget.id,
+                        remark: recommendRemark.trim(),
+                      }),
+                    ).unwrap();
+                    showToast("Recommendation forwarded successfully", "success");
+                    setRecommendTarget(null);
+                    setRecommendRemark("");
+                  } catch (err) {
+                    showToast(err || "Failed to forward recommendation", "error");
+                  } finally {
+                    setRecommendLoading(false);
+                  }
+                }}
+                className="px-4 py-2 text-xs font-semibold rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white disabled:opacity-60"
+              >
+                {recommendLoading ? "Forwarding..." : "Forward"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Confirm Modal for Approve/Reject */}
       <ConfirmModal

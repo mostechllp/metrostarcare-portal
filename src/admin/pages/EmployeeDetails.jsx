@@ -1207,6 +1207,10 @@ const EmployeeDetails = () => {
                             : "N/A"
                         }
                       />
+                      <InfoRow
+                        label="Trade License (Under)"
+                        value={currentEmployee.trade_license_name}
+                      />
                     </div>
                   </>
                 )}

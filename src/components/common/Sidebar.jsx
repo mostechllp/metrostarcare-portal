@@ -295,6 +295,53 @@ const groupModules = (singles, pathname) => {
           children: null,
         });
       }
+      if (parent.slug === "grp-admin") {
+        children.push({
+          slug: "company-documents",
+          label: "Company Documents",
+          path: "/admin/company-documents",
+          icon: "fas fa-file-shield",
+          end: false,
+          children: null,
+        });
+      }
+      if (parent.slug === "grp-workforce") {
+        children.push({
+          slug: "company-surveys",
+          label: "Quarterly Surveys",
+          path: "/admin/company-surveys",
+          icon: "fas fa-poll",
+          end: false,
+          children: null,
+        });
+        children.push({
+          slug: "profile-update-requests",
+          label: "Profile Requests",
+          path: "/admin/profile-update-requests",
+          icon: "fas fa-user-pen",
+          end: false,
+          children: null,
+        });
+      }
+    }
+
+    if (pathname.startsWith("/employee") && parent.slug === "grp-workforce") {
+      children.push({
+        slug: "employee-company-surveys",
+        label: "Company Surveys",
+        path: "/employee/company-surveys",
+        icon: "fas fa-poll",
+        end: false,
+        children: null,
+      });
+      children.push({
+        slug: "employee-profile-request",
+        label: "Profile Update Request",
+        path: "/employee/profile-update-request",
+        icon: "fas fa-user-pen",
+        end: false,
+        children: null,
+      });
     }
 
     if (pathname.startsWith("/employee") && parent.slug === "grp-leave") {

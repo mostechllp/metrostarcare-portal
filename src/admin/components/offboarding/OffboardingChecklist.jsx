@@ -29,6 +29,20 @@ const OffboardingChecklist = () => {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [employeeName, setEmployeeName] = useState("");
   const [isConfirmed, setIsConfirmed] = useState(false);
+  const [deptClearances, setDeptClearances] = useState({
+    insurance: { cleared: false, signed: false },
+    accounts: { cleared: false, signed: false },
+    it: { cleared: false, signed: false },
+  });
+  const [hospitalAssets, setHospitalAssets] = useState({
+    sim_card: false,
+    laptop: false,
+    locker_key: false,
+    name_plate: false,
+    id_access_card: false,
+    it_credentials: false,
+    dept_items: false,
+  });
 
   // Redux state
   const { currentOffboarding, loading: offboardingLoading, currentProgress } = useSelector(
@@ -412,6 +426,82 @@ const OffboardingChecklist = () => {
                      {isStepCompleted(6) ? "All Required Documents Generated/Uploaded" : "Pending Signature / Generation"}
                   </span>
                 </div>
+              </div>
+            </div>
+
+            {/* Hospital Assets Handover & Department Clearances (Physical Signature) */}
+            <div className="p-5 rounded-xl border border-blue-200 bg-blue-50/30 dark:border-blue-900/40 dark:bg-blue-900/10 space-y-5">
+              <div>
+                <h3 className="font-bold text-gray-800 dark:text-gray-200">
+                  7. Hospital Assets Handover & Department Clearances
+                </h3>
+                <p className="text-xs text-gray-500 dark:text-gray-400">
+                  Confirm all issued items are returned and physical signatures are collected from Insurance, Accounts, and IT.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2.5 text-sm">
+                {[
+                  ["sim_card", "SIM Card"],
+                  ["laptop", "Laptop"],
+                  ["locker_key", "Locker Key"],
+                  ["name_plate", "Office Name Plate"],
+                  ["id_access_card", "ID / Access Card"],
+                  ["it_credentials", "IT Credentials / Accounts"],
+                  ["dept_items", "Pharmacy / Lab Items"],
+                ].map(([key, label]) => (
+                  <label key={key} className="flex items-center gap-2 bg-white dark:bg-gray-800 px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-700 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={hospitalAssets[key]}
+                      onChange={(e) =>
+                        setHospitalAssets((prev) => ({ ...prev, [key]: e.target.checked }))
+                      }
+                      className="w-4 h-4 rounded text-green-500"
+                    />
+                    <span className="text-gray-700 dark:text-gray-200 text-xs font-medium">{label}</span>
+                  </label>
+                ))}
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3 pt-2 border-t border-blue-100 dark:border-blue-900/40">
+                {[
+                  ["insurance", "Insurance Dept Clearance"],
+                  ["accounts", "Accounts Dept Clearance"],
+                  ["it", "IT Dept Clearance"],
+                ].map(([dept, label]) => (
+                  <div key={dept} className="bg-white dark:bg-gray-800 p-3 rounded-lg border border-gray-200 dark:border-gray-700 space-y-2">
+                    <div className="text-xs font-bold text-gray-800 dark:text-gray-100">{label}</div>
+                    <label className="flex items-center gap-2 text-xs text-gray-600 dark:text-gray-300 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={deptClearances[dept].cleared}
+                        onChange={(e) =>
+                          setDeptClearances((prev) => ({
+                            ...prev,
+                            [dept]: { ...prev[dept], cleared: e.target.checked },
+                          }))
+                        }
+                        className="w-4 h-4 rounded text-green-500"
+                      />
+                      No Dues Cleared
+                    </label>
+                    <label className="flex items-center gap-2 text-xs text-gray-600 dark:text-gray-300 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={deptClearances[dept].signed}
+                        onChange={(e) =>
+                          setDeptClearances((prev) => ({
+                            ...prev,
+                            [dept]: { ...prev[dept], signed: e.target.checked },
+                          }))
+                        }
+                        className="w-4 h-4 rounded text-blue-600"
+                      />
+                      Physical Signature Collected
+                    </label>
+                  </div>
+                ))}
               </div>
             </div>
 

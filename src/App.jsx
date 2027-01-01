@@ -373,6 +373,11 @@ const AdminOvertimeClaims = lazy(() => import("./admin/pages/OvertimeClaims"));
 const EmployeeOvertimeClaims = lazy(() => import("./employee/pages/OvertimeClaims"));
 const AdminLeaveEncashment = lazy(() => import("./admin/pages/LeaveEncashment"));
 const EmployeeLeaveEncashment = lazy(() => import("./employee/pages/LeaveEncashment"));
+const AdminCompanyDocuments = lazy(() => import("./admin/pages/CompanyDocuments"));
+const AdminCompanySurveys = lazy(() => import("./admin/pages/CompanySurveys"));
+const EmployeeCompanySurveys = lazy(() => import("./employee/pages/CompanySurveys"));
+const AdminProfileUpdateRequests = lazy(() => import("./admin/pages/ProfileUpdateRequests"));
+const EmployeeProfileUpdateRequest = lazy(() => import("./employee/pages/ProfileUpdateRequest"));
 const MyMeetings = lazy(() => import("./employee/pages/MyMeetings"));
 const MySubscriptionPage   = lazy(
   () => import("./employee/pages/MySubscriptionPage"),
@@ -519,6 +524,9 @@ function App() {
             element={<EditCompany />}
           />
           <Route path="documents" element={<Agreements />} />
+          <Route path="company-documents" element={<AdminCompanyDocuments />} />
+          <Route path="company-surveys" element={<AdminCompanySurveys />} />
+          <Route path="profile-update-requests" element={<AdminProfileUpdateRequests />} />
           <Route path="documents/add-agreement" element={<AddAgreement />} />
           <Route
             path="documents/edit-agreement/:id"
@@ -960,6 +968,8 @@ function App() {
           <Route path="my-warnings" element={<EmployeeWarnings />} />
           <Route path="overtime-claims" element={<EmployeeOvertimeClaims />} />
           <Route path="leave-encashment" element={<EmployeeLeaveEncashment />} />
+          <Route path="company-surveys" element={<EmployeeCompanySurveys />} />
+          <Route path="profile-update-request" element={<EmployeeProfileUpdateRequest />} />
 
           {/* Employee Offboarding Routes */}
           <Route path="offboarding" element={<Offboarding />} />
@@ -1029,6 +1039,9 @@ function App() {
           />
           <Route path="attendance" element={<Attendances />} />
           <Route path="documents" element={<Agreements />} />
+          <Route path="company-documents" element={<AdminCompanyDocuments />} />
+          <Route path="company-surveys" element={<AdminCompanySurveys />} />
+          <Route path="profile-update-requests" element={<AdminProfileUpdateRequests />} />
           <Route path="documents/add-agreement" element={<AddAgreement />} />
           <Route
             path="documents/edit-agreement/:id"

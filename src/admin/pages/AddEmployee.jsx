@@ -153,6 +153,7 @@ const [roleModalOpen, setRoleModalOpen] = useState(false);
       eid_expiry_date: "",
       moh_license_number: "",
       moh_license_expiry_date: "",
+      trade_license_name: "",
       dependents: 0,
       company_email: "",
       company_mobile_number: "",
@@ -398,6 +399,10 @@ const [roleModalOpen, setRoleModalOpen] = useState(false);
 
   const visaTypeOptions = useMemo(
     () => [
+      { value: "visit_visa", label: "Visit Visa" },
+      { value: "employment_visa", label: "Employment Visa" },
+      { value: "cancelled_visa", label: "Cancelled Visa" },
+      { value: "spouse_visa", label: "Spouse Visa" },
       { value: "company_visa", label: "Company Visa" },
       { value: "family_visa", label: "Family Visa" },
       { value: "other_visa", label: "Other Visa" },
@@ -928,6 +933,7 @@ const [roleModalOpen, setRoleModalOpen] = useState(false);
       "moh_license_expiry_date",
       convertDateToBackend(data.moh_license_expiry_date) || "",
     );
+    formData.append("trade_license_name", data.trade_license_name || "");
     formData.append(
       "dependents",
       data.dependents ? String(data.dependents) : "0",
@@ -1538,6 +1544,26 @@ const [roleModalOpen, setRoleModalOpen] = useState(false);
                           {...field}
                           placeholder="dd/mm/yyyy"
                           error={!!errors.moh_license_expiry_date}
+                        />
+                      )}
+                    />
+                  </div>
+
+                  {/* Trade License Under */}
+                  <div>
+                    <label className="block text-xs md:text-sm font-semibold text-gray-700 dark:text-gray-300 mb-1 md:mb-2">
+                      <i className="fas fa-file-contract text-green-500 mr-1"></i>{" "}
+                      Trade License (Under)
+                    </label>
+                    <Controller
+                      name="trade_license_name"
+                      control={control}
+                      render={({ field }) => (
+                        <input
+                          {...field}
+                          type="text"
+                          className="w-full px-3 md:px-4 py-2 md:py-3 bg-gray-50 dark:bg-gray-700/40 border border-gray-200 dark:border-gray-600 rounded-lg text-sm md:text-base text-gray-800 dark:text-gray-100 placeholder:text-gray-400 dark:placeholder:text-gray-500 focus:outline-none focus:border-green-500 focus:ring-2 focus:ring-green-500/20"
+                          placeholder="e.g., Metro Star Care / Metro Pharmacy"
                         />
                       )}
                     />
