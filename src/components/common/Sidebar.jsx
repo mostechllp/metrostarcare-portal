@@ -300,7 +300,7 @@ const groupModules = (singles, pathname) => {
           slug: "company-documents",
           label: "Company Documents",
           path: "/admin/company-documents",
-          icon: "fas fa-file-shield",
+          icon: "fas fa-file-contract",
           end: false,
           children: null,
         });
@@ -318,7 +318,7 @@ const groupModules = (singles, pathname) => {
           slug: "profile-update-requests",
           label: "Profile Requests",
           path: "/admin/profile-update-requests",
-          icon: "fas fa-user-pen",
+          icon: "fas fa-user-edit",
           end: false,
           children: null,
         });
@@ -331,14 +331,6 @@ const groupModules = (singles, pathname) => {
         label: "Company Surveys",
         path: "/employee/company-surveys",
         icon: "fas fa-poll",
-        end: false,
-        children: null,
-      });
-      children.push({
-        slug: "employee-profile-request",
-        label: "Profile Update Request",
-        path: "/employee/profile-update-request",
-        icon: "fas fa-user-pen",
         end: false,
         children: null,
       });

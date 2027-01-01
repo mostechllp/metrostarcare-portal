@@ -45,6 +45,20 @@ const Profile = () => {
     confirmPassword: "",
   });
   const [activeTab, setActiveTab] = useState("personal");
+  const [updateRequests, setUpdateRequests] = useState([]);
+
+  const fetchUpdateRequests = async () => {
+    try {
+      const res = await apiClient.get("/employee/profile-update-requests");
+      setUpdateRequests(res.data?.data?.requests || []);
+    } catch {
+      // ignore if table not migrated yet
+    }
+  };
+
+  useEffect(() => {
+    fetchUpdateRequests();
+  }, []);
 
   // Get employee data from auth
   const employee = authUser?.employee || authUser;
@@ -214,90 +228,61 @@ const Profile = () => {
     e.preventDefault();
     setUpdating(true);
 
-    const formDataToSend = new FormData();
-
-    formDataToSend.append("first_name", formData.firstName.trim());
-    formDataToSend.append("last_name", formData.lastName.trim());
-
-    if (formData.email) {
-      formDataToSend.append("personal_email", formData.email);
-    }
-    if (formData.personalNumber) {
-      formDataToSend.append("phone_number", formData.personalNumber);
-    }
-    if (formData.address) {
-      formDataToSend.append("address", formData.address);
-    }
-
-    if (avatarTempPath) {
-      formDataToSend.append("avatar", avatarTempPath);
-    }
-
-    console.log(
-      "📤 Sending profile update data:",
-      Object.fromEntries(formDataToSend),
-    );
-
     try {
-      const response = await apiClient.post(
-        "/employee/update-profile",
-        formDataToSend,
-        {
+      // 1) If user uploaded a new photo, save avatar directly
+      if (avatarTempPath) {
+        const avatarForm = new FormData();
+        avatarForm.append("first_name", formData.firstName.trim());
+        avatarForm.append("last_name", formData.lastName.trim());
+        avatarForm.append("avatar", avatarTempPath);
+        const avRes = await apiClient.post("/employee/update-profile", avatarForm, {
           headers: { "Content-Type": "multipart/form-data" },
-        },
-      );
-
-      console.log("📥 Update response:", response.data);
-
-      if (response.data && response.data.status === "success") {
-        // Get the updated user data from response
-        const updatedUserData = response.data.data || response.data.user;
-
-        console.log("🔄 Updated user data from API:", updatedUserData);
-
-        // Create merged user object with all fields
-        const mergedUser = {
-          ...authUser,
-          ...updatedUserData,
-          first_name: updatedUserData.first_name || formData.firstName,
-          last_name: updatedUserData.last_name || formData.lastName,
-          personal_email: updatedUserData.personal_email || formData.email,
-          phone:
-            updatedUserData.phone ||
-            updatedUserData.phone_number ||
-            formData.personalNumber,
-          address: updatedUserData.address || formData.address,
-        };
-
-        // Update auth state with the merged user data
-        dispatch(updateUserProfile(mergedUser));
-
-        showToast("Profile updated successfully!", "success");
-
-        // Clear avatar temp data
-        setAvatarPreview(null);
-        setAvatarTempPath(null);
-        setAvatarError(false);
-        if (fileInputRef.current) {
-          fileInputRef.current.value = "";
+        });
+        if (avRes.data?.status === "success") {
+          const updatedUserData = avRes.data.data || avRes.data.user;
+          dispatch(updateUserProfile({ ...authUser, ...updatedUserData }));
+          setAvatarPreview(null);
+          setAvatarTempPath(null);
+          setAvatarError(false);
+          if (fileInputRef.current) fileInputRef.current.value = "";
         }
-      } else {
+      }
+
+      // 2) Submit Phone / Email / Address changes for Manager / Super Admin approval
+      const origEmail = authUser?.email || "";
+      const origPhone = authUser?.personal_number || authUser?.phone || "";
+      const origAddress = authUser?.address || "";
+
+      const payload = {};
+      if (formData.email && formData.email.trim() !== origEmail) {
+        payload.personal_email = formData.email.trim();
+      }
+      if (formData.personalNumber && formData.personalNumber.trim() !== origPhone) {
+        payload.personal_number = formData.personalNumber.trim();
+      }
+      if (formData.address && formData.address.trim() !== origAddress) {
+        payload.address = formData.address.trim();
+      }
+
+      if (Object.keys(payload).length > 0) {
+        await apiClient.post("/employee/profile-update-requests", payload);
         showToast(
-          response.data?.message || "Failed to update profile",
-          "error",
+          "Change request submitted for Manager / Super Admin approval!",
+          "success",
         );
+        fetchUpdateRequests();
+      } else if (avatarTempPath) {
+        showToast("Profile photo updated successfully!", "success");
+      } else {
+        showToast("No changes detected to submit.", "error");
       }
     } catch (error) {
-      console.error("❌ Update error:", error);
-
-      let errorMessage = "Failed to update profile";
+      let errorMessage = "Failed to submit profile update request";
       if (error.response?.data?.message) {
         errorMessage = error.response.data.message;
       } else if (error.response?.data?.errors) {
-        const errors = error.response.data.errors;
-        errorMessage = Object.values(errors).flat()[0];
+        errorMessage = Object.values(error.response.data.errors).flat()[0];
       }
-
       showToast(errorMessage, "error");
     } finally {
       setUpdating(false);
@@ -563,13 +548,13 @@ const Profile = () => {
                 <FiEdit2 className="text-green-500" /> Personal Information
               </h3>
               <p className="text-sm text-[var(--text-secondary)] mb-8 font-medium">
-                Update your personal details, email, and home address.
+                Changes to Email, Phone, or Address require Manager / Super Admin approval before saving.
               </p>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-8">
                 <div className="form-field flex flex-col gap-2">
                   <label className="text-xs font-extrabold text-[var(--text-secondary)] ml-1">
-                    First Name
+                    First Name (Read-only)
                   </label>
                   <div className="relative">
                     <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
@@ -578,18 +563,17 @@ const Profile = () => {
                     <input
                       type="text"
                       value={formData.firstName}
-                      onChange={(e) =>
-                        setFormData({ ...formData, firstName: e.target.value })
-                      }
-                      className="w-full pl-12 pr-4 py-3.5 bg-[var(--surface2)] border border-[var(--border)] rounded-2xl text-sm font-semibold text-[var(--text)] focus:outline-none focus:border-green-500 focus:ring-4 focus:ring-green-500/10 transition-all"
-                      placeholder="Enter first name"
+                      readOnly
+                      disabled
+                      className="w-full pl-12 pr-4 py-3.5 bg-gray-100 dark:bg-gray-800/60 border border-[var(--border)] rounded-2xl text-sm font-semibold text-gray-500 cursor-not-allowed"
+                      placeholder="First name"
                     />
                   </div>
                 </div>
 
                 <div className="form-field flex flex-col gap-2">
                   <label className="text-xs font-extrabold text-[var(--text-secondary)] ml-1">
-                    Last Name
+                    Last Name (Read-only)
                   </label>
                   <div className="relative">
                     <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
@@ -598,11 +582,10 @@ const Profile = () => {
                     <input
                       type="text"
                       value={formData.lastName}
-                      onChange={(e) =>
-                        setFormData({ ...formData, lastName: e.target.value })
-                      }
-                      className="w-full pl-12 pr-4 py-3.5 bg-[var(--surface2)] border border-[var(--border)] rounded-2xl text-sm font-semibold text-[var(--text)] focus:outline-none focus:border-green-500 focus:ring-4 focus:ring-green-500/10 transition-all"
-                      placeholder="Enter last name"
+                      readOnly
+                      disabled
+                      className="w-full pl-12 pr-4 py-3.5 bg-gray-100 dark:bg-gray-800/60 border border-[var(--border)] rounded-2xl text-sm font-semibold text-gray-500 cursor-not-allowed"
+                      placeholder="Last name"
                     />
                   </div>
                 </div>
@@ -689,9 +672,47 @@ const Profile = () => {
                   ) : (
                     <FiSave />
                   )}
-                  {updating ? "Saving..." : "Save Changes"}
+                  {updating ? "Submitting..." : "Submit for Approval"}
                 </button>
               </div>
+
+              {updateRequests.length > 0 && (
+                <div className="mt-8 pt-6 border-t border-[var(--border)]">
+                  <h4 className="text-sm font-bold text-[var(--text)] mb-3">
+                    My Profile Update Requests
+                  </h4>
+                  <div className="space-y-2">
+                    {updateRequests.slice(0, 5).map((r) => (
+                      <div
+                        key={r.id}
+                        className="flex flex-wrap items-center justify-between gap-2 text-xs p-3 rounded-xl bg-[var(--surface2)] border border-[var(--border)]"
+                      >
+                        <div className="text-[var(--text)]">
+                          {Object.entries(r.requested_changes || {})
+                            .map(([k, v]) => `${k.replace("personal_", "")}: ${v}`)
+                            .join(" • ")}
+                          {r.reviewer_remark && (
+                            <span className="block text-[var(--muted)] mt-0.5">
+                              Remark: {r.reviewer_remark}
+                            </span>
+                          )}
+                        </div>
+                        <span
+                          className={`px-2.5 py-0.5 rounded-full font-bold capitalize ${
+                            r.status === "approved"
+                              ? "bg-green-100 text-green-700"
+                              : r.status === "rejected"
+                                ? "bg-red-100 text-red-700"
+                                : "bg-amber-100 text-amber-700"
+                          }`}
+                        >
+                          {r.status}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
             </form>
           )}
 
