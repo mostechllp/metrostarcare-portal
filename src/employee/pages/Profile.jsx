@@ -46,11 +46,25 @@ const Profile = () => {
   });
   const [activeTab, setActiveTab] = useState("personal");
   const [updateRequests, setUpdateRequests] = useState([]);
+  const [liveProfile, setLiveProfile] = useState(null);
+
+  const hasPendingRequest = updateRequests.some((r) => r.status === "pending");
 
   const fetchUpdateRequests = async () => {
     try {
       const res = await apiClient.get("/employee/profile-update-requests");
-      setUpdateRequests(res.data?.data?.requests || []);
+      const data = res.data?.data || {};
+      setUpdateRequests(data.requests || []);
+      const cur = data.current_profile;
+      if (cur) {
+        setLiveProfile(cur);
+        setFormData((prev) => ({
+          ...prev,
+          email: cur.personal_email || prev.email,
+          personalNumber: cur.personal_number || "",
+          address: cur.address || "",
+        }));
+      }
     } catch {
       // ignore if table not migrated yet
     }
@@ -226,6 +240,7 @@ const Profile = () => {
 
   const handleUpdateProfile = async (e) => {
     e.preventDefault();
+    if (updating) return;
     setUpdating(true);
 
     try {
@@ -249,28 +264,39 @@ const Profile = () => {
       }
 
       // 2) Submit Phone / Email / Address changes for Manager / Super Admin approval
-      const origEmail = authUser?.email || "";
-      const origPhone = authUser?.personal_number || authUser?.phone || "";
-      const origAddress = authUser?.address || "";
+      const origEmail = (liveProfile?.personal_email ?? authUser?.email ?? "").trim();
+      const origPhone = (liveProfile?.personal_number ?? authUser?.personal_number ?? authUser?.phone ?? "").trim();
+      const origAddress = (liveProfile?.address ?? authUser?.address ?? "").trim();
+
+      const nextEmail = (formData.email || "").trim();
+      const nextPhone = (formData.personalNumber || "").trim();
+      const nextAddress = (formData.address || "").trim();
 
       const payload = {};
-      if (formData.email && formData.email.trim() !== origEmail) {
-        payload.personal_email = formData.email.trim();
+      if (nextEmail && nextEmail !== origEmail) {
+        payload.personal_email = nextEmail;
       }
-      if (formData.personalNumber && formData.personalNumber.trim() !== origPhone) {
-        payload.personal_number = formData.personalNumber.trim();
+      if (nextPhone && nextPhone !== origPhone) {
+        payload.personal_number = nextPhone;
       }
-      if (formData.address && formData.address.trim() !== origAddress) {
-        payload.address = formData.address.trim();
+      if (nextAddress && nextAddress !== origAddress) {
+        payload.address = nextAddress;
       }
 
       if (Object.keys(payload).length > 0) {
+        if (hasPendingRequest) {
+          showToast(
+            "You already have a pending request awaiting approval.",
+            "error",
+          );
+          return;
+        }
         await apiClient.post("/employee/profile-update-requests", payload);
         showToast(
           "Change request submitted for Manager / Super Admin approval!",
           "success",
         );
-        fetchUpdateRequests();
+        await fetchUpdateRequests();
       } else if (avatarTempPath) {
         showToast("Profile photo updated successfully!", "success");
       } else {
