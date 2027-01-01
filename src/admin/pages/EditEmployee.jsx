@@ -137,6 +137,7 @@ const EditEmployee = () => {
       eid_expiry_date: "",
       moh_license_number: "",
       moh_license_expiry_date: "",
+      trade_license_name: "",
       dependents: 0,
       company_email: "",
       personal_number: "",
@@ -281,6 +282,10 @@ const EditEmployee = () => {
   );
 
   const visaTypeOptions = [
+    { value: "visit_visa", label: "Visit Visa" },
+    { value: "employment_visa", label: "Employment Visa" },
+    { value: "cancelled_visa", label: "Cancelled Visa" },
+    { value: "spouse_visa", label: "Spouse Visa" },
     { value: "company_visa", label: "Company Visa" },
     { value: "family_visa", label: "Family Visa" },
     { value: "other_visa", label: "Other Visa" },
@@ -550,6 +555,7 @@ const EditEmployee = () => {
         "moh_license_expiry_date",
         convertToDisplayDate(currentEmployee.moh_license_expiry_date),
       );
+      setValue("trade_license_name", currentEmployee.trade_license_name || "");
 
       // India-specific fields - FIXED: Now normalizedCountry will be "India"
       if (normalizedCountry === "India") {
@@ -834,6 +840,7 @@ const EditEmployee = () => {
         "moh_license_expiry_date",
         convertToDisplayDate(currentEmployee.moh_license_expiry_date),
       );
+      setValue("trade_license_name", currentEmployee.trade_license_name || "");
 
       // India-specific fields
       if (normalizedCountry === "India") {
@@ -1166,6 +1173,7 @@ const EditEmployee = () => {
       "moh_license_expiry_date",
       convertDateToBackend(data.moh_license_expiry_date) || "",
     );
+    formData.append("trade_license_name", data.trade_license_name || "");
     formData.append("gender", data.gender || "");
     formData.append("nationality", data.nationality || "");
     formData.append("marital_status", data.marital_status || "");
@@ -1947,6 +1955,26 @@ const EditEmployee = () => {
                           {...field}
                           placeholder="dd/mm/yyyy"
                           error={!!errors.moh_license_expiry_date}
+                        />
+                      )}
+                    />
+                  </div>
+
+                  {/* Trade License Under */}
+                  <div>
+                    <label className="block text-xs md:text-sm font-semibold text-[var(--text)] mb-1 md:mb-2">
+                      <i className="fas fa-file-contract text-green-500 mr-1"></i>{" "}
+                      Trade License (Under)
+                    </label>
+                    <Controller
+                      name="trade_license_name"
+                      control={control}
+                      render={({ field }) => (
+                        <input
+                          {...field}
+                          type="text"
+                          className="w-full px-3 md:px-4 py-2 md:py-3 bg-[var(--surface2)] border border-[var(--border)] rounded-lg text-sm md:text-base text-[var(--text)] placeholder:text-[var(--muted)] focus:border-green-500"
+                          placeholder="e.g., Metro Star Care / Metro Pharmacy"
                         />
                       )}
                     />

@@ -26,6 +26,7 @@ import {
 import { showToast } from "../../components/common/Toast";
 // ✅ NEW — reusable searchable dropdown
 import SearchableSelect from "../../../components/common/SearchableSelect";
+import { canViewSalary } from "../../../utils/salaryAccess";
 
 // ─── Blank account factory ───
 const blankBankAccount = () => ({
@@ -61,6 +62,8 @@ const SalaryBankDetailsForm = () => {
   const queryId = searchParams.get("id");
 
   const onboardingState = useSelector((state) => state.onboarding) || {};
+  const authUser = useSelector((state) => state.auth?.user) || null;
+  const allowSalaryAccess = canViewSalary(authUser);
   const {
     employeeDetails = {},
     detailsId = null,
@@ -137,9 +140,11 @@ const SalaryBankDetailsForm = () => {
 
   useEffect(() => {
     if (!resolvedUserId) return;
-    dispatch(fetchSalary(resolvedUserId));
+    if (allowSalaryAccess) {
+      dispatch(fetchSalary(resolvedUserId));
+    }
     dispatch(fetchBank(resolvedUserId));
-  }, [dispatch, resolvedUserId]);
+  }, [dispatch, resolvedUserId, allowSalaryAccess]);
 
   // ─── Populate from employeeDetails ───
   useEffect(() => {
@@ -633,6 +638,21 @@ const SalaryBankDetailsForm = () => {
 
       <form onSubmit={handleSubmit} className="space-y-8">
         {/* ══════════════ SALARY STRUCTURE ══════════════ */}
+        {!allowSalaryAccess ? (
+          <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-soft border border-amber-200 dark:border-amber-800/60 p-6 md:p-8 flex items-start gap-4">
+            <div className="w-10 h-10 bg-amber-100 dark:bg-amber-900/30 text-amber-600 dark:text-amber-400 rounded-xl flex items-center justify-center shrink-0">
+              <FiDollarSign size={20} />
+            </div>
+            <div>
+              <h3 className="text-base font-bold text-gray-900 dark:text-white">
+                Salary Structure (Restricted)
+              </h3>
+              <p className="text-xs md:text-sm text-gray-500 dark:text-gray-400 mt-1">
+                Salary details can only be viewed or entered by authorized HR, Finance, or Super Admin users. You may proceed with Bank Details below.
+              </p>
+            </div>
+          </div>
+        ) : (
         <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-soft border border-gray-100 dark:border-gray-700/80 overflow-hidden transition-all">
           <div className="px-6 md:px-8 py-5 border-b border-gray-100 dark:border-gray-700/80 bg-gray-50/50 dark:bg-gray-800/50 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="flex items-center gap-3">
@@ -898,6 +918,7 @@ const SalaryBankDetailsForm = () => {
             )}
           </div>
         </div>
+        )}
 
         {/* ══════════════ BANK DETAILS ══════════════ */}
         <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-soft border border-gray-100 dark:border-gray-700/80 overflow-hidden transition-all">
