@@ -255,9 +255,11 @@ const groupModules = (singles, pathname) => {
         return { ...item, end: EXACT_PATHS.includes(item.path), children: null };
       });
 
-    // Inject custom Admin HRMS links cleanly into their matching parent groups
-    if (pathname.startsWith("/admin")) {
-      if (parent.slug === "grp-leave") {
+    // Only inject custom links if the user already has permission to view at least one module in this group
+    const hasGroupAccess = children.length > 0;
+
+    if (pathname.startsWith("/admin") && hasGroupAccess) {
+      if (parent.slug === "grp-leave" && bySlug.has("leaves")) {
         children.push({
           slug: "leave-encashment",
           label: "Leave Encashment",
@@ -267,7 +269,7 @@ const groupModules = (singles, pathname) => {
           children: null,
         });
       }
-      if (parent.slug === "grp-attendance") {
+      if (parent.slug === "grp-attendance" && bySlug.has("attendance")) {
         children.push({
           slug: "shifts-duty",
           label: "Shifts & Duty",
@@ -285,7 +287,7 @@ const groupModules = (singles, pathname) => {
           children: null,
         });
       }
-      if (parent.slug === "grp-reports") {
+      if (parent.slug === "grp-reports" && bySlug.has("reports")) {
         children.push({
           slug: "hr-analytics-reports",
           label: "Shift / LOP / OT Reports",
@@ -295,7 +297,7 @@ const groupModules = (singles, pathname) => {
           children: null,
         });
       }
-      if (parent.slug === "grp-admin") {
+      if (parent.slug === "grp-admin" && bySlug.has("settings")) {
         children.push({
           slug: "company-documents",
           label: "Company Documents",
@@ -305,7 +307,7 @@ const groupModules = (singles, pathname) => {
           children: null,
         });
       }
-      if (parent.slug === "grp-workforce") {
+      if (parent.slug === "grp-workforce" && bySlug.has("employees")) {
         children.push({
           slug: "company-surveys",
           label: "Quarterly Surveys",
@@ -325,37 +327,37 @@ const groupModules = (singles, pathname) => {
       }
     }
 
-    if (pathname.startsWith("/employee") && parent.slug === "grp-workforce") {
-      children.push({
-        slug: "employee-company-surveys",
-        label: "Company Surveys",
-        path: "/employee/company-surveys",
-        icon: "fas fa-poll",
-        end: false,
-        children: null,
-      });
-    }
-
-    if (pathname.startsWith("/employee") && parent.slug === "grp-leave") {
-      children.push({
-        slug: "employee-leave-encashment",
-        label: "Leave Encashment",
-        path: "/employee/leave-encashment",
-        icon: "fas fa-hand-holding-usd",
-        end: false,
-        children: null,
-      });
-    }
-
-    if (pathname.startsWith("/employee") && parent.slug === "grp-attendance") {
-      children.push({
-        slug: "employee-overtime-claims",
-        label: "My Overtime Claims",
-        path: "/employee/overtime-claims",
-        icon: "fas fa-clock",
-        end: false,
-        children: null,
-      });
+    if (pathname.startsWith("/employee") && hasGroupAccess) {
+      if (parent.slug === "grp-leave") {
+        children.push({
+          slug: "employee-leave-encashment",
+          label: "Leave Encashment",
+          path: "/employee/leave-encashment",
+          icon: "fas fa-hand-holding-usd",
+          end: false,
+          children: null,
+        });
+      }
+      if (parent.slug === "grp-attendance") {
+        children.push({
+          slug: "employee-overtime-claims",
+          label: "My Overtime Claims",
+          path: "/employee/overtime-claims",
+          icon: "fas fa-clock",
+          end: false,
+          children: null,
+        });
+      }
+      if (parent.slug === "grp-workforce") {
+        children.push({
+          slug: "employee-company-surveys",
+          label: "Company Surveys",
+          path: "/employee/company-surveys",
+          icon: "fas fa-poll",
+          end: false,
+          children: null,
+        });
+      }
     }
 
     const isActive = children.some(
